@@ -7830,6 +7830,10 @@ void TestModernGui::testAboutWindow()
     for (const auto& owner : {"2026 Oleksiy Shatyrko", "2026 wmdanor", "2016–2026 KeePassXC Team", "Felix Geyer"}) {
         QVERIFY2(all.contains(QString::fromUtf8(owner)), owner);
     }
+    // The origin is named too: the app's own name must not replace it
+    for (const auto& origin : {">KeePassXC</a> by the KeePassXC team", ">KeePassWM</a> by wmdanor"}) {
+        QVERIFY2(all.contains(QLatin1String(origin)), origin);
+    }
     auto* info = dialog->findChild<QPlainTextEdit*>(QStringLiteral("aboutDebugInfo"));
     QCOMPARE(info->toPlainText(), original.findChild<QPlainTextEdit*>(QStringLiteral("debugInfo"))->toPlainText());
     dialog->findChild<QPushButton*>(QStringLiteral("aboutCopy"))->click();
