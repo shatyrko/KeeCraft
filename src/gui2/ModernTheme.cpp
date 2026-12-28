@@ -1,0 +1,2062 @@
+/*
+ *  Copyright (C) 2026 KeePassXC Team <team@keepassxc.org>
+ *  Copyright (C) 2026 wmdanor (KeePassWM)
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "ModernTheme.h"
+
+#include "gui/Icons.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QBoxLayout>
+#include <QEvent>
+#include <QFileInfo>
+#include <QFontMetrics>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QIcon>
+#include <QIconEngine>
+#include <QLabel>
+#include <QMenu>
+#include <QPainter>
+#include <QPixmap>
+#include <QPointer>
+#include <QPushButton>
+#include <QStyle>
+#include <QTextDocument>
+
+#include <algorithm>
+#include <cmath>
+
+static void ensureModernResources()
+{
+    Q_INIT_RESOURCE(modern);
+}
+
+namespace
+{
+    // Styled menus ask for the "active" look of an icon, which is colored for buttons and not for the highlight.
+    class MenuIconEngine : public QIconEngine
+    {
+    public:
+        explicit MenuIconEngine(QIcon icon)
+            : m_icon(std::move(icon))
+        {
+        }
+
+        void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override
+        {
+            m_icon.paint(painter, rect, Qt::AlignCenter, mode == QIcon::Disabled ? mode : QIcon::Normal, state);
+        }
+
+        QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override
+        {
+            QPixmap pixmap(size);
+            pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap);
+            paint(&painter, QRect(QPoint(0, 0), size), mode, state);
+            return pixmap;
+        }
+
+        QIconEngine* clone() const override
+        {
+            return new MenuIconEngine(m_icon);
+        }
+
+    private:
+        QIcon m_icon;
+    };
+
+    bool s_compactView = false;
+
+    // Changes numbers for the compact view and remembers the original ones. Numbers that somebody else set in the
+    // meantime count as the new original.
+    QList<int> respace(QObject* object, const char* key, const QList<int>& now, const QList<int>& tight)
+    {
+        const auto saved = object->property(key).value<QList<QList<int>>>();
+        const bool ours = saved.size() == 2 && saved.at(1) == now;
+        if (!s_compactView) {
+            object->setProperty(key, {});
+            return ours ? saved.at(0) : now;
+        }
+        if (ours) {
+            return now;
+        }
+        object->setProperty(key, QVariant::fromValue(QList<QList<int>>{now, tight}));
+        return tight;
+    }
+
+    int tighter(int value, qreal factor)
+    {
+        return value > 2 ? std::max(2, qRound(value * factor)) : value;
+    }
+
+    void respaceLayout(QLayout* layout)
+    {
+        const auto m = layout->contentsMargins();
+        const QList<int> margins{m.top(), m.bottom()};
+        const auto newMargins =
+            respace(layout, "roomyMargins", margins, {tighter(m.top(), 0.5), tighter(m.bottom(), 0.5)});
+        if (newMargins != margins) {
+            layout->setContentsMargins(m.left(), newMargins.at(0), m.right(), newMargins.at(1));
+        }
+
+        auto* box = qobject_cast<QBoxLayout*>(layout);
+        auto* grid = qobject_cast<QGridLayout*>(layout);
+        auto* form = qobject_cast<QFormLayout*>(layout);
+        const bool vertical =
+            box && (box->direction() == QBoxLayout::TopToBottom || box->direction() == QBoxLayout::BottomToTop);
+        if (vertical || grid || form) {
+            const int gap = vertical ? box->spacing() : grid ? grid->verticalSpacing() : form->verticalSpacing();
+            const int newGap = respace(layout, "roomySpacing", {gap}, {tighter(gap, 0.6)}).constFirst();
+            if (newGap != gap) {
+                if (vertical) {
+                    box->setSpacing(newGap);
+                } else if (grid) {
+                    grid->setVerticalSpacing(newGap);
+                } else {
+                    form->setVerticalSpacing(newGap);
+                }
+            }
+        }
+        for (int i = 0; i < layout->count(); ++i) {
+            if (auto* inner = layout->itemAt(i)->layout()) {
+                respaceLayout(inner);
+            }
+        }
+    }
+
+    // A widget and the layouts right inside it. Its children get their own turn.
+    void respaceWidget(QWidget* widget)
+    {
+        if (widget->layout()) {
+            respaceLayout(widget->layout());
+        }
+        if (qobject_cast<QLabel*>(widget)) {
+            const auto m = widget->contentsMargins();
+            const QList<int> margins{m.top(), m.bottom()};
+            const auto changed =
+                respace(widget, "roomyMargins", margins, {tighter(m.top(), 0.5), tighter(m.bottom(), 0.5)});
+            if (changed != margins) {
+                widget->setContentsMargins(m.left(), changed.at(0), m.right(), changed.at(1));
+            }
+        } else if (qobject_cast<QPushButton*>(widget)) {
+            const auto low = widget->minimumSize();
+            // Only buttons of a fixed height, and square ones stay square
+            if (low.height() == widget->maximumHeight() && low.height() > 0 && low.height() <= 40) {
+                const bool square = low.width() == low.height() && low.width() == widget->maximumWidth();
+                const int height =
+                    respace(widget, "roomyHeight", {low.height()}, {tighter(low.height(), 0.87)}).constFirst();
+                if (height != low.height()) {
+                    widget->setFixedHeight(height);
+                    if (square) {
+                        widget->setFixedWidth(height);
+                    }
+                }
+            }
+        } else if (widget->objectName() == QLatin1String("settingsRow")) {
+            const int height = widget->minimumHeight();
+            const int changed = respace(widget, "roomyHeight", {height}, {tighter(height, 0.74)}).constFirst();
+            if (changed != height) {
+                widget->setMinimumHeight(changed);
+            }
+        }
+    }
+
+    class MenuPolish : public QObject
+    {
+    public:
+        using QObject::QObject;
+
+        bool eventFilter(QObject* object, QEvent* event) override
+        {
+            if (event->type() != QEvent::Polish && event->type() != QEvent::Show) {
+                return false;
+            }
+            if (s_compactView && event->type() == QEvent::Show && object->isWidgetType()) {
+                respaceWidget(static_cast<QWidget*>(object));
+            }
+            auto* menu = qobject_cast<QMenu*>(object);
+            if (!menu || !menu->style()->inherits("QStyleSheetStyle")) {
+                return false;
+            }
+            if (event->type() == QEvent::Polish) {
+                // Without this the area outside of the rounded corners is filled
+                menu->setAttribute(Qt::WA_TranslucentBackground);
+                // Drop-down menus get a see-through margin, because Wayland decides where the menu itself goes
+                auto* button = qobject_cast<QPushButton*>(menu->parentWidget());
+                menu->setProperty("dropDown", button && button->menu() == menu);
+                return false;
+            }
+
+            for (auto* action : menu->actions()) {
+                const auto icon = action->icon();
+                // Only single-color icons take the color of the text
+                if (icon.isMask() && action->property(IconKey).toLongLong() != icon.cacheKey()) {
+                    QIcon menuIcon(new MenuIconEngine(icon));
+                    menuIcon.setIsMask(true);
+                    action->setIcon(menuIcon);
+                    action->setProperty(IconKey, menuIcon.cacheKey());
+                }
+            }
+            return false;
+        }
+
+    private:
+        static constexpr const char* IconKey = "menuIconKey";
+    };
+
+    QColor blend(const QColor& a, const QColor& b, qreal weightA)
+    {
+        const qreal t = std::clamp(weightA, 0.0, 1.0);
+        return QColor::fromRgbF(a.redF() * t + b.redF() * (1.0 - t),
+                                a.greenF() * t + b.greenF() * (1.0 - t),
+                                a.blueF() * t + b.blueF() * (1.0 - t),
+                                a.alphaF() * t + b.alphaF() * (1.0 - t));
+    }
+
+    QString rgbaCss(const QColor& color, qreal alpha)
+    {
+        return QStringLiteral("rgba(%1, %2, %3, %4)")
+            .arg(color.red())
+            .arg(color.green())
+            .arg(color.blue())
+            .arg(QString::number(std::clamp(alpha, 0.0, 1.0), 'f', 3));
+    }
+} // namespace
+
+namespace ModernTheme
+{
+    QString plainToolTip(const QString& text)
+    {
+        return Qt::mightBeRichText(text) ? Qt::convertFromPlainText(text, Qt::WhiteSpaceNormal) : text;
+    }
+
+    QString vaultName(const QString& path)
+    {
+        const QFileInfo file(path);
+        const bool known = file.suffix().compare(QLatin1String("kdbx"), Qt::CaseInsensitive) == 0;
+        return known && !file.completeBaseName().isEmpty() ? file.completeBaseName() : file.fileName();
+    }
+
+    QString plainActionText(QString text)
+    {
+        return text.replace(QLatin1Char('&'), QLatin1String("&&"));
+    }
+
+    ModernColors colors(const QPalette& palette)
+    {
+        ModernColors c;
+        const auto highlight = palette.color(QPalette::Highlight);
+        const auto highlightedText = palette.color(QPalette::HighlightedText);
+
+        // Quiet neutrals. Only the accent comes from the palette, so that color means "selected" or "act here".
+        c.dark = palette.color(QPalette::Window).lightness() < 128;
+        const auto pick = [&c](const char* dark, const char* light) {
+            return QColor(QLatin1String(c.dark ? dark : light));
+        };
+        c.windowBg = pick("#232327", "#f4f4f7");
+        c.paneBg = pick("#1b1b1e", "#ffffff");
+        c.cardBg = pick("#29292e", "#ffffff");
+        c.cardBorder = pick("#3a3a41", "#dadae1");
+        c.divider = pick("#2b2b30", "#ebebef");
+        c.pillBg = pick("#2d2d33", "#f0f0f4");
+        c.hoverBg = pick("#29292e", "#efeff3");
+        c.primaryText = pick("#ebebef", "#1c1c21");
+        c.labelText = pick("#a3a3ad", "#62626c");
+        c.infoText = pick("#8a8a95", "#73737e");
+        c.linkText = pick("#8db4ff", "#1f5fd0");
+        c.accent = highlight;
+        c.accentText = highlightedText;
+        c.selectionBg = blend(c.accent, c.paneBg, c.dark ? 0.22 : 0.20);
+        c.sidebarSelectionBg = pick("#36363d", "#e3e3e9");
+
+        c.strengthBad = c.dark ? QColor(QStringLiteral("#f27474")) : QColor(QStringLiteral("#c93737"));
+        c.strengthWeak = c.dark ? QColor(QStringLiteral("#f0a44b")) : QColor(QStringLiteral("#b86614"));
+        c.strengthGood = c.dark ? QColor(QStringLiteral("#56c27f")) : QColor(QStringLiteral("#277e4b"));
+        c.strengthExcellent = c.dark ? QColor(QStringLiteral("#5ed18f")) : QColor(QStringLiteral("#1a6b3d"));
+        c.dangerText = c.dark ? QColor(QStringLiteral("#ff8a8a")) : QColor(QStringLiteral("#b92b2b"));
+        c.dangerBg = rgbaCss(c.dangerText, c.dark ? 0.18 : 0.12).isEmpty() ? c.pillBg : c.dangerText;
+        c.dangerBg.setAlphaF(c.dark ? 0.18 : 0.12);
+        return c;
+    }
+
+    QString strengthQualityName(VaultSession::PasswordStrength::Quality quality)
+    {
+        switch (quality) {
+        case VaultSession::PasswordStrength::Quality::Bad:
+            return QStringLiteral("bad");
+        case VaultSession::PasswordStrength::Quality::Poor:
+            return QStringLiteral("poor");
+        case VaultSession::PasswordStrength::Quality::Weak:
+            return QStringLiteral("weak");
+        case VaultSession::PasswordStrength::Quality::Good:
+            return QStringLiteral("good");
+        case VaultSession::PasswordStrength::Quality::Excellent:
+            return QStringLiteral("excellent");
+        case VaultSession::PasswordStrength::Quality::Empty:
+            return QStringLiteral("empty");
+        }
+        return QStringLiteral("empty");
+    }
+
+    QColor strengthColor(const ModernColors& c, VaultSession::PasswordStrength::Quality quality)
+    {
+        switch (quality) {
+        case VaultSession::PasswordStrength::Quality::Empty:
+            return c.infoText;
+        case VaultSession::PasswordStrength::Quality::Bad:
+        case VaultSession::PasswordStrength::Quality::Poor:
+            return c.strengthBad;
+        case VaultSession::PasswordStrength::Quality::Weak:
+            return c.strengthWeak;
+        case VaultSession::PasswordStrength::Quality::Good:
+            return c.strengthGood;
+        case VaultSession::PasswordStrength::Quality::Excellent:
+            return c.strengthExcellent;
+        }
+        return c.infoText;
+    }
+
+    QString strengthPillStylesheet(const ModernColors& c, VaultSession::PasswordStrength::Quality quality)
+    {
+        return QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: %4px; "
+                              "padding: 2px 8px; font-size: 8.5pt; font-weight: 600;")
+            .arg(c.pillBg.name(), strengthColor(c, quality).name(), c.cardBorder.name())
+            .arg(RadiusControl);
+    }
+
+    QString strengthProgressBarStylesheet(const ModernColors& c, VaultSession::PasswordStrength::Quality quality)
+    {
+        return QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
+                              "QProgressBar::chunk { background: %2; border-radius: %3px; }")
+            .arg(c.divider.name(), strengthColor(c, quality).name())
+            .arg(RadiusTrack);
+    }
+
+    void installMenuPolish()
+    {
+        static QPointer<MenuPolish> polish;
+        if (!polish) {
+            polish = new MenuPolish(qApp);
+            qApp->installEventFilter(polish);
+        }
+    }
+
+    bool compactView()
+    {
+        return s_compactView;
+    }
+
+    void setCompactView(bool compact)
+    {
+        if (s_compactView == compact) {
+            return;
+        }
+        s_compactView = compact;
+        for (auto* widget : QApplication::allWidgets()) {
+            respaceWidget(widget);
+        }
+    }
+
+    QPixmap fitIcon(const QPixmap& icon, int size, qreal devicePixelRatio)
+    {
+        if (icon.isNull()) {
+            return {};
+        }
+        const auto fitted = icon.size().scaled(QSize(size, size) * devicePixelRatio, Qt::KeepAspectRatio);
+        auto result =
+            fitted == icon.size() ? icon : icon.scaled(fitted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        result.setDevicePixelRatio(devicePixelRatio);
+        return result;
+    }
+
+    void drawTileIcon(QPainter* painter, const QRect& tile, const QPixmap& icon, int size)
+    {
+        const auto fitted = fitIcon(icon, size, painter->device()->devicePixelRatioF());
+        const auto fittedSize = fitted.deviceIndependentSize();
+        const auto center = QRectF(tile).center();
+        painter->drawPixmap(QPointF(center.x() - fittedSize.width() / 2, center.y() - fittedSize.height() / 2), fitted);
+    }
+
+    void paintIcon(QPainter* painter, const QRect& rect, const QIcon& icon, const QColor& color)
+    {
+        const auto ratio = painter->device()->devicePixelRatioF();
+        auto pixmap = icon.pixmap(rect.size(), ratio);
+        if (icon.isMask() && !pixmap.isNull()) {
+            QPainter tint(&pixmap);
+            tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            tint.fillRect(QRectF(QPointF(0, 0), pixmap.deviceIndependentSize()), color);
+        }
+        painter->drawPixmap(rect, pixmap);
+    }
+
+    QIcon tintedIcon(const QIcon& icon, const QSize& size, const QColor& color)
+    {
+        QIcon tinted;
+        for (const int ratio : {1, 2, 3}) {
+            QPixmap pixmap(size * ratio);
+            pixmap.setDevicePixelRatio(ratio);
+            pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap);
+            paintIcon(&painter, QRect(QPoint(0, 0), size), icon, color);
+            painter.end();
+            tinted.addPixmap(pixmap);
+        }
+        return tinted;
+    }
+
+    QIcon chevron(bool up)
+    {
+        return QIcon(QStringLiteral(":/modern/icons/chevron-%1-%2.svg")
+                         .arg(up ? QStringLiteral("up") : QStringLiteral("down"),
+                              colors(QApplication::palette()).dark ? QStringLiteral("dark") : QStringLiteral("light")));
+    }
+
+    QIcon chevronOnAccent(const ModernColors& c)
+    {
+        ensureModernResources();
+        return QIcon(c.accentText.lightnessF() < 0.5 ? QStringLiteral(":/modern/icons/chevron-down-black.svg")
+                                                     : QStringLiteral(":/modern/icons/chevron-down-white.svg"));
+    }
+
+    QString buildStylesheet(const ModernColors& c)
+    {
+        ensureModernResources();
+        const QString chevronDown = c.dark ? QStringLiteral(":/modern/icons/chevron-down-dark.svg")
+                                           : QStringLiteral(":/modern/icons/chevron-down-light.svg");
+        const QString chevronUp = c.dark ? QStringLiteral(":/modern/icons/chevron-up-dark.svg")
+                                         : QStringLiteral(":/modern/icons/chevron-up-light.svg");
+
+        const auto baseCss = QStringLiteral(R"(
+            QWidget#modernBody {
+                background: %6;
+                color: %2;
+            }
+            QWidget#sidebarPane {
+                background: %1;
+            }
+            QDialog#modernDialog, QDialog[modernDialog="true"] {
+                background: %1;
+                color: %2;
+            }
+            QLabel[role="paneTitle"] {
+                color: %2;
+                font-weight: 600;
+                font-size: 12pt;
+            }
+            QLabel[role="entryTitle"] {
+                color: %2;
+                font-weight: 600;
+                font-size: 17pt;
+            }
+            QLabel[role="sectionHeader"] {
+                color: %2;
+                font-weight: 600;
+                font-size: 10pt;
+            }
+            QLabel[role="fieldLabel"] {
+                color: %3;
+                font-size: 10pt;
+            }
+            QLabel[role="fieldValue"] {
+                color: %2;
+                font-size: 10pt;
+            }
+            QLabel[role="fieldMono"] {
+                color: %2;
+                font-size: 10pt;
+            }
+            QLabel[role="totpCode"] {
+                color: %2;
+                font-weight: 600;
+                font-size: 15pt;
+            }
+            QLabel[role="urlValue"] {
+                color: %5;
+                font-size: 10pt;
+            }
+            QLabel[role="infoText"] {
+                color: %4;
+                font-size: 9pt;
+            }
+            QLabel[role="errorText"], QLabel#editorError {
+                color: %11;
+                font-size: 9pt;
+                font-weight: 600;
+            }
+            QTreeWidget#groupTree, QListWidget#entryList, QListWidget#keyringList {
+                background: transparent;
+                border: none;
+                padding: 0px;
+                outline: 0;
+            }
+            QFrame#customFieldsListFrame, QFrame#recentDatabasesFrame {
+                background: %6;
+                border: 1px solid %7;
+                border-radius: 8px;
+            }
+            QListWidget#customFieldsList, QListWidget#recentDatabasesList {
+                background: transparent;
+                color: %2;
+                border: none;
+                padding: 0px;
+                outline: 0;
+            }
+            QListWidget#iconStandardList,
+            QListWidget#iconCustomList,
+            QListView#iconSymbolList,
+            QListView#iconLogoList {
+                background: transparent;
+                color: %2;
+                border: none;
+                outline: 0;
+            }
+            QListWidget#iconStandardList::item,
+            QListWidget#iconCustomList::item,
+            QListView#iconSymbolList::item,
+            QListView#iconLogoList::item {
+                border-radius: 8px;
+                padding: 4px;
+            }
+            QListWidget#iconStandardList::item:hover,
+            QListWidget#iconCustomList::item:hover,
+            QListView#iconSymbolList::item:hover,
+            QListView#iconLogoList::item:hover {
+                background: %14;
+            }
+            QListWidget#iconStandardList::item:selected,
+            QListWidget#iconCustomList::item:selected,
+            QListView#iconSymbolList::item:selected,
+            QListView#iconLogoList::item:selected {
+                background: %12;
+                color: %15;
+            }
+            QScrollArea#detailScroll, QWidget#detailViewport, QWidget#entryDetails,
+            QScrollArea#keyringScroll, QWidget#keyringViewport, QWidget#keyringDetails,
+            QScrollArea#unlockScroll, QWidget#unlockViewport {
+                background: transparent;
+                border: none;
+            }
+            QSplitter::handle {
+                background: %9;
+            }
+            QFrame#fieldCard, QFrame#batchSelectionCard, QFrame#detailSshKeyCard {
+                background: transparent;
+                border: none;
+            }
+            QFrame#qrFrame {
+                background: #ffffff;
+                border: 1px solid %7;
+                border-radius: 10px;
+            }
+            QFrame#fieldDivider {
+                background: %9;
+                border: none;
+                min-height: 1px;
+                max-height: 1px;
+            }
+            QFrame#entryIconTile {
+                background: transparent;
+                border: none;
+            }
+            QPushButton#editorIconButton {
+                background: transparent;
+                border: none;
+                border-radius: 8px;
+                padding: 2px;
+            }
+            QPushButton#editorIconButton:hover {
+                background: %10;
+            }
+            QWidget[role="generatorDrawer"] {
+                background: %6;
+                border: 1px solid %7;
+                border-radius: 8px;
+            }
+            QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateTimeEdit {
+                background: %6;
+                color: %2;
+                border: 1px solid %7;
+                border-radius: 6px;
+                padding: 5px 8px;
+            }
+            QPlainTextEdit {
+                background-color: %6;
+                padding: 6px 8px;
+            }
+            QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QDateTimeEdit:disabled {
+                color: %4;
+                border: 1px solid %9;
+            }
+            QComboBox QAbstractItemView {
+                background: %8;
+                color: %2;
+                border: 1px solid %7;
+                padding: 4px;
+                outline: 0;
+                selection-background-color: %12;
+                selection-color: %15;
+            }
+            QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus, QDateTimeEdit:focus {
+                border: 1px solid %12;
+            }
+            QLabel#badgePill, QLabel#tagPill, QLabel#viewExpiryPill {
+                background: %10;
+                color: %3;
+                border: none;
+                border-radius: 6px;
+                padding: 2px 8px;
+                font-size: 9pt;
+            }
+            QLabel#expiredPill {
+                background: %13;
+                color: %11;
+                border: none;
+                border-radius: 6px;
+                padding: 2px 8px;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QLabel#strengthPill {
+                background: %10;
+                border: 1px solid %7;
+                border-radius: 6px;
+                padding: 2px 8px;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QPushButton {
+                background: %10;
+                color: %2;
+                border: 1px solid transparent;
+                border-radius: 6px;
+                padding: 4px 10px;
+            }
+            QPushButton:hover {
+                background: %7;
+                border: 1px solid transparent;
+            }
+            QPushButton:disabled {
+                background: transparent;
+                color: %4;
+                border: 1px solid transparent;
+            }
+            QPushButton[role="primaryAction"], QPushButton:default {
+                background: %12;
+                color: %15;
+                border: 1px solid %12;
+                border-radius: 6px;
+                padding: 5px 12px;
+                font-weight: 600;
+            }
+            QPushButton[role="primaryAction"]:hover, QPushButton:default:hover {
+                background: %16;
+                border: 1px solid %16;
+            }
+            QPushButton[role="primaryAction"]:disabled, QPushButton:default:disabled {
+                background: %10;
+                color: %4;
+                border: 1px solid %9;
+            }
+            QPushButton[role="subtleAction"] {
+                background: %10;
+                color: %2;
+                border: 1px solid transparent;
+                border-radius: 6px;
+                padding: 4px 10px;
+            }
+            QPushButton[role="subtleAction"]:hover {
+                background: %7;
+                border: 1px solid transparent;
+            }
+            QPushButton[role="subtleAction"]:checked {
+                background: %12;
+                color: %15;
+                border: 1px solid %12;
+            }
+            QPushButton[role="subtleAction"]:disabled {
+                background: transparent;
+                color: %4;
+                border: 1px solid transparent;
+            }
+            QPushButton[role="dangerAction"] {
+                background: %13;
+                color: %11;
+                border: 1px solid %13;
+                border-radius: 6px;
+                padding: 4px 10px;
+                font-weight: 600;
+            }
+            QPushButton[role="dangerAction"]:hover {
+                background: %13;
+                border: 1px solid %11;
+            }
+            QPushButton[role="dangerAction"]:disabled {
+                background: transparent;
+                color: %4;
+                border: 1px solid %9;
+            }
+            QPushButton[role="filterChip"] {
+                background: %10;
+                color: %3;
+                border: 1px solid transparent;
+                border-radius: 6px;
+                padding: 3px 11px;
+                min-height: 20px;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QPushButton[role="filterChip"]:hover {
+                background: %14;
+                color: %2;
+            }
+            QPushButton[role="filterChip"]:checked {
+                background: %12;
+                color: %15;
+                border: 1px solid %12;
+                font-weight: 600;
+            }
+            QScrollArea#quickFilterChipScroll, QWidget#quickFilterChipContainer {
+                background: transparent;
+                border: none;
+            }
+            QFrame#newEntrySplitGroup {
+                background: transparent;
+                border: none;
+            }
+            QPushButton[role="splitPrimaryLeft"] {
+                background: %12;
+                color: %15;
+                border: 1px solid %12;
+                border-right: none;
+                border-top-left-radius: 6px;
+                border-bottom-left-radius: 6px;
+                border-top-right-radius: 0px;
+                border-bottom-right-radius: 0px;
+                padding: 4px 10px 4px 12px;
+                font-weight: 600;
+            }
+            QPushButton[role="splitPrimaryLeft"]:hover {
+                background: %16;
+                border: 1px solid %16;
+                border-right: none;
+            }
+            QPushButton[role="splitPrimaryLeft"]:disabled {
+                background: %10;
+                color: %4;
+                border: 1px solid %9;
+                border-right: none;
+            }
+            QPushButton[role="splitPrimaryRight"] {
+                background: %12;
+                color: %15;
+                border: 1px solid %12;
+                border-left: 1px solid %19;
+                border-top-left-radius: 0px;
+                border-bottom-left-radius: 0px;
+                border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+                padding: 4px 0px;
+                font-weight: 600;
+            }
+            QPushButton[role="splitPrimaryRight"]:hover {
+                background: %16;
+                border: 1px solid %16;
+                border-left: 1px solid %19;
+            }
+            QPushButton[role="splitPrimaryRight"]:disabled {
+                background: %10;
+                color: %4;
+                border: 1px solid %9;
+            }
+            QPushButton#viewFavoriteButton[favorite="true"] {
+                background: transparent;
+                border-color: %17;
+            }
+            QPushButton#viewFavoriteButton[favorite="true"]:hover {
+                background: %10;
+                border-color: %18;
+            }
+            QProgressBar#totpProgressBar, QProgressBar#strengthProgressBar, QProgressBar#unlockProgressBar,
+            QProgressBar#quickUnlockProgressBar {
+                background: %9;
+                border: none;
+                border-radius: 3px;
+            }
+            QProgressBar#totpProgressBar::chunk, QProgressBar#strengthProgressBar::chunk,
+            QProgressBar#unlockProgressBar::chunk, QProgressBar#quickUnlockProgressBar::chunk {
+                background: %12;
+                border-radius: 3px;
+            }
+            QSlider::groove:horizontal {
+                height: 4px;
+                background: %9;
+                border: none;
+                border-radius: 2px;
+            }
+            QSlider::sub-page:horizontal {
+                height: 4px;
+                background: %12;
+                border: none;
+                border-radius: 2px;
+            }
+            QSlider::handle:horizontal {
+                width: 14px;
+                height: 14px;
+                margin: -5px 0;
+                background: %8;
+                border: 2px solid %12;
+                border-radius: 7px;
+            }
+            QSlider::handle:horizontal:hover {
+                background: %12;
+            }
+            QMenu {
+                background: %8;
+                color: %2;
+                border: 1px solid %7;
+                border-radius: 8px;
+                padding: 5px;
+            }
+            QMenu[dropDown="true"] {
+                margin: 4px 0px;
+                padding: 9px 5px;
+            }
+            QMenu::item {
+                padding: 6px 24px 6px 10px;
+                border-radius: 5px;
+                background: transparent;
+            }
+            QMenu::icon {
+                left: 8px;
+            }
+            QMenu::item:selected {
+                background: %20;
+                color: %2;
+            }
+            QMenu::item:disabled {
+                color: %4;
+                font-weight: 600;
+                font-size: 8.5pt;
+                padding: 4px 10px 2px 10px;
+            }
+            QMenu::separator {
+                height: 1px;
+                background: %9;
+                margin: 5px 8px;
+            }
+        )")
+                                 .arg(c.windowBg.name(),
+                                      c.primaryText.name(),
+                                      c.labelText.name(),
+                                      c.infoText.name(),
+                                      c.linkText.name(),
+                                      c.paneBg.name(),
+                                      c.cardBorder.name(),
+                                      c.cardBg.name(),
+                                      c.divider.name(),
+                                      c.pillBg.name(),
+                                      c.dangerText.name(),
+                                      c.accent.name(),
+                                      rgbaCss(c.dangerText, c.dark ? 0.18 : 0.10),
+                                      c.hoverBg.name(),
+                                      c.accentText.name(),
+                                      (c.dark ? c.accent.lighter(114) : c.accent.darker(108)).name(),
+                                      rgbaCss(QColor(QStringLiteral("#f59e0b")), c.dark ? 0.18 : 0.14),
+                                      c.dark ? QStringLiteral("#f59e0b") : QStringLiteral("#d97706"),
+                                      blend(c.accentText, c.accent, 0.18).name(),
+                                      blend(c.primaryText, c.cardBg, c.dark ? 0.12 : 0.08).name());
+
+        const auto controlsCss =
+            QStringLiteral(R"(
+            QComboBox {
+                padding: 5px 26px 5px 8px;
+            }
+            QComboBox#entrySortCombo {
+                border-radius: 6px;
+                padding: 3px 22px 3px 8px;
+                font-size: 8.5pt;
+                min-height: 20px;
+            }
+            QComboBox::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 22px;
+                border: none;
+                border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+                background: transparent;
+            }
+            QComboBox::down-arrow {
+                image: url(%1);
+                width: 10px;
+                height: 10px;
+            }
+            QDateTimeEdit {
+                padding: 5px 26px 5px 8px;
+            }
+            QDateTimeEdit::drop-down {
+                subcontrol-origin: padding;
+                subcontrol-position: top right;
+                width: 22px;
+                border: none;
+                border-top-right-radius: 6px;
+                border-bottom-right-radius: 6px;
+                background: transparent;
+            }
+            QDateTimeEdit::down-arrow {
+                image: url(%1);
+                width: 10px;
+                height: 10px;
+            }
+            QCalendarWidget QWidget {
+                alternate-background-color: %6;
+                background: %11;
+                color: %3;
+            }
+            QCalendarWidget QAbstractItemView:enabled {
+                background: %6;
+                color: %3;
+                selection-background-color: %7;
+                selection-color: %10;
+            }
+            QCalendarWidget QToolButton {
+                color: %3;
+                background: transparent;
+                border: 1px solid transparent;
+                border-radius: 5px;
+                padding: 4px 6px;
+            }
+            QCalendarWidget QToolButton:hover {
+                background: %8;
+            }
+            QSpinBox {
+                padding: 4px 24px 4px 8px;
+            }
+            QSpinBox::up-button {
+                subcontrol-origin: border;
+                subcontrol-position: top right;
+                width: 18px;
+                margin: 3px 3px 0px 0px;
+                border: none;
+                border-radius: 3px;
+                background: transparent;
+            }
+            QSpinBox::down-button {
+                subcontrol-origin: border;
+                subcontrol-position: bottom right;
+                width: 18px;
+                margin: 0px 3px 3px 0px;
+                border: none;
+                border-radius: 3px;
+                background: transparent;
+            }
+            QSpinBox::up-button:hover, QSpinBox::down-button:hover {
+                background: %8;
+            }
+            QSpinBox::up-arrow {
+                image: url(%2);
+                width: 9px;
+                height: 9px;
+            }
+            QSpinBox::down-arrow {
+                image: url(%1);
+                width: 9px;
+                height: 9px;
+            }
+            QCheckBox {
+                spacing: 7px;
+                color: %3;
+            }
+            QCheckBox:disabled {
+                color: %9;
+            }
+            QCheckBox::indicator {
+                width: 16px;
+                height: 16px;
+                border: 1px solid %5;
+                border-radius: 4px;
+                background: %6;
+            }
+            QCheckBox::indicator:hover {
+                border: 1px solid %7;
+            }
+            QCheckBox::indicator:checked {
+                background: %7;
+                border: 1px solid %7;
+                image: url(:/modern/icons/checkmark-light.svg);
+            }
+            QCheckBox::indicator:disabled {
+                background: %11;
+                border: 1px solid %4;
+            }
+            QRadioButton {
+                spacing: 7px;
+                color: %3;
+            }
+            QRadioButton:disabled {
+                color: %9;
+            }
+            QRadioButton::indicator {
+                width: 16px;
+                height: 16px;
+                border: 1px solid %5;
+                border-radius: 8px;
+                background: %6;
+            }
+            QRadioButton::indicator:hover {
+                border: 1px solid %7;
+            }
+            QRadioButton::indicator:checked {
+                width: 6px;
+                height: 6px;
+                border: 5px solid %7;
+                border-radius: 8px;
+                background: %10;
+            }
+            QRadioButton::indicator:checked:disabled {
+                width: 6px;
+                height: 6px;
+                border: 5px solid %4;
+                background: %11;
+            }
+            QRadioButton::indicator:unchecked:disabled {
+                background: %11;
+                border: 1px solid %4;
+            }
+            QPushButton[hasMenu="true"] {
+                padding-right: 22px;
+            }
+            QPushButton::menu-indicator {
+                image: url(%1);
+                subcontrol-origin: padding;
+                subcontrol-position: right center;
+                width: 10px;
+                height: 10px;
+                right: 6px;
+            }
+            QPushButton[role="splitPrimaryRight"][hasMenu="true"] {
+                padding: 5px 0px;
+            }
+            QPushButton[role="splitPrimaryRight"]::menu-indicator {
+                image: none;
+                width: 0px;
+            }
+        )")
+                .arg(chevronDown,
+                     chevronUp,
+                     c.primaryText.name(),
+                     (c.dark ? blend(c.primaryText, c.cardBg, 0.28) : blend(c.primaryText, c.cardBg, 0.24)).name(),
+                     (c.dark ? blend(c.primaryText, c.cardBg, 0.38) : blend(c.primaryText, c.cardBg, 0.34)).name(),
+                     c.paneBg.name(),
+                     c.accent.name(),
+                     c.hoverBg.name(),
+                     (c.dark ? blend(c.primaryText, c.cardBg, 0.58) : blend(c.primaryText, c.cardBg, 0.50)).name(),
+                     c.accentText.name(),
+                     c.cardBg.name());
+
+        const auto strengthCss = QStringLiteral(R"(
+            QLabel#viewPasswordStrength {
+                font-size: 9pt;
+                color: %3;
+            }
+            QLabel#detailSshAgentStatusPill {
+                background: %1;
+                color: %3;
+                border: 1px solid %2;
+                border-radius: 6px;
+                padding: 2px 8px;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QLabel#detailSshAgentStatusPill[agentState="loaded"] {
+                color: %6;
+                border-color: %6;
+            }
+            QLabel#viewPasswordStrength[strengthQuality="empty"] {
+                color: %3;
+            }
+            QLabel#viewPasswordStrength[strengthQuality="bad"],
+            QLabel#viewPasswordStrength[strengthQuality="poor"] {
+                color: %4;
+            }
+            QLabel#viewPasswordStrength[strengthQuality="weak"] {
+                color: %5;
+            }
+            QLabel#viewPasswordStrength[strengthQuality="good"] {
+                color: %6;
+            }
+            QLabel#viewPasswordStrength[strengthQuality="excellent"] {
+                color: %7;
+            }
+            QProgressBar#strengthProgressBar[strengthQuality="empty"]::chunk {
+                background: %3;
+            }
+            QProgressBar#strengthProgressBar[strengthQuality="bad"]::chunk,
+            QProgressBar#strengthProgressBar[strengthQuality="poor"]::chunk {
+                background: %4;
+            }
+            QProgressBar#strengthProgressBar[strengthQuality="weak"]::chunk {
+                background: %5;
+            }
+            QProgressBar#strengthProgressBar[strengthQuality="good"]::chunk {
+                background: %6;
+            }
+            QProgressBar#strengthProgressBar[strengthQuality="excellent"]::chunk {
+                background: %7;
+            }
+        )")
+                                     .arg(c.pillBg.name(),
+                                          c.cardBorder.name(),
+                                          c.infoText.name(),
+                                          c.strengthBad.name(),
+                                          c.strengthWeak.name(),
+                                          c.strengthGood.name(),
+                                          c.strengthExcellent.name());
+
+        const auto phase3Css = QStringLiteral(R"(
+            QToolButton#searchHelpButton {
+                background: %1;
+                color: %3;
+                border: 1px solid %2;
+                border-radius: 6px;
+                min-width: 24px;
+                min-height: 24px;
+                font-weight: 600;
+            }
+            QToolButton#searchHelpButton:hover {
+                background: %4;
+                color: %5;
+            }
+            QToolButton#searchHelpButton:pressed {
+                background: %6;
+                color: %7;
+                border: 1px solid %6;
+            }
+            QFrame#searchHelpPopup {
+                background: %8;
+                border: 1px solid %2;
+                border-radius: 10px;
+            }
+        )")
+                                   .arg(c.pillBg.name(),
+                                        c.cardBorder.name(),
+                                        c.labelText.name(),
+                                        c.hoverBg.name(),
+                                        c.primaryText.name(),
+                                        c.accent.name(),
+                                        c.accentText.name(),
+                                        c.cardBg.name());
+
+        const auto autoTypeCss = QStringLiteral(R"(
+            QDialog#modernAutoTypeDialog {
+                background: %1;
+            }
+            QFrame#autoTypeCard {
+                background: %2;
+                border: 1px solid %3;
+                border-radius: 10px;
+            }
+            QLabel#autoTypeWindowContextLabel {
+                color: %4;
+                font-size: 8.5pt;
+            }
+            QLineEdit#autoTypeSearchInput {
+                background: %5;
+                border: 1px solid %3;
+                border-radius: 8px;
+                padding: 8px 10px 8px 30px;
+                font-size: 10pt;
+                color: %6;
+            }
+            QLineEdit#autoTypeSearchInput:focus {
+                border: 1px solid %7;
+            }
+            QPushButton#autoTypeAllEntriesButton {
+                background: %8;
+                color: %9;
+                border: 1px solid %3;
+                border-radius: 8px;
+                padding: 7px 12px;
+                font-weight: 600;
+            }
+            QPushButton#autoTypeAllEntriesButton:checked {
+                background: %7;
+                color: %10;
+                border: 1px solid %7;
+            }
+            QListWidget#autoTypeEntryList {
+                background: %5;
+                border: 1px solid %3;
+                border-radius: 8px;
+                padding: 4px;
+                outline: none;
+            }
+            QFrame#autoTypeActionBar {
+                background: %5;
+                border: 1px solid %3;
+                border-radius: 8px;
+            }
+            QFrame#autoTypeActionBar QPushButton {
+                padding: 5px 10px;
+                border-radius: 6px;
+                font-size: 8.5pt;
+            }
+            QPushButton#autoTypePrimaryButton {
+                background: %7;
+                color: %10;
+                border: 1px solid %7;
+                border-radius: 6px;
+                padding: 6px 14px;
+                font-weight: 600;
+            }
+            QPushButton#autoTypePrimaryButton:hover {
+                background: %11;
+                border: 1px solid %11;
+            }
+            QPushButton#autoTypePrimaryButton:disabled {
+                background: %8;
+                color: %4;
+                border: 1px solid %3;
+            }
+            QLabel#autoTypeHintLabel {
+                color: %4;
+                font-size: 8pt;
+            }
+            QDialog#modernQuickUnlockDialog {
+                background: %1;
+            }
+            QFrame#quickUnlockCard {
+                background: %2;
+                border: 1px solid %3;
+                border-radius: 10px;
+            }
+            QLabel#quickUnlockTitle {
+                color: %6;
+                font-size: 12pt;
+                font-weight: 700;
+            }
+            QLabel#quickUnlockDbLabel, QLabel#quickUnlockSubtitleLabel, QLabel#quickUnlockAuthSummaryLabel {
+                color: %4;
+                font-size: 8.5pt;
+            }
+            QLineEdit#quickUnlockPasswordInput {
+                background: %5;
+                border: 1px solid %3;
+                border-radius: 8px;
+                padding: 6px 10px;
+                font-size: 10pt;
+                color: %6;
+            }
+            QLineEdit#quickUnlockPasswordInput:focus {
+                border: 1px solid %7;
+            }
+            QLabel#quickUnlockHintLabel {
+                color: %4;
+                font-size: 8pt;
+            }
+        )")
+                                     .arg(c.windowBg.name(),
+                                          c.cardBg.name(),
+                                          c.cardBorder.name(),
+                                          c.infoText.name(),
+                                          c.paneBg.name(),
+                                          c.primaryText.name(),
+                                          c.accent.name(),
+                                          c.pillBg.name(),
+                                          c.labelText.name(),
+                                          c.accentText.name(),
+                                          (c.dark ? c.accent.lighter(114) : c.accent.darker(108)).name());
+
+        const auto tabCss = QStringLiteral(R"(
+            QTabWidget#groupEditTabs::pane {
+                background: %1;
+                border: 1px solid %2;
+                border-radius: 8px;
+                top: -1px;
+                padding: 8px;
+            }
+            QTabWidget#groupEditTabs QTabBar::tab {
+                background: %3;
+                color: %4;
+                border: 1px solid %2;
+                border-bottom: none;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                padding: 6px 14px;
+                margin-right: 4px;
+                font-weight: 500;
+            }
+            QTabWidget#groupEditTabs QTabBar::tab:selected {
+                background: %1;
+                color: %5;
+                font-weight: 600;
+            }
+            QTabWidget#groupEditTabs QTabBar::tab:hover:!selected {
+                background: %6;
+            }
+        )")
+                                .arg(c.cardBg.name(),
+                                     c.cardBorder.name(),
+                                     c.pillBg.name(),
+                                     c.labelText.name(),
+                                     c.primaryText.name(),
+                                     c.hoverBg.name());
+
+        const auto clipboardCss = QStringLiteral(R"(
+            QWidget#clipboardCountdownWidget {
+                background: transparent;
+                border: none;
+            }
+            QLabel#clipboardCountdownLabel {
+                color: %2;
+                font-size: 8.5pt;
+                padding-right: 4px;
+            }
+            QProgressBar#clipboardCountdownBar {
+                background: %1;
+                border: none;
+                border-radius: 4px;
+            }
+            QProgressBar#clipboardCountdownBar::chunk {
+                background: %3;
+                border-radius: 4px;
+            }
+            QPushButton#clipboardClearNowButton {
+                background: transparent;
+                color: %4;
+                border: 1px solid %1;
+                border-radius: 5px;
+                padding: 2px 8px;
+                font-size: 8pt;
+                font-weight: 600;
+            }
+            QPushButton#clipboardClearNowButton:hover {
+                background: %5;
+                color: %6;
+            }
+        )")
+                                      .arg(c.cardBorder.name(),
+                                           c.infoText.name(),
+                                           c.accent.name(),
+                                           c.labelText.name(),
+                                           c.hoverBg.name(),
+                                           c.primaryText.name());
+
+        const auto syncCss = QStringLiteral(R"(
+            QPushButton#syncButton[syncState="synced"] {
+                background: %11;
+                color: %8;
+                border: 1px solid %13;
+                font-weight: 600;
+            }
+            QPushButton#syncButton[syncState="synced"]:hover {
+                background: %12;
+                border: 1px solid %8;
+            }
+            QPushButton#syncButton[syncState="pending"] {
+                background: %14;
+                color: %9;
+                border: 1px solid %16;
+                font-weight: 600;
+            }
+            QPushButton#syncButton[syncState="pending"]:hover {
+                background: %15;
+                border: 1px solid %9;
+            }
+            QPushButton#syncButton[syncState="never"] {
+                background: %6;
+                color: %4;
+                border: 1px solid %2;
+            }
+            QPushButton#syncButton[syncState="never"]:hover {
+                background: %20;
+                color: %3;
+                border: 1px solid %7;
+            }
+            QPushButton#syncButton[syncState="syncing"],
+            QPushButton#syncButton[syncState="syncing"]:disabled {
+                background: %17;
+                color: %3;
+                border: 1px solid %7;
+                font-weight: 600;
+            }
+            QPushButton#syncButton[syncState="error"] {
+                background: %18;
+                color: %10;
+                border: 1px solid %10;
+                font-weight: 600;
+            }
+            QPushButton#syncButton[syncState="error"]:hover {
+                background: %19;
+                border: 1px solid %10;
+            }
+            QFrame#syncStatusBanner {
+                background: %1;
+                border: 1px solid %2;
+                border-radius: 10px;
+                padding: 0px;
+            }
+            QFrame#syncStatusBanner[bannerState="syncing"] {
+                background: %22;
+                border: 1px solid %7;
+            }
+            QFrame#syncStatusBanner[bannerState="success"] {
+                background: %23;
+                border: 1px solid %24;
+            }
+            QFrame#syncStatusBanner[bannerState="error"] {
+                background: %25;
+                border: 1px solid %10;
+            }
+            QFrame#syncStatusBanner[bannerState="canceled"] {
+                background: %1;
+                border: 1px solid %2;
+            }
+            QLabel#syncBannerTitle {
+                color: %3;
+                font-weight: 600;
+                font-size: 9pt;
+            }
+            QFrame#syncStatusBanner[bannerState="success"] QLabel#syncBannerTitle {
+                color: %8;
+            }
+            QFrame#syncStatusBanner[bannerState="error"] QLabel#syncBannerTitle {
+                color: %10;
+            }
+            QLabel#syncBannerDetail {
+                color: %3;
+                font-size: 8.5pt;
+            }
+            QFrame#syncStatusBanner[bannerState="syncing"] QLabel#syncBannerDetail,
+            QFrame#syncStatusBanner[bannerState="canceled"] QLabel#syncBannerDetail {
+                color: %4;
+            }
+            QProgressBar#syncBannerProgress {
+                background: %21;
+                border: none;
+                border-radius: 3px;
+            }
+            QProgressBar#syncBannerProgress::chunk {
+                background: %7;
+                border-radius: 3px;
+            }
+            QFrame#syncStatusBanner QPushButton {
+                background: %1;
+                color: %3;
+                border: 1px solid %2;
+                border-radius: 5px;
+                padding: 3px 10px;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QFrame#syncStatusBanner QPushButton:hover {
+                background: %20;
+                border: 1px solid %7;
+            }
+            QFrame#syncStatusCard {
+                background: %6;
+                border: 1px solid %2;
+                border-radius: 8px;
+            }
+            QLabel#syncCardStateLabel {
+                color: %3;
+                font-weight: 700;
+                font-size: 9.5pt;
+            }
+            QLabel#syncCardStateLabel[syncState="synced"] {
+                color: %8;
+            }
+            QLabel#syncCardStateLabel[syncState="pending"] {
+                color: %9;
+            }
+            QLabel#syncCardStateLabel[syncState="syncing"] {
+                color: %7;
+            }
+            QLabel#syncCardStateLabel[syncState="error"] {
+                color: %10;
+            }
+            QLabel#syncCardProfileBadge {
+                background: %1;
+                color: %4;
+                border: 1px solid %2;
+                border-radius: 5px;
+                padding: 1px 7px;
+                font-size: 8pt;
+                font-weight: 600;
+            }
+            QLabel#syncCardLastSync {
+                color: %3;
+                font-size: 8.5pt;
+            }
+            QLabel#syncCardDetail {
+                color: %4;
+                font-size: 8.5pt;
+            }
+            QLabel#syncCardDetail[syncState="error"] {
+                color: %10;
+            }
+            QLabel#syncCardRemoteNote {
+                color: %5;
+                font-size: 8pt;
+            }
+        )")
+                                 .arg(c.cardBg.name(),
+                                      c.cardBorder.name(),
+                                      c.primaryText.name(),
+                                      c.labelText.name(),
+                                      c.infoText.name(),
+                                      c.pillBg.name(),
+                                      c.accent.name(),
+                                      c.strengthGood.name(),
+                                      c.strengthWeak.name(),
+                                      c.dangerText.name(),
+                                      rgbaCss(c.strengthGood, c.dark ? 0.16 : 0.10),
+                                      rgbaCss(c.strengthGood, c.dark ? 0.24 : 0.17),
+                                      rgbaCss(c.strengthGood, c.dark ? 0.50 : 0.42),
+                                      rgbaCss(c.strengthWeak, c.dark ? 0.20 : 0.12),
+                                      rgbaCss(c.strengthWeak, c.dark ? 0.28 : 0.19),
+                                      rgbaCss(c.strengthWeak, c.dark ? 0.58 : 0.48),
+                                      rgbaCss(c.accent, c.dark ? 0.22 : 0.13),
+                                      rgbaCss(c.dangerText, c.dark ? 0.20 : 0.11),
+                                      rgbaCss(c.dangerText, c.dark ? 0.28 : 0.18),
+                                      c.hoverBg.name(),
+                                      c.divider.name(),
+                                      blend(c.accent, c.cardBg, c.dark ? 0.24 : 0.13).name(),
+                                      blend(c.strengthGood, c.cardBg, c.dark ? 0.22 : 0.12).name(),
+                                      blend(c.strengthGood, c.cardBorder, 0.72).name(),
+                                      blend(c.dangerText, c.cardBg, c.dark ? 0.24 : 0.12).name());
+
+        const auto layoutCss =
+            QStringLiteral(R"(
+            QLineEdit#searchLineEdit, QLineEdit#keyringSearch {
+                background: %1;
+                border: 1px solid transparent;
+                border-radius: 8px;
+                padding: 6px 8px;
+            }
+            QLineEdit#searchLineEdit:focus, QLineEdit#keyringSearch:focus {
+                border: 1px solid %5;
+            }
+            QPushButton[role="iconAction"] {
+                background: transparent;
+                border: none;
+                border-radius: 6px;
+                padding: 0px;
+            }
+            QPushButton[role="iconAction"]:hover, QPushButton[role="iconAction"]:checked {
+                background: %2;
+            }
+            QPushButton[role="iconAction"]:focus {
+                border: 1px solid %5;
+            }
+            QPushButton[role="iconAction"]::menu-indicator {
+                image: none;
+                width: 0px;
+            }
+            QPushButton[role="linkAction"] {
+                background: transparent;
+                border: none;
+                color: %3;
+                padding: 4px 0px;
+                text-align: left;
+            }
+            QPushButton[role="linkAction"]:hover {
+                color: %4;
+            }
+            QPushButton[role="linkAction"]:disabled {
+                color: %3;
+            }
+            QFrame#vaultBar {
+                background: %7;
+                border: 1px solid %8;
+                border-radius: 19px;
+            }
+            QFrame#vaultBar QPushButton[role="iconAction"] {
+                border-radius: 14px;
+            }
+            QFrame#vaultBar QPushButton#mainMenuButton {
+                /* The lowest line of the icon on the baseline of the name */
+                padding-bottom: 2px;
+            }
+            QFrame#vaultSwitch {
+                background: transparent;
+                border: none;
+                border-radius: 8px;
+            }
+            QFrame#vaultSwitch[active="true"] {
+                background: %2;
+            }
+            QPushButton#vaultSwitchButton, QPushButton#vaultSwitchButton:hover, QPushButton#vaultSwitchButton:focus {
+                background: transparent;
+                border: none;
+                padding: 0px;
+            }
+            QPushButton#unlockLockButton[role="iconAction"] {
+                background: %12;
+                border-radius: 17px;
+            }
+            QPushButton#unlockLockButton[role="iconAction"]:hover {
+                background: %13;
+            }
+            QPushButton#unlockLockButton[role="iconAction"]:disabled {
+                background: %1;
+            }
+            QPushButton#lockButton[role="iconAction"] {
+                background: %10;
+            }
+            QPushButton#lockButton[role="iconAction"]:hover {
+                background: %11;
+            }
+            QLabel#vaultNameLabel {
+                color: %4;
+                font-weight: 600;
+            }
+            QPushButton#newEntryButton, QPushButton#newTemplateButton {
+                padding: 0px;
+            }
+            QPushButton#syncButton[syncState], QPushButton#syncButton[syncState]:hover,
+            QPushButton#syncButton[syncState]:disabled {
+                background: transparent;
+                border: none;
+                color: %3;
+                padding: 0px;
+                font-size: 9pt;
+                font-weight: 400;
+                text-align: left;
+            }
+            QPushButton#syncButton[syncState="error"] {
+                color: %6;
+            }
+            QPushButton#syncButton::menu-indicator {
+                image: none;
+                width: 0px;
+            }
+            QMenu::right-arrow {
+                image: url(:/modern/icons/chevron-right-%9.svg);
+                width: 12px;
+                height: 12px;
+                margin-right: 6px;
+            }
+            QFrame#toast {
+                background: %7;
+                border: 1px solid %8;
+                border-radius: 10px;
+            }
+            QLabel#toastText {
+                color: %4;
+            }
+        )")
+                .arg(c.pillBg.name(),
+                     (c.dark ? QColor(QStringLiteral("#36363d")) : QColor(QStringLiteral("#e6e6ec"))).name(),
+                     c.labelText.name(),
+                     c.primaryText.name(),
+                     c.accent.name(),
+                     c.dangerText.name(),
+                     c.cardBg.name(),
+                     c.cardBorder.name(),
+                     c.dark ? QStringLiteral("dark") : QStringLiteral("light"))
+                .arg(blend(c.dangerText, c.cardBg, c.dark ? 0.20 : 0.12).name(),
+                     blend(c.dangerText, c.cardBg, c.dark ? 0.36 : 0.24).name(),
+                     blend(c.strengthExcellent, c.cardBg, c.dark ? 0.20 : 0.14).name(),
+                     blend(c.strengthExcellent, c.cardBg, c.dark ? 0.36 : 0.26).name());
+
+        const QString templateCss =
+            QStringLiteral(
+                "QFrame#templateFieldRow { background: %1; border: 1px solid %2; border-radius: 6px; }"
+                "QToolButton[role=\"templateRowIconBtn\"] { background: transparent; border: 1px solid transparent; "
+                "border-radius: 4px; color: %3; font-weight: 600; padding: 0px; }"
+                "QToolButton[role=\"templateRowIconBtn\"]:hover { background: %4; border-color: %2; }"
+                "QToolButton[role=\"templateRowIconBtn\"]:disabled { color: %5; }"
+                "QListWidget#templateManagerList { background: %6; border: none; outline: 0; }")
+                .arg(c.paneBg.name(),
+                     c.cardBorder.name(),
+                     c.primaryText.name(),
+                     c.hoverBg.name(),
+                     c.infoText.name(),
+                     c.cardBg.name());
+
+        const QString updateCss = QStringLiteral(R"(
+            QFrame#updateIdentityCard, QFrame#updateProgressCard, QFrame#updateReleaseCard {
+                background: %1;
+                border: 1px solid %2;
+                border-radius: 10px;
+            }
+            QLabel#updateIdentityVersionLabel, QLabel#updateReleaseTitle {
+                color: %3;
+                font-size: 10pt;
+                font-weight: 700;
+            }
+            QLabel#updateIdentityKeyLabel[keyState="ok"] {
+                color: %4;
+                font-size: 8.5pt;
+            }
+            QLabel#updateIdentityKeyLabel[keyState="missing"] {
+                color: %8;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QLabel#updateStatusLabel[statusKind="error"] {
+                color: %9;
+                font-weight: 600;
+            }
+            QProgressBar#updateProgressBar {
+                background: %10;
+                border: none;
+                border-radius: 3px;
+            }
+            QProgressBar#updateProgressBar::chunk {
+                background: %6;
+                border-radius: 3px;
+            }
+            QTabWidget#updateChannelTabs::pane {
+                background: %11;
+                border: 1px solid %2;
+                border-radius: 8px;
+                top: -1px;
+                padding: 4px;
+            }
+            QTabWidget#updateChannelTabs QTabBar::tab {
+                background: %5;
+                color: %4;
+                border: 1px solid %2;
+                border-bottom: none;
+                border-top-left-radius: 6px;
+                border-top-right-radius: 6px;
+                padding: 6px 14px;
+                margin-right: 4px;
+                font-weight: 500;
+            }
+            QTabWidget#updateChannelTabs QTabBar::tab:selected {
+                background: %1;
+                color: %3;
+                font-weight: 600;
+            }
+            QTabWidget#updateChannelTabs QTabBar::tab:hover:!selected {
+                background: %12;
+            }
+            QScrollArea#updateStableScroll, QScrollArea#updatePreviewScroll,
+            QWidget#updateStableContent, QWidget#updatePreviewContent {
+                background: transparent;
+                border: none;
+            }
+            QLabel#updateReleaseBadge {
+                background: %5;
+                color: %4;
+                border: 1px solid %2;
+                border-radius: 6px;
+                padding: 1px 7px;
+                font-size: 8pt;
+                font-weight: 600;
+            }
+            QLabel#updateReleaseBadge[badgeKind="latest"],
+            QLabel#updateReleaseBadge[badgeKind="update"] {
+                background: %13;
+                color: %17;
+                border: 1px solid %17;
+            }
+            QLabel#updateReleaseBadge[badgeKind="installed"] {
+                background: %14;
+                color: %7;
+                border: 1px solid %7;
+            }
+            QLabel#updateReleaseBadge[badgeKind="rollback"],
+            QLabel#updateReleaseBadge[badgeKind="preview"],
+            QLabel#updateReleaseBadge[badgeKind="warning"] {
+                background: %15;
+                color: %8;
+                border: 1px solid %8;
+            }
+            QFrame#updateAvailableBanner {
+                background: %16;
+                border: 1px solid %6;
+                border-radius: 10px;
+                padding: 0px;
+            }
+            QLabel#updateBannerTitle {
+                color: %17;
+                font-weight: 700;
+                font-size: 9pt;
+            }
+            QLabel#updateBannerDetail {
+                color: %3;
+                font-size: 8.5pt;
+            }
+            QFrame#updateAvailableBanner QPushButton {
+                background: %1;
+                color: %3;
+                border: 1px solid %2;
+                border-radius: 5px;
+                padding: 3px 10px;
+                font-size: 8.5pt;
+                font-weight: 600;
+            }
+            QFrame#updateAvailableBanner QPushButton:hover {
+                background: %12;
+                border: 1px solid %6;
+            }
+        )")
+                                      .arg(c.cardBg.name(),
+                                           c.cardBorder.name(),
+                                           c.primaryText.name(),
+                                           c.labelText.name(),
+                                           c.pillBg.name(),
+                                           c.accent.name(),
+                                           c.strengthGood.name(),
+                                           c.strengthWeak.name(),
+                                           c.dangerText.name(),
+                                           c.divider.name(),
+                                           c.paneBg.name(),
+                                           c.hoverBg.name(),
+                                           rgbaCss(c.accent, c.dark ? 0.22 : 0.12),
+                                           rgbaCss(c.strengthGood, c.dark ? 0.20 : 0.12),
+                                           rgbaCss(c.strengthWeak, c.dark ? 0.20 : 0.12),
+                                           blend(c.accent, c.cardBg, c.dark ? 0.20 : 0.10).name(),
+                                           (c.dark ? c.strengthExcellent : c.accent.darker(115)).name());
+
+        const auto compactCss = !s_compactView ? QString() : QStringLiteral(R"(
+            QLabel[role="entryTitle"] { font-size: 14pt; }
+            QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateTimeEdit { padding: 2px 7px; }
+            QPlainTextEdit { padding: 3px 7px; }
+            QPushButton, QPushButton[role="subtleAction"], QPushButton[role="dangerAction"] { padding: 2px 9px; }
+            QPushButton[role="primaryAction"], QPushButton:default { padding: 3px 11px; }
+            QPushButton[role="splitPrimaryLeft"] { padding: 2px 9px 2px 11px; }
+            QPushButton[role="splitPrimaryRight"] { padding: 2px 0px; }
+            QMenu::item { padding: 3px 24px 3px 10px; }
+            QMenu::item:disabled { padding: 2px 10px 1px 10px; }
+            QMenu::separator { margin: 3px 8px; }
+        )");
+
+        return baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + clipboardCss + syncCss
+               + templateCss + updateCss + layoutCss + compactCss;
+    }
+} // namespace ModernTheme
+
+SidebarDelegate::SidebarDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+{
+}
+
+void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
+{
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+    if (index.data(ModernTheme::LiftedRole).toBool()) {
+        painter->setOpacity(0.3); // It is being dragged, this is where it came from
+    }
+
+    // The palette of a styled list carries its transparent background, so ask the application
+    const auto c = ModernTheme::colors(QApplication::palette());
+    const auto kind = static_cast<ModernTheme::SidebarKind>(index.data(ModernTheme::KindRole).toInt());
+    const bool selected = option.state.testFlag(QStyle::State_Selected);
+    const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
+    auto smallFont = option.font;
+    smallFont.setPointSizeF(std::max(8.0, smallFont.pointSizeF() - 1.0));
+
+    if (kind == ModernTheme::SidebarKind::SectionHeader) {
+        const auto contentRect = option.rect.adjusted(8, s_compactView ? 6 : 10, -8, s_compactView ? 0 : -2);
+        const auto color = hovered && index.data(ModernTheme::CollapsibleRole).toBool() ? c.primaryText : c.infoText;
+        smallFont.setWeight(QFont::Medium);
+        painter->setFont(smallFont);
+        painter->setPen(color);
+        const QFontMetrics metrics(smallFont);
+        const auto text = metrics.elidedText(index.data().toString(), Qt::ElideRight, contentRect.width() - 16);
+        painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignVCenter, text);
+
+        if (index.data(ModernTheme::CollapsibleRole).toBool()) {
+            const QPointF center(contentRect.left() + metrics.horizontalAdvance(text) + 10,
+                                 contentRect.center().y() + 1);
+            painter->translate(center);
+            painter->rotate(index.data(ModernTheme::ExpandedRole).toBool() ? 90 : 0);
+            painter->setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            painter->drawPolyline(QPolygonF{QPointF(-1.5, -3), QPointF(1.5, 0), QPointF(-1.5, 3)});
+        }
+        painter->restore();
+        return;
+    }
+
+    const auto rowRect = option.rect.adjusted(0, 1, 0, -1);
+    if (selected || hovered) {
+        painter->setPen(Qt::NoPen);
+        auto fill = c.sidebarSelectionBg;
+        if (!selected) {
+            fill.setAlphaF(0.5);
+        }
+        painter->setBrush(fill);
+        painter->drawRoundedRect(rowRect, ModernTheme::RadiusControl, ModernTheme::RadiusControl);
+    }
+
+    const auto contentRect = rowRect.adjusted(8, 0, -8, 0);
+    int left = contentRect.left();
+    const auto icon = index.data(Qt::DecorationRole).value<QIcon>();
+    if (!icon.isNull()) {
+        constexpr int Size = 17;
+        const QRect iconRect(left, contentRect.center().y() - Size / 2, Size, Size);
+        auto color = index.data(ModernTheme::IconColorRole).value<QColor>();
+        if (!color.isValid()) {
+            color = c.labelText;
+        } else if (c.dark) {
+            color = color.lighter(125);
+        }
+        ModernTheme::paintIcon(painter, iconRect, icon, color);
+        left += Size + 9;
+    }
+
+    int right = contentRect.right();
+    const int count = index.data(ModernTheme::CountRole).toInt();
+    if (count > 0) {
+        const auto countText = QString::number(count);
+        painter->setFont(smallFont);
+        if (index.data(ModernTheme::DangerCountRole).toBool()) {
+            painter->setPen(c.dangerText);
+        } else if (index.data(ModernTheme::WarnCountRole).toBool()) {
+            painter->setPen(c.strengthWeak);
+        } else {
+            painter->setPen(c.infoText);
+        }
+        painter->drawText(contentRect, Qt::AlignRight | Qt::AlignVCenter, countText);
+        right -= QFontMetrics(smallFont).horizontalAdvance(countText) + 8;
+    }
+
+    auto textFont = option.font;
+    if (selected) {
+        textFont.setWeight(QFont::Medium);
+    }
+    painter->setFont(textFont);
+    painter->setPen(c.primaryText);
+    const QRect textRect(left, contentRect.top(), std::max(0, right - left), contentRect.height());
+    painter->drawText(textRect,
+                      Qt::AlignLeft | Qt::AlignVCenter,
+                      QFontMetrics(textFont).elidedText(index.data().toString(), Qt::ElideRight, textRect.width()));
+
+    painter->restore();
+}
+
+QSize SidebarDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
+{
+    const auto kind = static_cast<ModernTheme::SidebarKind>(index.data(ModernTheme::KindRole).toInt());
+    const bool header = kind == ModernTheme::SidebarKind::SectionHeader;
+    const int height = s_compactView ? (header ? 28 : 25) : (header ? 36 : 32);
+    return QSize(option.rect.width(), height);
+}
+
+EntryListDelegate::EntryListDelegate(QObject* parent)
+    : QStyledItemDelegate(parent)
+{
+}
+
+void EntryListDelegate::setCompactMode(bool compact)
+{
+    m_compact = compact;
+}
+
+bool EntryListDelegate::compactMode() const
+{
+    return m_compact;
+}
+
+void EntryListDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
+{
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
+
+    // The palette of a styled list carries its transparent background, so ask the application
+    const auto c = ModernTheme::colors(QApplication::palette());
+    const bool selected = option.state.testFlag(QStyle::State_Selected);
+    const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
+    if (selected || hovered) {
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(selected ? c.selectionBg : c.hoverBg);
+        painter->drawRoundedRect(option.rect.adjusted(0, 1, 0, -1), 8, 8);
+    }
+
+    const auto contentRect = option.rect.adjusted(10, 0, -10, 0);
+    const int iconSize = m_compact ? (s_compactView ? 17 : 18) : (s_compactView ? 22 : 24);
+    const QRect iconRect(contentRect.left(), contentRect.center().y() - iconSize / 2, iconSize, iconSize);
+    const auto pixmap = index.data(ModernTheme::IconPixmapRole).value<QPixmap>();
+    if (!pixmap.isNull()) {
+        ModernTheme::drawTileIcon(painter, iconRect, pixmap, iconSize);
+    }
+
+    auto subFont = option.font;
+    subFont.setPointSizeF(std::max(7.5, subFont.pointSizeF() - 1.0));
+
+    // Quiet marks on the right
+    int right = contentRect.right();
+    const auto drawMark = [&](const QString& iconName, const QColor& color) {
+        constexpr int Size = 14;
+        ModernTheme::paintIcon(painter,
+                               QRect(right - Size, contentRect.center().y() - Size / 2, Size, Size),
+                               icons()->icon(iconName),
+                               color);
+        right -= Size + 6;
+    };
+    if (index.data(ModernTheme::IsFavoriteRole).toBool()) {
+        drawMark(QStringLiteral("ui-star-filled"),
+                 QColor(c.dark ? QStringLiteral("#f0b44c") : QStringLiteral("#c77d0a")));
+    }
+    if (index.data(ModernTheme::HasTotpRole).toBool()) {
+        drawMark(QStringLiteral("totp"), c.infoText);
+    }
+    if (index.data(ModernTheme::ExpiredRole).toBool()) {
+        drawMark(QStringLiteral("entry-expire"), c.dangerText);
+    }
+
+    const int left = iconRect.right() + (m_compact ? 10 : 12);
+    const int width = std::max(0, right - left);
+    auto titleFont = option.font;
+    titleFont.setWeight(QFont::Medium);
+    const QFontMetrics titleMetrics(titleFont);
+    const QFontMetrics subMetrics(subFont);
+    const auto title = titleMetrics.elidedText(index.data(ModernTheme::TitleRole).toString(), Qt::ElideRight, width);
+    const auto subtitle = index.data(ModernTheme::SubtitleRole).toString();
+
+    painter->setFont(titleFont);
+    painter->setPen(c.primaryText);
+    if (subtitle.isEmpty() || m_compact) {
+        // One line: the subtitle follows the title if there is room
+        painter->drawText(
+            QRect(left, contentRect.top(), width, contentRect.height()), Qt::AlignLeft | Qt::AlignVCenter, title);
+        const int used = titleMetrics.horizontalAdvance(title) + 10;
+        if (!subtitle.isEmpty() && width - used > 40) {
+            painter->setFont(subFont);
+            painter->setPen(selected ? c.labelText : c.infoText);
+            painter->drawText(QRect(left + used, contentRect.top(), width - used, contentRect.height()),
+                              Qt::AlignRight | Qt::AlignVCenter,
+                              subMetrics.elidedText(subtitle, Qt::ElideRight, width - used));
+        }
+    } else {
+        const int textHeight = titleMetrics.height() + 1 + subMetrics.height();
+        const int top = contentRect.top() + (contentRect.height() - textHeight) / 2;
+        painter->drawText(QRect(left, top, width, titleMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter, title);
+        painter->setFont(subFont);
+        painter->setPen(selected ? c.labelText : c.infoText);
+        painter->drawText(QRect(left, top + titleMetrics.height() + 1, width, subMetrics.height()),
+                          Qt::AlignLeft | Qt::AlignVCenter,
+                          subMetrics.elidedText(subtitle, Qt::ElideRight, width));
+    }
+
+    painter->restore();
+}
+
+QSize EntryListDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& /*index*/) const
+{
+    const int height = m_compact ? (s_compactView ? 26 : 34) : (s_compactView ? 40 : 52);
+    return QSize(option.rect.width(), height);
+}

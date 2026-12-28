@@ -1,0 +1,157 @@
+name: "Linux client"
+
+# Checks the code, tests every change and builds the AppImage. Download it from the run's page, under Artifacts.
+# A version tag such as 2.8.0-own.1 also publishes a release, once the check, the tests and the build have passed.
+# KeeCraft looks at the latest release under Check for Updates.
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "*-own.*"
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: linux-client-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+env:
+  BUILD_PACKAGES: >-
+    build-essential cmake ninja-build ccache libbotan-3-dev libargon2-dev libminizip-dev zlib1g-dev libqrencode-dev
+    libxi-dev libxkbcommon-dev libxtst-dev libpcsclite-dev libusb-1.0-0-dev libkeyutils-dev libreadline-dev
+    qt6-base-dev qt6-base-dev-tools qt6-svg-dev qt6-svg-plugins qt6-tools-dev qt6-l10n-tools xvfb xauth
+
+jobs:
+  check:
+    name: Code check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxml2-utils pipx
+          pipx install clang-format==23.1.8
+
+      - name: Layout, risky code, names and licenses
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: ./scripts/dev/check.sh "$BASE"
+
+  test:
+    name: Tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $BUILD_PACKAGES xclip xdotool dbus-x11 openssh-client
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-26.04-test-${{ github.sha }}
+          restore-keys: ccache-26.04-test-
+
+      - name: Build
+        run: |
+          ./scripts/dev/configure.sh -DCMAKE_BUILD_TYPE=RelWithDebInfo -DKPXC_FEATURE_DOCS=OFF
+          cmake --build build -j"$(nproc)"
+
+      - name: Unit tests
+        run: ./scripts/dev/test.sh unit
+
+      - name: Interface tests
+        run: ./scripts/dev/test.sh gui
+
+      - name: Start and use the real app
+        run: |
+          ./scripts/dev/test.sh smoke
+          ./scripts/dev/test.sh e2e
+
+  appimage:
+    name: AppImage
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $BUILD_PACKAGES \
+            qt6-wayland libqt6wlshellintegration6 qt6-xdgdesktopportal-platformtheme \
+            qt6-image-formats-plugins patchelf squashfs-tools desktop-file-utils
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-26.04-appimage-${{ github.sha }}
+          restore-keys: ccache-26.04-appimage-
+
+      - name: Build
+        env:
+          APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('2.8.0-dev.{0}', github.run_number) }}
+        run: |
+          cmake -S . -B build-appimage -G Ninja \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DKPXC_FEATURE_DOCS=OFF \
+            -DWITH_TESTS=OFF \
+            -DWITH_GUI_TESTS=OFF \
+            -DKEEPASSXC_DIST_TYPE=AppImage \
+            -DOVERRIDE_VERSION="$APP_VERSION" \
+            -DGIT_HEAD_OVERRIDE="${{ github.sha }}"
+          cmake --build build-appimage -j"$(nproc)"
+
+      - name: Package and check that it starts
+        run: |
+          mkdir -p dist
+          ./scripts/dev/build-appimage.sh --build-dir build-appimage --output dist/KeeCraft-x86_64.AppImage
+          cd dist && sha256sum KeeCraft-x86_64.AppImage | tee KeeCraft-x86_64.AppImage.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: KeeCraft-linux-x86_64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [check, test, appimage]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: KeeCraft-linux-x86_64
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum -c KeeCraft-x86_64.AppImage.sha256)
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "KeeCraft $TAG" \
+            --notes "Linux client. SHA-256: $(cut -d" " -f1 dist/KeeCraft-x86_64.AppImage.sha256)"

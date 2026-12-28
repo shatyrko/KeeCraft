@@ -1,0 +1,21 @@
+<?xml version='1.0' encoding='utf-8'?>
+<!-- Copyright 2026 Oleksiy Shatyrko -->
+<component type="desktop-application">
+  <id>io.github.shatyrko.KeeCraft</id>
+  <name>KeeCraft</name>
+  <summary>Password manager for KeePass vaults</summary>
+  <developer id="io.github.shatyrko">
+    <name>Oleksiy Shatyrko</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only OR GPL-3.0-only</project_license>
+  <description>
+    <p>KeeCraft keeps logins, one-time codes, passkeys and SSH keys in an encrypted file that stays where you put it.</p>
+    <p>It is a modified version of KeePassWM, which is a fork of KeePassXC. It is not made or endorsed by either project.</p>
+  </description>
+  <launchable type="desktop-id">io.github.shatyrko.KeeCraft.desktop</launchable>
+  <url type="homepage">https://github.com/shatyrko/KeeCraft</url>
+  <url type="bugtracker">https://github.com/shatyrko/KeeCraft/issues</url>
+  <url type="vcs-browser">https://github.com/shatyrko/KeeCraft</url>
+  <content_rating type="oars-1.1"/>
+</component>

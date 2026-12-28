@@ -1,0 +1,180 @@
+/*
+ *  Copyright (C) 2026 KeePassXC Team <team@keepassxc.org>
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "Popups.h"
+
+#include "core/Config.h"
+#include "gui2/ModernTheme.h"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QWindow>
+
+#include <algorithm>
+
+namespace
+{
+    constexpr int Gap = 4;
+    constexpr int LongestList = 420;
+
+    // Wayland places popups itself, by a rectangle in the parent window. Qt passes on what these properties say.
+    void anchor(QMenu* menu, const QWidget* parent, const QRect& rect, Qt::Edges edge, Qt::Edges direction, QPoint gap)
+    {
+        static const qreal scale = [] {
+            const int percent = config()->get(Config::GUI_ScalePercent).toInt();
+            bool ok = false;
+            const auto fromOutside = qEnvironmentVariable("QT_SCALE_FACTOR").toDouble(&ok);
+            return percent > 0 ? percent / 100.0 : ok && fromOutside > 0 ? fromOutside : 1.0;
+        }();
+        auto* handle = menu->windowHandle();
+        if (!handle) {
+            return;
+        }
+        const QRect inWindow(parent->mapTo(parent->window(), rect.topLeft()), rect.size());
+        const QRectF native(QPointF(inWindow.topLeft()) * scale, QSizeF(inWindow.size()) * scale);
+        handle->setProperty("_q_waylandPopupAnchorRect", native.toRect());
+        handle->setProperty("_q_waylandPopupAnchor", QVariant::fromValue(edge));
+        handle->setProperty("_q_waylandPopupGravity", QVariant::fromValue(direction));
+        handle->setProperty("_q_waylandPopupOffset", (QPointF(gap) * scale).toPoint());
+    }
+
+    void placeNestedMenu(QMenu* menu)
+    {
+        for (auto* object : menu->menuAction()->associatedObjects()) {
+            const auto* parent = qobject_cast<QMenu*>(object);
+            if (!parent || !parent->isVisible() || parent->activeAction() != menu->menuAction()) {
+                continue;
+            }
+            const auto item = parent->actionGeometry(menu->menuAction());
+            // The first entry is level with the one that opened the menu
+            const int inset = menu->actions().isEmpty() ? 0 : menu->actionGeometry(menu->actions().first()).top();
+            anchor(menu,
+                   parent,
+                   QRect(0, item.top() - inset, parent->width(), item.height()),
+                   Qt::TopEdge | Qt::RightEdge,
+                   Qt::BottomEdge | Qt::RightEdge,
+                   {Gap, 0});
+            return;
+        }
+    }
+
+    void openList(QComboBox* combo)
+    {
+        auto* menu = new QMenu(combo);
+        menu->setObjectName(QStringLiteral("comboMenu"));
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->setStyleSheet(ModernTheme::buildStylesheet(ModernTheme::colors(QApplication::palette())));
+        QAction* current = nullptr;
+        for (int i = 0; i < combo->count(); ++i) {
+            const auto index = combo->model()->index(i, combo->modelColumn(), combo->rootModelIndex());
+            if (index.data(Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator")) {
+                menu->addSeparator();
+                continue;
+            }
+            auto text = ModernTheme::plainActionText(combo->itemText(i));
+            if (i == combo->currentIndex()) {
+                text += QStringLiteral("\t\u2713");
+            }
+            auto* action = menu->addAction(combo->itemIcon(i), text);
+            action->setEnabled(index.flags().testFlag(Qt::ItemIsEnabled));
+            if (i == combo->currentIndex()) {
+                current = action;
+            }
+            QObject::connect(action, &QAction::triggered, combo, [combo, i] {
+                combo->setCurrentIndex(i);
+                emit combo->activated(i);
+                emit combo->textActivated(combo->itemText(i));
+            });
+        }
+        if (menu->isEmpty()) {
+            delete menu;
+            return;
+        }
+        menu->setMinimumWidth(combo->width());
+        menu->setMaximumHeight(LongestList);
+        menu->setActiveAction(current);
+        menu->popup(combo->mapToGlobal(QPoint(0, combo->height() + Gap)));
+    }
+
+    class Installer final : public QObject
+    {
+    public:
+        using QObject::QObject;
+
+        bool eventFilter(QObject* object, QEvent* event) override
+        {
+            switch (event->type()) {
+            case QEvent::Show:
+                if (auto* menu = qobject_cast<QMenu*>(object)) {
+                    if (const auto* combo = qobject_cast<QComboBox*>(menu->parentWidget());
+                        combo && menu->objectName() == QLatin1String("comboMenu")) {
+                        anchor(menu,
+                               combo,
+                               combo->rect(),
+                               Qt::BottomEdge | Qt::LeftEdge,
+                               Qt::BottomEdge | Qt::RightEdge,
+                               {0, Gap});
+                    } else {
+                        placeNestedMenu(menu);
+                    }
+                }
+                return false;
+            case QEvent::MouseButtonPress:
+            case QEvent::MouseButtonDblClick:
+                if (static_cast<QMouseEvent*>(event)->button() != Qt::LeftButton) {
+                    return false;
+                }
+                break;
+            case QEvent::KeyPress: {
+                const auto* key = static_cast<QKeyEvent*>(event);
+                const bool arrow = key->key() == Qt::Key_Down || key->key() == Qt::Key_Up;
+                if (key->key() != Qt::Key_Space && key->key() != Qt::Key_F4
+                    && !(arrow && key->modifiers().testFlag(Qt::AltModifier))) {
+                    return false;
+                }
+                break;
+            }
+            default:
+                return false;
+            }
+            auto* combo = qobject_cast<QComboBox*>(object);
+            if (!combo || combo->isEditable() || !combo->isEnabled()) {
+                return false;
+            }
+            combo->setFocus(event->type() == QEvent::KeyPress ? Qt::OtherFocusReason : Qt::MouseFocusReason);
+            openList(combo);
+            return true;
+        }
+    };
+} // namespace
+
+namespace Popups
+{
+    void install()
+    {
+        static QPointer<Installer> installer;
+        if (!installer) {
+            installer = new Installer(qApp);
+            qApp->installEventFilter(installer);
+        }
+    }
+} // namespace Popups

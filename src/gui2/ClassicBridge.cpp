@@ -1,0 +1,806 @@
+/*
+ *  Copyright (C) 2026 KeePassXC Team <team@keepassxc.org>
+ *  Copyright (C) 2026 wmdanor (KeePassWM)
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "ClassicBridge.h"
+
+#include "config-keepassx.h"
+#ifdef KPXC_FEATURE_BROWSER
+#include "gui/passkeys/PasskeyImporter.h"
+#endif
+#include "core/Config.h"
+#include "core/Database.h"
+#include "core/Group.h"
+#include "core/Merger.h"
+#include "format/CsvExporter.h"
+#include "gui/ApplicationSettingsWidget.h"
+#include "gui/DatabaseOpenWidget.h"
+#include "gui/FileDialog.h"
+#ifdef KPXC_FEATURE_NETWORK
+#include "gui/IconDownloaderDialog.h"
+#endif
+#include "gui/Icons.h"
+#include "gui/MergeDialog.h"
+#include "gui/MessageBox.h"
+#include "gui/dbsettings/DatabaseSettingsDialog.h"
+#include "gui/export/ExportDialog.h"
+#include "gui/remote/RemoteHandler.h"
+#include "gui/remote/RemoteSettings.h"
+#include "gui/reports/ReportsDialog.h"
+#include "gui/wizard/ImportWizard.h"
+#include "gui/wizard/NewDatabaseWizard.h"
+#include "gui2/AboutView.h"
+#include "gui2/SettingsView.h"
+#include "gui2/WindowFrame.h"
+#include "keeshare/SettingsWidgetKeeShare.h"
+#ifdef KPXC_FEATURE_FDOSECRETS
+#include "fdosecrets/FdoSecretsPlugin.h"
+#endif
+#ifdef KPXC_FEATURE_SSHAGENT
+#include "sshagent/AgentSettingsPage.h"
+#endif
+#ifdef KPXC_FEATURE_UPDATES
+#include "gui/UpdateCheckDialog.h"
+#include "networking/UpdateChecker.h"
+#endif
+
+#include <botan/mem_ops.h>
+
+#include <QDialog>
+#include <QFile>
+#include <QFileInfo>
+#include <QPointer>
+#include <QSaveFile>
+#include <QScopeGuard>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace
+{
+#ifdef KPXC_FEATURE_FDOSECRETS
+    class BridgeFdoSecretsSettingsPage final : public ISettingsPage
+    {
+    public:
+        explicit BridgeFdoSecretsSettingsPage(FdoSecretsPlugin* plugin)
+            : m_plugin(plugin)
+        {
+        }
+
+        QString name() override
+        {
+            return m_plugin ? m_plugin->name() : QObject::tr("Secret Service Integration");
+        }
+
+        QIcon icon() override
+        {
+            return m_plugin ? m_plugin->icon() : icons()->icon(QStringLiteral("freedesktop"));
+        }
+
+        QWidget* createWidget() override
+        {
+            return m_plugin ? m_plugin->createWidget() : new QWidget();
+        }
+
+        void loadSettings(QWidget* widget) override
+        {
+            if (m_plugin && widget) {
+                m_plugin->loadSettings(widget);
+            }
+        }
+
+        void saveSettings(QWidget* widget) override
+        {
+            if (m_plugin && widget) {
+                m_plugin->saveSettings(widget);
+            }
+        }
+
+    private:
+        QPointer<FdoSecretsPlugin> m_plugin;
+    };
+#endif
+
+    class BridgeKeeShareSettingsPage final : public ISettingsPage
+    {
+    public:
+        QString name() override
+        {
+            return QObject::tr("KeeShare");
+        }
+
+        QIcon icon() override
+        {
+            return icons()->icon(QStringLiteral("preferences-system-network-sharing"));
+        }
+
+        QWidget* createWidget() override
+        {
+            return new SettingsWidgetKeeShare();
+        }
+
+        void loadSettings(QWidget* widget) override
+        {
+            if (auto* settingsWidget = qobject_cast<SettingsWidgetKeeShare*>(widget)) {
+                settingsWidget->loadSettings();
+            }
+        }
+
+        void saveSettings(QWidget* widget) override
+        {
+            if (auto* settingsWidget = qobject_cast<SettingsWidgetKeeShare*>(widget)) {
+                settingsWidget->saveSettings();
+            }
+        }
+    };
+
+    bool confirmPlaintextExport(QWidget* parent)
+    {
+        const auto ans = MessageBox::question(
+            parent,
+            QObject::tr("Export Confirmation"),
+            QObject::tr("You are about to export your database to an unencrypted file. This will leave your "
+                        "passwords and sensitive information vulnerable! Are you sure you want to continue?"),
+            MessageBox::Yes | MessageBox::No,
+            MessageBox::No);
+        return ans == MessageBox::Yes;
+    }
+} // namespace
+
+namespace ClassicBridge
+{
+    ApplicationSettingsWidget* createApplicationSettingsWidget(QWidget* parent
+#ifdef KPXC_FEATURE_FDOSECRETS
+                                                               ,
+                                                               FdoSecretsPlugin* fdoSecretsPlugin
+#endif
+    )
+    {
+        auto* widget = new ApplicationSettingsWidget(parent);
+#ifdef KPXC_FEATURE_SSHAGENT
+        widget->addSettingsPage(new AgentSettingsPage());
+#endif
+        widget->addSettingsPage(new BridgeKeeShareSettingsPage());
+#ifdef KPXC_FEATURE_FDOSECRETS
+        if (fdoSecretsPlugin) {
+            widget->addSettingsPage(new BridgeFdoSecretsSettingsPage(fdoSecretsPlugin));
+        }
+#endif
+        widget->loadSettings();
+        return widget;
+    }
+
+    QDialog* createApplicationSettingsDialog(QWidget* parent,
+                                             std::function<void()> onSettingsApplied,
+                                             std::function<void(const QString&)> onRestartRequested
+#ifdef KPXC_FEATURE_FDOSECRETS
+                                             ,
+                                             FdoSecretsPlugin* fdoSecretsPlugin
+#endif
+    )
+    {
+        auto* dialog = new QDialog(parent);
+        dialog->setObjectName(QStringLiteral("classicAppSettingsDialog"));
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(QObject::tr("Settings"));
+        dialog->resize(930, 700);
+        QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+
+        auto* layout = new QVBoxLayout(dialog);
+        layout->setContentsMargins(0, 0, 0, 0);
+
+#ifdef KPXC_FEATURE_FDOSECRETS
+        auto* widget = createApplicationSettingsWidget(dialog, fdoSecretsPlugin);
+#else
+        auto* widget = createApplicationSettingsWidget(dialog);
+#endif
+        layout->addWidget(widget);
+        auto* view = new SettingsView(widget);
+        WindowFrame::install(dialog);
+        auto* titleBar = new TitleBar(dialog);
+        titleBar->setColumns(view->columns());
+        layout->setMenuBar(titleBar);
+
+        QObject::connect(widget, &ApplicationSettingsWidget::accepted, dialog, [dialog, onSettingsApplied] {
+            if (config()->hasAccessError()) {
+                return;
+            }
+            if (onSettingsApplied) {
+                onSettingsApplied();
+            }
+            dialog->accept();
+        });
+        QObject::connect(widget, &ApplicationSettingsWidget::settingsReset, dialog, [onSettingsApplied] {
+            if (onSettingsApplied) {
+                onSettingsApplied();
+            }
+        });
+        QObject::connect(widget,
+                         &ApplicationSettingsWidget::restartRequested,
+                         parent,
+                         [parent, onRestartRequested](const QString& message) {
+                             QTimer::singleShot(0, parent, [onRestartRequested, message] {
+                                 if (onRestartRequested) {
+                                     onRestartRequested(message);
+                                 }
+                             });
+                         });
+        QObject::connect(widget, &ApplicationSettingsWidget::rejected, dialog, &QDialog::reject);
+        return dialog;
+    }
+
+    QDialog* createDatabaseSettingsDialog(QWidget* parent,
+                                          const QSharedPointer<Database>& db,
+                                          int initialPage,
+                                          int securityTab,
+                                          std::function<void(bool)> onFinished)
+    {
+        if (!db) {
+            return nullptr;
+        }
+        auto* dialog = new QDialog(parent);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(QObject::tr("Database Settings"));
+        dialog->resize(930, 700);
+        QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+
+        auto* layout = new QVBoxLayout(dialog);
+        layout->setContentsMargins(0, 0, 0, 0);
+
+        auto* settings = new DatabaseSettingsDialog(dialog);
+        settings->load(db);
+        if (initialPage == 1) {
+            settings->showDatabaseKeySettings(securityTab);
+        } else if (initialPage == 2) {
+            settings->showRemoteSettings();
+        }
+        layout->addWidget(settings);
+        auto* view = new SettingsView(settings);
+        view->followOriginalPage();
+        WindowFrame::install(dialog);
+        auto* titleBar = new TitleBar(dialog);
+        titleBar->setColumns(view->columns());
+        layout->setMenuBar(titleBar);
+
+        QObject::connect(settings, &DatabaseSettingsDialog::editFinished, dialog, [dialog, onFinished](bool accepted) {
+            if (onFinished) {
+                onFinished(accepted);
+            }
+            if (accepted) {
+                dialog->accept();
+            } else {
+                dialog->reject();
+            }
+        });
+        return dialog;
+    }
+
+    QDialog* createReportsDialog(QWidget* parent, const QSharedPointer<Database>& db, std::function<void()> onFinished)
+    {
+        if (!db) {
+            return nullptr;
+        }
+        auto* dialog = new QDialog(parent);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(QObject::tr("Database Reports"));
+        dialog->resize(960, 680);
+        QObject::connect(dialog, &QDialog::finished, dialog, &QObject::deleteLater);
+
+        auto* layout = new QVBoxLayout(dialog);
+        layout->setContentsMargins(0, 0, 0, 0);
+
+        auto* reports = new ReportsDialog(dialog);
+        reports->load(db);
+        layout->addWidget(reports);
+
+        QObject::connect(reports, &ReportsDialog::editFinished, dialog, &QDialog::accept);
+        if (onFinished) {
+            QObject::connect(dialog, &QDialog::finished, dialog, [onFinished](int) { onFinished(); });
+        }
+        return dialog;
+    }
+
+    QSharedPointer<Database> runNewDatabaseWizard(QWidget* parent)
+    {
+        NewDatabaseWizard wizard(parent);
+        if (wizard.exec() != QDialog::Accepted) {
+            return {};
+        }
+
+        auto db = wizard.takeDatabase();
+        if (!db || !db->key() || !db->kdf()) {
+            MessageBox::critical(parent,
+                                 QObject::tr("Database creation error"),
+                                 QObject::tr("The created database has no key or KDF, refusing to save it."));
+            return {};
+        }
+        return db;
+    }
+
+    QSharedPointer<Database> runImportWizard(QWidget* parent)
+    {
+        ImportWizard wizard(parent);
+        if (wizard.exec() != QDialog::Accepted) {
+            return {};
+        }
+
+        auto db = wizard.database();
+        if (!db) {
+            return {};
+        }
+
+        if (wizard.importIntoType() == ImportWizard::TEMPORARY_DATABASE) {
+            db->markAsModified();
+            return db;
+        }
+
+        auto newDb = runNewDatabaseWizard(parent);
+        if (!newDb) {
+            return {};
+        }
+
+        Merger merger(db.data(), newDb.data());
+        merger.setSkipDatabaseCustomData(true);
+        merger.merge();
+        newDb->rootGroup()->setName(db->rootGroup()->name());
+        newDb->rootGroup()->setNotes(db->rootGroup()->notes());
+        newDb->markAsModified();
+        return newDb;
+    }
+
+    QStringList remoteSyncProfileNames(const QSharedPointer<Database>& db)
+    {
+        if (!db) {
+            return {};
+        }
+        RemoteSettings settings(db);
+        const auto params = settings.getAllRemoteParams();
+        const auto cleanup = qScopeGuard([&params] { qDeleteAll(params); });
+        QStringList names;
+        names.reserve(params.size());
+        for (const auto* item : params) {
+            if (item && !item->name.isEmpty()) {
+                names.append(item->name);
+            }
+        }
+        std::sort(names.begin(), names.end(), [](const QString& a, const QString& b) {
+            return QString::compare(a, b, Qt::CaseInsensitive) < 0;
+        });
+        return names;
+    }
+
+    QSharedPointer<Database> promptUnlockDatabase(QWidget* parent, const QString& filePath, const QString& title)
+    {
+        if (filePath.isEmpty()) {
+            return {};
+        }
+        QDialog dialog(parent);
+        dialog.setObjectName(QStringLiteral("classicUnlockDialog"));
+        dialog.setWindowTitle(title.isEmpty() ? QObject::tr("Unlock database") : title);
+        dialog.resize(620, 460);
+
+        auto* layout = new QVBoxLayout(&dialog);
+        layout->setContentsMargins(0, 0, 0, 0);
+        auto* openWidget = new DatabaseOpenWidget(&dialog);
+        openWidget->load(filePath);
+        layout->addWidget(openWidget);
+
+        QObject::connect(openWidget, &DatabaseOpenWidget::dialogFinished, &dialog, [&](bool accepted) {
+            if (accepted) {
+                dialog.accept();
+            } else {
+                dialog.reject();
+            }
+        });
+
+        if (dialog.exec() != QDialog::Accepted) {
+            openWidget->clearForms();
+            return {};
+        }
+        return openWidget->database();
+    }
+
+    RemoteSyncResult syncWithRemote(QWidget* parent,
+                                    const QSharedPointer<Database>& db,
+                                    const QString& profileName,
+                                    std::function<bool(QString*)> saveLocalDb,
+                                    std::function<void(const QString&)> onProgress,
+                                    std::function<bool()> isSessionValid)
+    {
+        RemoteSyncResult result;
+        // Every stage below can run a nested event loop, during which the vault may lock.
+        const auto sessionEnded = [&result, &isSessionValid] {
+            if (!isSessionValid || isSessionValid()) {
+                return false;
+            }
+            result.canceled = true;
+            result.errorMessage = QObject::tr("The database was locked during Remote Sync.");
+            return true;
+        };
+        if (!db) {
+            result.errorMessage = QObject::tr("No current database.");
+            return result;
+        }
+
+        RemoteSettings settings(db);
+        const auto allParams = settings.getAllRemoteParams();
+        const auto paramsCleanup = qScopeGuard([&allParams] { qDeleteAll(allParams); });
+        const auto* params = settings.getRemoteParams(profileName);
+        if (!params) {
+            result.errorMessage = QObject::tr("Remote Sync profile '%1' was not found.").arg(profileName);
+            return result;
+        }
+        if (params->downloadCommand.isEmpty() && params->uploadCommand.isEmpty()) {
+            result.errorMessage = QObject::tr("Remote Sync did not contain any download or upload commands.");
+            return result;
+        }
+
+        QString tempFilePath;
+        const auto tempCleanup = qScopeGuard([&tempFilePath] {
+            if (!tempFilePath.isEmpty()) {
+                QFile::remove(tempFilePath);
+            }
+        });
+
+        RemoteHandler remoteHandler(parent);
+        QString uploadPath;
+
+        if (!params->downloadCommand.isEmpty()) {
+            if (onProgress) {
+                onProgress(QObject::tr("Downloading…"));
+            }
+            if (sessionEnded()) {
+                return result;
+            }
+            const auto dl = remoteHandler.download(params);
+            if (!dl.success) {
+                result.errorMessage = dl.errorMessage;
+                return result;
+            }
+            result.downloaded = true;
+            tempFilePath = dl.filePath;
+            if (sessionEnded()) {
+                return result;
+            }
+
+            QString openError;
+            auto remoteDb = QSharedPointer<Database>::create();
+            if (!remoteDb->open(dl.filePath, db->key(), &openError)) {
+                remoteDb = promptUnlockDatabase(parent, dl.filePath, QObject::tr("Unlock remote database"));
+                if (!remoteDb) {
+                    result.canceled = true;
+                    result.errorMessage = QObject::tr("Remote database unlock canceled.");
+                    return result;
+                }
+            }
+            if (sessionEnded()) {
+                return result;
+            }
+            remoteDb->markAsTemporaryDatabase();
+
+            if (onProgress) {
+                onProgress(QObject::tr("Merging…"));
+            }
+            if (sessionEnded()) {
+                return result;
+            }
+            Merger localToRemote(db.data(), remoteDb.data());
+            Merger remoteToLocal(remoteDb.data(), db.data());
+            const auto remoteChanges = localToRemote.merge();
+            const auto localChanges = remoteToLocal.merge();
+            result.localChanged = !localChanges.isEmpty();
+            result.remoteChanged = !remoteChanges.isEmpty();
+
+            if (!localChanges.isEmpty() || !remoteChanges.isEmpty() || db->isModified()) {
+                QString saveError;
+                if (saveLocalDb && !saveLocalDb(&saveError)) {
+                    result.errorMessage = QObject::tr("Error while saving local database: %1").arg(saveError);
+                    return result;
+                }
+                if (sessionEnded()) {
+                    return result;
+                }
+                if (!remoteDb->save(Database::Atomic, {}, &saveError)) {
+                    result.errorMessage =
+                        QObject::tr("Error while saving remote database %1: %2").arg(dl.filePath, saveError);
+                    return result;
+                }
+            }
+            uploadPath = dl.filePath;
+        } else {
+            if (db->filePath().isEmpty() || db->isModified()) {
+                QString saveError;
+                if (saveLocalDb && !saveLocalDb(&saveError)) {
+                    result.errorMessage = QObject::tr("Error while saving local database: %1").arg(saveError);
+                    return result;
+                }
+            }
+            if (db->filePath().isEmpty()) {
+                result.errorMessage = QObject::tr("Save the database to a file before uploading.");
+                return result;
+            }
+            uploadPath = db->filePath();
+        }
+
+        if (!params->uploadCommand.isEmpty()) {
+            if (onProgress) {
+                onProgress(QObject::tr("Uploading…"));
+            }
+            if (sessionEnded()) {
+                return result;
+            }
+            const auto ul = remoteHandler.upload(uploadPath, params);
+            if (!ul.success) {
+                result.errorMessage = ul.errorMessage;
+                return result;
+            }
+            result.uploaded = true;
+            if (!result.downloaded) {
+                result.remoteChanged = true;
+            }
+        }
+
+        result.success = true;
+        return result;
+    }
+
+    bool mergeDatabaseFromFile(QWidget* parent,
+                               const QSharedPointer<Database>& db,
+                               const QString& filePath,
+                               bool* changed,
+                               QString* message)
+    {
+        if (changed) {
+            *changed = false;
+        }
+        if (message) {
+            message->clear();
+        }
+        if (!db) {
+            if (message) {
+                *message = QObject::tr("No current database.");
+            }
+            return false;
+        }
+
+        QString chosenPath = filePath;
+        if (chosenPath.isEmpty()) {
+            chosenPath = fileDialog()->getOpenFileName(
+                parent,
+                QObject::tr("Select KeePass database to merge"),
+                FileDialog::getLastDir(QStringLiteral("database")),
+                QStringLiteral("%1 (*.kdbx);;%2 (*)").arg(QObject::tr("KeePass 2 database"), QObject::tr("All files")));
+            if (chosenPath.isEmpty()) {
+                return false;
+            }
+            FileDialog::saveLastDir(QStringLiteral("database"), chosenPath, true);
+        }
+
+        auto srcDb = QSharedPointer<Database>::create();
+        QString openError;
+        if (!srcDb->open(chosenPath, db->key(), &openError)) {
+            srcDb = promptUnlockDatabase(parent, chosenPath, QObject::tr("Unlock database to merge"));
+            if (!srcDb) {
+                return false;
+            }
+        }
+
+        QPointer<MergeDialog> mergeDialog = new MergeDialog(srcDb, db, parent);
+        bool mergedChanges = false;
+        bool mergeCompleted = false;
+        QObject::connect(mergeDialog, &MergeDialog::databaseMerged, mergeDialog, [&](bool dbChanged) {
+            mergedChanges = dbChanged;
+            mergeCompleted = true;
+        });
+
+        const int mergeRc = mergeDialog->exec();
+        if (mergeDialog) {
+            mergeDialog->close();
+        }
+        if (!db->isInitialized() || (mergeRc != QDialog::Accepted && !mergeCompleted)) {
+            return false;
+        }
+        if (changed) {
+            *changed = mergedChanges;
+        }
+        if (message) {
+            *message = mergedChanges ? QObject::tr("Successfully merged the selected database.")
+                                     : QObject::tr("No changes were made by the merge operation.");
+        }
+        return true;
+    }
+
+#ifdef KPXC_FEATURE_BROWSER
+    void importPasskey(QWidget* parent, QSharedPointer<Database> db, Entry* entry)
+    {
+        if (!db) {
+            return;
+        }
+        PasskeyImporter importer(parent);
+        importer.importPasskey(db, entry);
+    }
+#endif
+
+    bool exportDatabaseCsv(QWidget* parent, const QSharedPointer<Database>& db, QString* error)
+    {
+        if (error) {
+            error->clear();
+        }
+        if (!db || !db->isInitialized() || !confirmPlaintextExport(parent) || !db->isInitialized()) {
+            return false;
+        }
+
+        const auto fileName = fileDialog()->getSaveFileName(parent,
+                                                            QObject::tr("Export database to CSV file"),
+                                                            FileDialog::getLastDir(QStringLiteral("csv")),
+                                                            QStringLiteral("%1 (*.csv)").arg(QObject::tr("CSV file")));
+        if (fileName.isEmpty() || !db->isInitialized()) {
+            return false;
+        }
+
+        FileDialog::saveLastDir(QStringLiteral("csv"), fileName, true);
+        QSaveFile saveFile(fileName);
+        saveFile.setDirectWriteFallback(!config()->get(Config::UseAtomicSaves).toBool());
+        if (!saveFile.open(QIODevice::WriteOnly)) {
+            if (error) {
+                *error = QObject::tr("Writing the CSV file failed: %1").arg(saveFile.errorString());
+            }
+            return false;
+        }
+        saveFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+
+        CsvExporter csvExporter;
+        if (!csvExporter.exportDatabase(&saveFile, db)) {
+            saveFile.cancelWriting();
+            if (error) {
+                *error = QObject::tr("Writing the CSV file failed: %1").arg(csvExporter.errorString());
+            }
+            return false;
+        }
+        if (!saveFile.commit()) {
+            if (error) {
+                *error = QObject::tr("Writing the CSV file failed: %1").arg(saveFile.errorString());
+            }
+            return false;
+        }
+        QFile::setPermissions(fileName, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        return true;
+    }
+
+    QDialog*
+    exportDatabaseHtml(QWidget* parent, const QSharedPointer<Database>& db, std::function<void(const QString&)> onError)
+    {
+        if (!db || !db->isInitialized()) {
+            return nullptr;
+        }
+        auto* exportDialog = new ExportDialog(db, parent);
+        exportDialog->setObjectName(QStringLiteral("classicHtmlExportDialog"));
+        if (onError) {
+            QObject::connect(exportDialog, &ExportDialog::exportFailed, exportDialog, [onError](const QString& reason) {
+                onError(reason);
+            });
+        }
+        exportDialog->open();
+        return exportDialog;
+    }
+
+    bool exportDatabaseXml(QWidget* parent, const QSharedPointer<Database>& db, QString* error)
+    {
+        if (error) {
+            error->clear();
+        }
+        if (!db || !db->isInitialized() || !confirmPlaintextExport(parent) || !db->isInitialized()) {
+            return false;
+        }
+
+        const auto fileName = fileDialog()->getSaveFileName(parent,
+                                                            QObject::tr("Export database to XML file"),
+                                                            FileDialog::getLastDir(QStringLiteral("xml")),
+                                                            QStringLiteral("%1 (*.xml)").arg(QObject::tr("XML file")));
+        if (fileName.isEmpty() || !db->isInitialized()) {
+            return false;
+        }
+
+        FileDialog::saveLastDir(QStringLiteral("xml"), fileName, true);
+        QByteArray xmlData;
+        const auto scrubXml = qScopeGuard([&xmlData] {
+            if (!xmlData.isEmpty()) {
+                Botan::secure_scrub_memory(xmlData.data(), static_cast<size_t>(xmlData.size()));
+                xmlData.clear();
+            }
+        });
+
+        QString extractError;
+        if (!db->extract(xmlData, &extractError)) {
+            if (error) {
+                *error = QObject::tr("Writing the XML file failed: %1").arg(extractError);
+            }
+            return false;
+        }
+
+        QSaveFile saveFile(fileName);
+        saveFile.setDirectWriteFallback(!config()->get(Config::UseAtomicSaves).toBool());
+        if (!saveFile.open(QIODevice::WriteOnly)) {
+            if (error) {
+                *error = QObject::tr("Writing the XML file failed: %1").arg(saveFile.errorString());
+            }
+            return false;
+        }
+        saveFile.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+
+        if (saveFile.write(xmlData) != xmlData.size()) {
+            const QString writeErr = saveFile.errorString();
+            saveFile.cancelWriting();
+            if (error) {
+                *error = QObject::tr("Writing the XML file failed: %1").arg(writeErr);
+            }
+            return false;
+        }
+        if (!saveFile.commit()) {
+            if (error) {
+                *error = QObject::tr("Writing the XML file failed: %1").arg(saveFile.errorString());
+            }
+            return false;
+        }
+        QFile::setPermissions(fileName, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        return true;
+    }
+
+    QDialog* createAboutDialog(QWidget* parent)
+    {
+        auto* dialog = new AboutView(parent);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        return dialog;
+    }
+
+#ifdef KPXC_FEATURE_NETWORK
+    bool downloadFaviconsForEntries(QWidget* parent,
+                                    const QSharedPointer<Database>& db,
+                                    const QList<Entry*>& entries,
+                                    std::function<void()> onFinished,
+                                    bool force)
+    {
+        if (!db || entries.isEmpty()) {
+            return false;
+        }
+        auto* dlg = new IconDownloaderDialog(parent);
+        dlg->setAttribute(Qt::WA_DeleteOnClose);
+        if (onFinished) {
+            QObject::connect(dlg, &QDialog::finished, dlg, [onFinished](int) { onFinished(); });
+        }
+        dlg->downloadFavicons(db, entries, force);
+        if (!dlg->isVisible()) {
+            dlg->deleteLater();
+            return false;
+        }
+        return true;
+    }
+#endif
+
+#ifdef KPXC_FEATURE_UPDATES
+    QDialog* showUpdateCheckDialog(QWidget* parent)
+    {
+        updateCheck()->checkForUpdates(true);
+        auto* dialog = new UpdateCheckDialog(parent);
+        dialog->setObjectName(QStringLiteral("updateCheckDialog"));
+        dialog->show();
+        return dialog;
+    }
+#endif
+} // namespace ClassicBridge

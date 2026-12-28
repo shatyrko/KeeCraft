@@ -1,0 +1,25 @@
+id           = "shatyrko/keecraft"
+name         = "KeeCraft"
+version      = "1.0.0"
+plugin_api   = 61          # ui.input focus
+author       = "shatyrko"
+license      = "GPL-3.0-or-later"
+icon         = "key"
+description  = "KeeCraft in the bar: search the open vault and copy a username, password or one-time code without opening the window. Switched on in KeeCraft under Appearance > Widget. The app does the copying, so no password goes through the widget."
+dependencies = ["busctl"]
+
+# bar icon: hidden while the widget is switched off in KeeCraft
+[[widget]]
+id    = "button"
+entry = "widget.luau"
+
+[[panel]]
+id                       = "menu"
+entry                    = "panel.luau"
+width                    = 420
+height                   = 500
+placement                = "attached"
+open_near_click          = true
+keyboard_focus           = "exclusive"
+dismiss_on_outside_click = true
+capture_keys             = ["up", "down"]

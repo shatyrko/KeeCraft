@@ -1,0 +1,19 @@
+<RCC>
+    <qresource prefix="/modern/icons">
+        <file alias="chevron-down-black.svg">icons/chevron-down-black.svg</file>
+        <file alias="chevron-down-dark.svg">icons/chevron-down-dark.svg</file>
+        <file alias="chevron-down-light.svg">icons/chevron-down-light.svg</file>
+        <file alias="chevron-down-white.svg">icons/chevron-down-white.svg</file>
+        <file alias="chevron-right-dark.svg">icons/chevron-right-dark.svg</file>
+        <file alias="chevron-right-light.svg">icons/chevron-right-light.svg</file>
+        <file alias="chevron-up-dark.svg">icons/chevron-up-dark.svg</file>
+        <file alias="chevron-up-light.svg">icons/chevron-up-light.svg</file>
+        <file alias="checkmark-light.svg">icons/checkmark-light.svg</file>
+        <file alias="switch-knob-left.svg">icons/switch-knob-left.svg</file>
+        <file alias="switch-knob-right.svg">icons/switch-knob-right.svg</file>
+        <file alias="star-filled.svg">icons/star-filled.svg</file>
+        <file alias="star-outline-dark.svg">icons/star-outline-dark.svg</file>
+        <file alias="star-outline-light.svg">icons/star-outline-light.svg</file>
+        <file alias="AdwaitaSans.ttf">fonts/AdwaitaSans-Regular.ttf</file>
+    </qresource>
+</RCC>

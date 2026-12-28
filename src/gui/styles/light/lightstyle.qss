@@ -1,0 +1,25 @@
+DatabaseWidget:!active,
+DatabaseWidget #groupView:!active, DatabaseWidget #tagView:!active,
+EntryPreviewWidget *:!active[blendIn="true"] {
+    background-color: #FCFCFC;
+}
+
+DatabaseWidget:disabled,
+DatabaseWidget #groupView:disabled, DatabaseWidget #tagView:disabled,
+EntryPreviewWidget *:disabled[blendIn="true"] {
+    background-color: #EDEDED;
+}
+
+QPushButton:default:hover, QPushButton:checked:hover {
+    /* Using slightly lighter shade from palette(highlight) */
+    background: #8396FD;
+}
+
+QToolTip {
+    color: #F9F9F9;
+    background-color: #4C4F69;
+}
+
+QGroupBox::title {
+    color: #4657C8;
+}
