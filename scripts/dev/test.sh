@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The tests read the messages of the app, which Qt may send to the system log otherwise
+export QT_ASSUME_STDERR_HAS_CONSOLE=1
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BUILD_DIR="${BUILD_DIR:-$REPO_ROOT/build}"
@@ -28,7 +31,7 @@ Modes:
   smoke  Launch KeePassXC cleanly under Xvfb across default_classic, config_modern,
          and env_override_classic configs and verify clean SIGTERM shutdown.
   e2e    Run black-box real-app E2E tests (testguimodernrealapp) against the compiled
-         keepassxc, keepassxc-cli, and keepassxc-proxy binaries under Xvfb.
+         keecraft, keepassxc-cli, and keepassxc-proxy binaries under Xvfb.
   all    Run unit + gui + smoke + e2e.
 EOF
         exit 0
@@ -97,7 +100,7 @@ run_gui() {
 run_smoke() {
     local bin="$BUILD_DIR/src/keecraft"
     if [[ ! -x "$bin" ]]; then
-        cmake --build "$BUILD_DIR" --target keepassxc -j"$(nproc)"
+        cmake --build "$BUILD_DIR" --target keecraft -j"$(nproc)"
     fi
 
     run_xvfb python3 - "$bin" <<'PY'
@@ -200,7 +203,7 @@ PY
 }
 
 run_e2e() {
-    local targets=(keepassxc keepassxc-cli testguimodernrealapp)
+    local targets=(keecraft keepassxc-cli testguimodernrealapp)
     if target_exists keepassxc-proxy; then
         targets+=(keepassxc-proxy)
     fi

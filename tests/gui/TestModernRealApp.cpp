@@ -906,7 +906,7 @@ void TestModernRealApp::testSingleInstanceForwardingAndInterfaceModes()
                                 .arg(secondRes.exitCode)
                                 .arg(secondRes.stdOut, secondRes.stdErr)));
         const QString combined = secondRes.stdOut + QLatin1Char('\n') + secondRes.stdErr;
-        QVERIFY2(combined.contains(QStringLiteral("Another instance of KeePassXC is already running.")),
+        QVERIFY2(combined.contains(QStringLiteral("Another instance of KeeCraft is already running.")),
                  qPrintable(combined));
 
         // First instance must switch to vault-b.kdbx.
