@@ -58,6 +58,8 @@ public:
     void refresh(const QString& peerId);
     void sync(const QString& peerId, const QString& vaultId);
 
+    bool isOpen(const SyncStore::Vault& vault) const override;
+
 signals:
     void devicesChanged();
 

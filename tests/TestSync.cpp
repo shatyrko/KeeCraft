@@ -54,6 +54,7 @@ namespace
         QString password = QStringLiteral("same");
         bool busy = false;
         bool refuses = false;
+        bool open = true;
         std::function<void()> whileMerging;
         mutable std::function<void()> whileOpening;
 
@@ -65,6 +66,10 @@ namespace
             buffer.open(QIODevice::ReadOnly);
             KeePass2Reader reader;
             return reader.readDatabase(&buffer, keyOf(password), db.data()) ? db : QSharedPointer<Database>();
+        }
+        bool isOpen(const SyncStore::Vault&) const override
+        {
+            return open;
         }
         bool isBusy(const SyncStore::Vault&) const override
         {
@@ -184,6 +189,7 @@ private slots:
     void testBothStartAtOnce();
     void testConnectionLostHalfway();
     void testRefusals();
+    void testLockedVaultIsLeftAlone();
     void testOldBackupsGo();
     void testExpensiveFiles();
     void testOldVersionIsNotNewer();
@@ -558,6 +564,68 @@ void TestSync::testRefusals()
     QTRY_VERIFY(!m_a->service.isSyncing());
     QCOMPARE(syncNow(*m_a, *m_b, &error), Outcome::Failed);
     QCOMPARE(m_b->hash(), before);
+}
+
+void TestSync::testLockedVaultIsLeftAlone()
+{
+    pairThem();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    const auto old = m_a->hash();
+    m_a->change([](Database& db) { addEntry(db, QStringLiteral("Laptop")); });
+    const auto changed = m_a->hash();
+    const auto stays = [&] { return m_a->hash() == changed && m_b->hash() == old && m_b->backups() == 0; };
+    QString error;
+
+    // Neither sends nor receives, whichever of them is locked
+    for (auto* locked : {m_a.get(), m_b.get()}) {
+        locked->host.open = false;
+        QCOMPARE(syncNow(*m_a, *m_b, &error), Outcome::Failed);
+        QVERIFY2(error.contains(QStringLiteral("locked")), qPrintable(error));
+        QCOMPARE(syncNow(*m_b, *m_a, &error), Outcome::Failed);
+        QVERIFY2(error.contains(QStringLiteral("locked")), qPrintable(error));
+        QVERIFY(stays());
+        locked->host.open = true;
+    }
+    // Locked while the file is being checked
+    m_b->host.whileOpening = [this] { m_b->host.open = false; };
+    QCOMPARE(syncNow(*m_a, *m_b, &error), Outcome::Failed);
+    QVERIFY(stays());
+    m_b->host.open = true;
+    m_b->host.whileOpening = [this] { m_b->host.open = false; };
+    QCOMPARE(syncNow(*m_b, *m_a, &error), Outcome::Failed);
+    QVERIFY(stays());
+    m_b->host.open = true;
+
+    // A device that does not care about the rule gets nothing either
+    m_b->host.open = false;
+    QSslSocket socket;
+    socket.setSslConfiguration(SyncChannel::configuration(m_a->store.certificate(), m_a->store.privateKey()));
+    socket.connectToHostEncrypted(QStringLiteral("127.0.0.1"), m_b->service.port());
+    QTRY_VERIFY(socket.isEncrypted());
+    const auto ask = [&socket](const QByteArray& json, const QByteArray& file = {}) {
+        socket.write(QByteArray::fromHex(QByteArray::number(json.size(), 16).rightJustified(8, '0')) + json + file);
+        QByteArray answer;
+        while (socket.waitForReadyRead(0) || QTest::qWaitFor([&] { return socket.bytesAvailable() > 0; }, 2000)) {
+            answer += socket.readAll();
+            QTest::qWait(50);
+            if (socket.bytesAvailable() == 0) {
+                break;
+            }
+        }
+        return answer;
+    };
+    ask(R"({"type":"hello","versions":[1],"name":"Laptop"})");
+    QVERIFY(ask(R"({"type":"get","id":")" + m_vaultId.toLatin1() + "\"}").contains("\"locked\""));
+    QByteArray file;
+    QVERIFY(SyncStore::readFile(m_a->vault, &file, nullptr));
+    QVERIFY(ask(R"({"type":"put","id":")" + m_vaultId.toLatin1() + R"(","expected":")" + old.toLatin1()
+                    + R"(","sha256":")" + changed.toLatin1() + R"(","size":)" + QByteArray::number(file.size()) + "}",
+                file)
+                .contains("\"locked\""));
+    QVERIFY(stays());
+
+    m_b->host.open = true;
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Sent);
 }
 
 void TestSync::testOldBackupsGo()

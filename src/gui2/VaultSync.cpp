@@ -182,6 +182,12 @@ void VaultSync::sync(const QString& peerId, const QString& vaultId)
     m_service.sync(peerId, vaultId);
 }
 
+bool VaultSync::isOpen(const SyncStore::Vault& vault) const
+{
+    const auto* session = m_window.session(vault.path);
+    return session && session->legacyDatabase();
+}
+
 bool VaultSync::isBusy(const SyncStore::Vault& vault) const
 {
     const auto* session = m_window.session(vault.path);
@@ -193,7 +199,7 @@ bool VaultSync::canOpen(const SyncStore::Vault& vault, const QByteArray& file) c
     const auto* session = m_window.session(vault.path);
     const auto db = session ? session->legacyDatabase() : QSharedPointer<Database>();
     if (!db) {
-        return true;
+        return false;
     }
     // In a thread of its own, because opening runs an event loop: here nothing else may happen until it is done
     bool opens = false;
@@ -209,7 +215,7 @@ SyncHost::MergeResult VaultSync::merge(const SyncStore::Vault& vault, const QByt
     const auto* session = m_window.session(vault.path);
     const auto db = session ? session->legacyDatabase() : QSharedPointer<Database>();
     if (!db) {
-        *error = tr("The vault was changed on both devices. Open and unlock it here to merge the changes.");
+        *error = tr("The vault was locked meanwhile.");
         return MergeResult::Failed;
     }
     // First, because opening the files already lets other things happen

@@ -324,7 +324,8 @@ void SyncView::updateMode()
             m_modeText->setText(tr("This vault is not synced."));
             break;
         case SyncStore::Mode::Internal:
-            m_modeText->setText(tr("KeeCraft syncs this vault with your paired devices when you press Sync. Choose "
+            m_modeText->setText(tr("KeeCraft syncs this vault with your paired devices when you press Sync. It has to "
+                                   "be unlocked on both. Choose "
                                    "Internal on the other device too, for a copy of the same vault."));
             break;
         case SyncStore::Mode::External:
@@ -437,10 +438,18 @@ void SyncView::addPeer(const SyncStore::Peer& peer)
             SyncService::compare(SyncStore::sha256(data), remote.sha256, m_sync->store().base(peer.id, remote.id));
         const bool running = m_busyPeer == peer.id && m_busyVault == remote.id;
         const auto result = known.results.value(remote.id);
+        const bool upToDate = state == SyncService::State::UpToDate;
+        const bool openHere = m_sync->isOpen(vault);
         auto status = running ? tr("Syncing…") : stateText(state);
         if (!running && !result.isEmpty()) {
             status =
                 known.failed.contains(remote.id) ? result : status + QStringLiteral(". ") + result + QLatin1Char('.');
+        }
+        if (!running && !upToDate && !openHere) {
+            status = stateText(state) + QStringLiteral(". ") + tr("Locked on this device: unlock it first.");
+        } else if (!running && !upToDate && remote.locked) {
+            status = stateText(state) + QStringLiteral(". ")
+                     + tr("Locked on the other device: unlock it there, then choose Check Again.");
         }
         auto* row = new QHBoxLayout;
         auto* names = new QVBoxLayout;
@@ -452,7 +461,7 @@ void SyncView::addPeer(const SyncStore::Peer& peer)
         row->addLayout(names, 1);
         auto* sync = button(tr("Sync"), QStringLiteral("syncNow"), frame, "primaryAction");
         sync->setProperty("vault", remote.id);
-        sync->setEnabled(m_busyVault.isEmpty() && state != SyncService::State::UpToDate);
+        sync->setEnabled(m_busyVault.isEmpty() && !upToDate && openHere && !remote.locked);
         connect(sync, &QPushButton::clicked, this, [this, peerId = peer.id, vaultId = remote.id] {
             // The button that was clicked is replaced
             QMetaObject::invokeMethod(

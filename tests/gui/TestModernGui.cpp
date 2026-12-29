@@ -7867,9 +7867,14 @@ void TestModernGui::testSyncWithDevices()
 #ifndef KPXC_FEATURE_NETWORK
     QSKIP("Built without network features");
 #else
-    // The other device: only its files, nobody has unlocked the vault there
+    // The other device, without a window
     struct Host final : SyncHost
     {
+        bool open = true;
+        bool isOpen(const SyncStore::Vault&) const override
+        {
+            return open;
+        }
         bool isBusy(const SyncStore::Vault&) const override
         {
             return false;
@@ -7962,8 +7967,15 @@ void TestModernGui::testSyncWithDevices()
     }
     QVERIFY(!button(QStringLiteral("syncNow"))->isEnabled());
 
-    // A newer file comes over without any question
+    // Only if it is unlocked there too
     edit(there, [&add](Database& db) { add(db, QStringLiteral("From There")); });
+    host.open = false;
+    button(QStringLiteral("syncRefresh"))->click();
+    QTRY_VERIFY(state().contains(QStringLiteral("Locked on the other device")));
+    QVERIFY(!button(QStringLiteral("syncNow"))->isEnabled());
+    host.open = true;
+
+    // A newer file comes over without any question
     button(QStringLiteral("syncRefresh"))->click();
     QTRY_COMPARE(state(), QStringLiteral("Newer on the other device"));
     button(QStringLiteral("syncNow"))->click();
@@ -8260,6 +8272,7 @@ void TestModernGui::testCheckForUpdates()
     QVERIFY(UpdateView::compareVersions(QStringLiteral("2.8.0-own.10"), QStringLiteral("2.8.0-own.9")) > 0);
     QVERIFY(UpdateView::compareVersions(QStringLiteral("2.8.0-beta1"), QStringLiteral("2.8.0")) < 0);
     QVERIFY(UpdateView::compareVersions(QStringLiteral("2.8.1"), QStringLiteral("2.8.0-own.5")) > 0);
+    QVERIFY(UpdateView::compareVersions(QStringLiteral("2.8.1-dev.7"), QStringLiteral("2.8.1")) < 0);
 
     auto* action = m_window->findChild<QAction*>(QStringLiteral("actionCheckForUpdates"));
     QVERIFY(action);

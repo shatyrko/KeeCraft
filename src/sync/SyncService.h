@@ -42,9 +42,11 @@ public:
     };
 
     virtual ~SyncHost() = default;
+    // Unlocked. A locked vault cannot check what it gets, so nothing is synced with it.
+    virtual bool isOpen(const SyncStore::Vault& vault) const = 0;
     // Has changes that are not in its file yet, or something is being edited
     virtual bool isBusy(const SyncStore::Vault& vault) const = 0;
-    // Whether the vault would still open if this were its file. A locked one cannot know and says yes.
+    // Whether this is a file of the same vault, with the same key
     virtual bool canOpen(const SyncStore::Vault& vault, const QByteArray& file) const = 0;
     // Merges the other file into the open vault and saves it
     virtual MergeResult merge(const SyncStore::Vault& vault, const QByteArray& file, QString* error) = 0;
@@ -74,6 +76,7 @@ public:
         QString sha256;
         QString modified;
         bool busy = false;
+        bool locked = false;
     };
 
     enum class Outcome
@@ -163,6 +166,8 @@ private:
     void askForList();
     bool isSyncing(const QString& vaultId) const;
     void endJob(Outcome outcome, const QString& error = {});
+    static QString lockedThere();
+    static QString differentKey();
     static QString errorText(const QJsonObject& message);
 
     SyncStore* m_store;

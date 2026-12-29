@@ -276,7 +276,8 @@ void SyncService::serveList(SyncChannel* channel)
             {QStringLiteral("sha256"), SyncStore::sha256(data)},
             {QStringLiteral("size"), data.size()},
             {QStringLiteral("modified"), QFileInfo(vault.path).lastModified().toUTC().toString(Qt::ISODate)},
-            {QStringLiteral("busy"), m_host->isBusy(vault)}});
+            {QStringLiteral("busy"), m_host->isBusy(vault)},
+            {QStringLiteral("locked"), !m_host->isOpen(vault)}});
     }
     auto answer = typed(QStringLiteral("vaults"));
     answer.insert(QStringLiteral("vaults"), vaults);
@@ -292,6 +293,8 @@ void SyncService::serveGet(SyncChannel* channel, const QString& id)
         channel->sendError(QStringLiteral("unknown-vault"));
     } else if (isSyncing(id)) {
         channel->sendError(QStringLiteral("syncing"));
+    } else if (!m_host->isOpen(vault)) {
+        channel->sendError(QStringLiteral("locked"));
     } else if (!SyncStore::readFile(vault.path, &data, &error)) {
         channel->sendError(QStringLiteral("failed"), error);
     } else {
@@ -324,6 +327,8 @@ void SyncService::servePut(SyncChannel* channel, const QJsonObject& message, con
         channel->sendError(QStringLiteral("invalid"));
     } else if (m_receiving || isSyncing(vault.id)) {
         channel->sendError(QStringLiteral("syncing"));
+    } else if (!m_host->isOpen(vault)) {
+        channel->sendError(QStringLiteral("locked"));
     } else if (m_host->isBusy(vault)) {
         channel->sendError(QStringLiteral("busy"));
     } else if (!SyncStore::readFile(vault.path, &current, &error)) {
@@ -347,7 +352,9 @@ void SyncService::servePut(SyncChannel* channel, const QJsonObject& message, con
         if (!alive) {
             return;
         }
-        if (!opens) {
+        if (!m_host->isOpen(vault)) {
+            channel->sendError(QStringLiteral("locked"));
+        } else if (!opens) {
             channel->sendError(QStringLiteral("different-key"));
         } else if (!m_store->peer(peerId) || m_store->internalVault(vault.id).path != vault.path) {
             channel->sendError(QStringLiteral("unknown-vault"));
@@ -761,7 +768,8 @@ void SyncService::compareJob(const QJsonObject& vaults)
                       text(object, "name"),
                       text(object, "sha256"),
                       text(object, "modified"),
-                      object.value(QLatin1String("busy")).toBool()});
+                      object.value(QLatin1String("busy")).toBool(),
+                      object.value(QLatin1String("locked")).toBool()});
     }
     // Equal now, so whichever changes next is the newer one
     for (const auto& remote : std::as_const(found)) {
@@ -788,6 +796,14 @@ void SyncService::compareJob(const QJsonObject& vaults)
     QString error;
     if (remote == found.cend() || vault.id.isEmpty()) {
         endJob(Outcome::Failed, tr("Internal sync is not turned on for this vault on both devices."));
+        return;
+    }
+    if (!m_host->isOpen(vault)) {
+        endJob(Outcome::Failed, tr("The vault is locked on this device. Unlock it first."));
+        return;
+    }
+    if (remote->locked) {
+        endJob(Outcome::Failed, lockedThere());
         return;
     }
     if (m_host->isBusy(vault)) {
@@ -862,12 +878,16 @@ void SyncService::receiveJob(bool merge)
             if (!channel || !m_job || m_job->channel != channel) {
                 return;
             }
+            if (!m_host->isOpen(vault)) {
+                endJob(Outcome::Failed, tr("The vault was locked meanwhile."));
+                return;
+            }
             if (m_host->isBusy(vault)) {
                 endJob(Outcome::Failed, tr("Save or cancel what you are editing first."));
                 return;
             }
             if (!opens) {
-                endJob(Outcome::Failed, tr("The master password is not the same on both devices."));
+                endJob(Outcome::Failed, differentKey());
                 return;
             }
             if (!m_store->replaceFile(vault, file, m_job->here, &error)) {
@@ -901,7 +921,7 @@ void SyncService::receiveJob(bool merge)
             endJob(Outcome::Canceled);
             return;
         case SyncHost::MergeResult::DifferentKey:
-            endJob(Outcome::Failed, tr("The master password is not the same on both devices."));
+            endJob(Outcome::Failed, differentKey());
             return;
         case SyncHost::MergeResult::Failed:
             endJob(Outcome::Failed, error);
@@ -957,6 +977,16 @@ void SyncService::endJob(Outcome outcome, const QString& error)
     emit ready();
 }
 
+QString SyncService::differentKey()
+{
+    return tr("The master password is not the same on both devices. Change it to the same one on both, then sync.");
+}
+
+QString SyncService::lockedThere()
+{
+    return tr("The vault is locked on the other device. Unlock it there first.");
+}
+
 QString SyncService::errorText(const QJsonObject& message)
 {
     // The text of the other side is not shown: it is not ours
@@ -976,6 +1006,9 @@ QString SyncService::errorText(const QJsonObject& message)
     if (code == QLatin1String("unknown-vault")) {
         return tr("Internal sync is not turned on for this vault on both devices.");
     }
+    if (code == QLatin1String("locked")) {
+        return lockedThere();
+    }
     if (code == QLatin1String("busy")) {
         return tr("The vault has unsaved changes on the other device. Save them there first.");
     }
@@ -986,7 +1019,7 @@ QString SyncService::errorText(const QJsonObject& message)
         return tr("The other device already had this version and replaced it.");
     }
     if (code == QLatin1String("different-key")) {
-        return tr("The master password is not the same on both devices.");
+        return differentKey();
     }
     return tr("The other device could not finish this.");
 }
