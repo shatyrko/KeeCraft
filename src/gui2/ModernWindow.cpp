@@ -31,6 +31,7 @@
 #include "LargeTypeView.h"
 #include "ModernFrontend.h"
 #include "ModernTheme.h"
+#include "NotePanel.h"
 #include "PasswordGeneratorPanel.h"
 #include "Popups.h"
 #include "QuickUnlockDialog.h"
@@ -8097,9 +8098,15 @@ void ModernWindow::updateDetail()
             }
         };
 
+        // A secure note is a page of text, not a card of fields
+        const bool isNote = !details.isTemplateDefinition && NotePanel::isNoteType(details.templateName);
+        if (isNote) {
+            addNotePage(layout, id, details, editable);
+        }
+
         std::optional<VaultSession::Field> notesField;
         for (const auto& field : details.fields) {
-            if (!field.custom && field.key == EntryAttributes::NotesKey && field.hasValue) {
+            if (!isNote && !field.custom && field.key == EntryAttributes::NotesKey && field.hasValue) {
                 notesField = field;
                 break;
             }
@@ -8202,7 +8209,8 @@ void ModernWindow::updateDetail()
                     continue;
                 }
                 const auto it = templateFieldByKey.constFind(sf.key);
-                if (it == templateFieldByKey.constEnd() || !it->hasValue) {
+                if (it == templateFieldByKey.constEnd() || !it->hasValue
+                    || (isNote && sf.key == EntryAttributes::NotesKey)) {
                     continue;
                 }
                 if (!pendingSectionLabel.isEmpty()) {
@@ -8226,14 +8234,18 @@ void ModernWindow::updateDetail()
                 tmplHasRows = true;
             }
 
-            if (!tmplHasRows) {
+            if (!tmplHasRows && !isNote) {
                 tmplLayout->addWidget(makeDivider(tmplCard));
                 auto* emptyRow = new QHBoxLayout;
                 emptyRow->setContentsMargins(0, 6, 0, 6);
                 emptyRow->addWidget(wrapLabel(tr("No fields filled in yet."), tmplCard, QStringLiteral("infoText")));
                 tmplLayout->addLayout(emptyRow);
             }
-            layout->addWidget(tmplCard);
+            if (tmplHasRows || !isNote) {
+                layout->addWidget(tmplCard);
+            } else {
+                tmplCard->deleteLater();
+            }
 #ifdef KPXC_FEATURE_SSHAGENT
             if (details.templateName.compare(QLatin1String("SSH Key"), Qt::CaseInsensitive) == 0) {
                 buildDetailSshKeyCard(panel, layout, id, details);
@@ -9203,6 +9215,119 @@ void ModernWindow::startNewEntryWithTemplate(const QString& templateId)
     m_sortCombo->setEnabled(false);
     m_detailStack->setCurrentWidget(m_editorContainer);
     editor->focusTitle();
+}
+
+void ModernWindow::addNotePage(QVBoxLayout* layout,
+                               const QUuid& id,
+                               const VaultSession::EntryDetails& details,
+                               bool editable)
+{
+    auto* note = new NotePanel(false, layout->parentWidget());
+    const auto* entry = m_session->legacyEntry(id);
+    const auto field =
+        std::find_if(details.fields.cbegin(), details.fields.cend(), [](const VaultSession::Field& field) {
+            return !field.custom && field.key == EntryAttributes::NotesKey;
+        });
+    if (field != details.fields.cend() && field->hasValue) {
+        if (field->protectedValue) {
+            note->setConcealed([this, id] {
+                return m_session->isUnlocked() && !m_session->isBusy()
+                           ? m_session->fieldValue(id, EntryAttributes::NotesKey)
+                           : QString();
+            });
+        } else {
+            note->setMarkdown(field->value);
+            // The value of a reference must not be saved in its place
+            note->setTicksAllowed(editable && !details.recycled && entry && entry->notes() == field->value);
+        }
+    } else {
+        note->setMarkdown({});
+    }
+    layout->addWidget(note);
+    // Queued: they may replace the page that they come from
+    connect(
+        note, &NotePanel::ticked, this, [this, id](const QString& text) { saveNote(id, text); }, Qt::QueuedConnection);
+    connect(
+        note,
+        &NotePanel::editRequested,
+        this,
+        [this, id](int position) {
+            startEditEntry(id);
+            if (m_editor && m_editingEntryId == id) {
+                m_editor->focusNote(position);
+            }
+        },
+        Qt::QueuedConnection);
+    connect(note, &NotePanel::copyRequested, this, [this, id] {
+        if (m_session->isUnlocked() && !m_session->isBusy()) {
+            copySecretToClipboard(m_session->fieldValue(id, EntryAttributes::NotesKey),
+                                  tr("Note copied to clipboard."));
+        }
+    });
+    connect(
+        note, &NotePanel::exportRequested, this, [this, id](bool pdf) { exportNote(id, pdf); }, Qt::QueuedConnection);
+}
+
+void ModernWindow::saveNote(const QUuid& id, const QString& markdown)
+{
+    if (!m_session->isUnlocked() || !m_session->canEdit() || m_editor || !m_session->legacyEntry(id)) {
+        return;
+    }
+    if (m_session->isBusy()) {
+        // The save of the last tick
+        QTimer::singleShot(SessionBusyRetryMs, this, [this, id, markdown] { saveNote(id, markdown); });
+        return;
+    }
+    VaultSession::EntryEdit edit;
+    edit.standardFields.insert(EntryAttributes::NotesKey, markdown);
+    QString error;
+    if (!m_session->updateEntry(id, edit, &error)) {
+        statusBar()->showMessage(error, 5000);
+        updateDetail();
+        return;
+    }
+    const int scrolled = m_detail->verticalScrollBar()->value();
+    updateEntries(m_currentEntryId);
+    updateSaveAction();
+    QTimer::singleShot(0, this, [this, scrolled] { m_detail->verticalScrollBar()->setValue(scrolled); });
+    if (config()->get(Config::AutoSaveAfterEveryChange).toBool()) {
+        scheduleAutoSave();
+    }
+}
+
+void ModernWindow::exportNote(const QUuid& id, bool pdf)
+{
+    if (!m_session->isUnlocked() || m_session->isBusy()) {
+        return;
+    }
+    const auto title = entryDisplayTitle(m_session->details(id));
+    auto name = title;
+    static const QRegularExpression unsafe(QStringLiteral("[/\\:\x00-\x1f]"));
+    name.replace(unsafe, QStringLiteral("-"));
+    while (name.startsWith(QLatin1Char('.'))) {
+        name.remove(0, 1);
+    }
+    name = name.trimmed().left(100);
+    const auto suffix = pdf ? QStringLiteral(".pdf") : QStringLiteral(".md");
+    const auto path = fileDialog()->getSaveFileName(
+        this,
+        tr("Export note, not encrypted"),
+        QDir(FileDialog::getLastDir(QStringLiteral("note"))).filePath((name.isEmpty() ? tr("Note") : name) + suffix),
+        pdf ? tr("PDF files (*.pdf)") : tr("Markdown files (*.md)"));
+    if (path.isEmpty() || !m_session->isUnlocked() || m_session->isBusy()) {
+        return;
+    }
+    FileDialog::saveLastDir(QStringLiteral("note"), path, true);
+    const auto text = m_session->fieldValue(id, EntryAttributes::NotesKey);
+    const auto data = pdf ? NotePanel::pdf(title, text) : (text + QLatin1Char('\n')).toUtf8();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)
+        || file.write(data) != data.size() || !file.commit()) {
+        statusBar()->showMessage(tr("Could not write file: %1").arg(file.errorString()), 5000);
+        return;
+    }
+    statusBar()->showMessage(
+        tr("Saved “%1”. Anyone who can open this file can read the note.").arg(QFileInfo(path).fileName()), 6000);
 }
 
 void ModernWindow::startEditEntry(const QUuid& id, bool focusCustomFields)

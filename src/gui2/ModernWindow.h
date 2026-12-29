@@ -310,6 +310,9 @@ private:
     void startNewEntry();
     void startNewEntryWithTemplate(const QString& templateId);
     void startEditEntry(const QUuid& id, bool focusCustomFields = false);
+    void addNotePage(QVBoxLayout* layout, const QUuid& id, const VaultSession::EntryDetails& details, bool editable);
+    void saveNote(const QUuid& id, const QString& markdown);
+    void exportNote(const QUuid& id, bool pdf);
     void openEditorIconPicker();
     void changeEntryIcon(const QUuid& id);
     bool commitEdit();

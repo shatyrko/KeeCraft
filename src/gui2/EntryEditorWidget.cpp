@@ -20,6 +20,7 @@
 #include "EntryEditorWidget.h"
 
 #include "EntryIconButton.h"
+#include "NotePanel.h"
 
 #include "CustomFieldsEditor.h"
 #include "FlowLayout.h"
@@ -242,6 +243,7 @@ EntryEditorWidget::EntryEditorWidget(const VaultSession::EntryDetails& details,
     if (initialTemplateId.isEmpty() && !details.isTemplateDefinition && !details.templateName.isEmpty()) {
         const QSignalBlocker blocker(m_templateCombo);
         m_templateCombo->setCurrentIndex(std::max(0, m_templateCombo->findText(details.templateName)));
+        updateNotePage();
     }
 }
 
@@ -442,6 +444,20 @@ void EntryEditorWidget::initUi(const QString& heading,
             break;
         }
     }
+
+    // The title of a note and then its text, before the rest
+    auto* titleForm = topForm;
+    fieldsCardLayout->addWidget(topFormHost);
+    m_note = new NotePanel(true, fieldsCard);
+    m_note->setObjectName(QStringLiteral("editorNotePage"));
+    fieldsCardLayout->addWidget(m_note);
+    topFormHost = new QWidget(fieldsCard);
+    topForm = new QFormLayout(topFormHost);
+    topForm->setContentsMargins(0, 0, 0, 0);
+    topForm->setFormAlignment(Qt::AlignTop);
+    topForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    topForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    topForm->setSpacing(titleForm->spacing());
 
     m_groupCombo = new QComboBox(topFormHost);
     m_groupCombo->setObjectName(QStringLiteral("editorGroupCombo"));
@@ -722,8 +738,24 @@ void EntryEditorWidget::initUi(const QString& heading,
     for (const auto& field : fields) {
         if (field.key == EntryAttributes::NotesKey) {
             addStandardRow(bottomForm, field);
+            m_notesForm = bottomForm;
+            m_notesFormRow = bottomForm->rowCount() - 1;
         }
     }
+    // It does not scroll away with a long note
+    auto* noteBar = new QWidget(this);
+    noteBar->setMaximumWidth(776);
+    auto* noteBarLayout = new QHBoxLayout(noteBar);
+    noteBarLayout->setContentsMargins(28, 0, 28, 0);
+    noteBarLayout->addWidget(m_note->toolbar());
+    root->insertWidget(root->indexOf(m_scroll), noteBar);
+    m_noteBar = noteBar;
+    connect(m_note, &NotePanel::changed, this, [this] {
+        // The plain field stays what is saved
+        if (auto* text = notesText()) {
+            text->setPlainText(m_note->markdown());
+        }
+    });
 
     fieldsCardLayout->addWidget(bottomFormHost);
     body->addWidget(fieldsCard);
@@ -1703,8 +1735,50 @@ void EntryEditorWidget::rebuildTemplateFields()
     m_templateFieldsHost->setVisible(m_templateFieldsLayout->rowCount() > 0);
 }
 
+QPlainTextEdit* EntryEditorWidget::notesText() const
+{
+    for (const auto& row : m_standardRows) {
+        if (row.key == EntryAttributes::NotesKey) {
+            return row.text;
+        }
+    }
+    return nullptr;
+}
+
+void EntryEditorWidget::updateNotePage()
+{
+    auto* text = notesText();
+    const bool isNote = text && NotePanel::isNoteType(m_templateCombo->currentText());
+    if (isNote && !m_showsNotePage) {
+        const auto row = std::find_if(m_standardRows.cbegin(), m_standardRows.cend(), [](const StandardRow& row) {
+            return row.key == EntryAttributes::NotesKey;
+        });
+        if (row->protectedValue && !text->toPlainText().isEmpty()) {
+            m_note->setConcealed([text] { return text->toPlainText(); });
+        } else {
+            m_note->setMarkdown(text->toPlainText());
+        }
+    } else if (!isNote) {
+        m_note->wipe();
+    }
+    m_showsNotePage = isNote;
+    m_note->setVisible(isNote);
+    m_noteBar->setVisible(isNote);
+    if (m_notesForm) {
+        m_notesForm->setRowVisible(m_notesFormRow, !isNote);
+    }
+}
+
+void EntryEditorWidget::focusNote(int position)
+{
+    if (m_showsNotePage) {
+        m_note->setCursorPosition(position);
+    }
+}
+
 void EntryEditorWidget::updateLoginFieldsVisibility()
 {
+    updateNotePage();
     const auto* active = findTemplateById(m_templates, m_selectedTemplateId);
     const bool hasSelectedTemplate = !m_selectedTemplateId.isEmpty();
     const bool isSshKey = isSshKeyTemplateActive();
@@ -2085,6 +2159,9 @@ void EntryEditorWidget::setError(const QString& message)
 void EntryEditorWidget::clearSecrets()
 {
     m_strengthTimer.stop();
+    if (m_note) {
+        m_note->wipe();
+    }
     wipeSecretMap(m_initialSecrets);
     wipeSecretMap(m_draftTemplateValues);
     wipeLineEdit(m_password);

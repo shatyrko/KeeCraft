@@ -596,6 +596,12 @@ namespace ModernTheme
                 border-radius: 6px;
                 padding: 5px 8px;
             }
+            QTextEdit#noteText {
+                background: transparent;
+                color: %2;
+                border: none;
+                padding: 0px;
+            }
             QPlainTextEdit {
                 background-color: %6;
                 padding: 6px 8px;

@@ -49,32 +49,34 @@
 #ifdef KPXC_FEATURE_BROWSER
 #include "gui/passkeys/PasskeyExporter.h"
 #endif
+#include "fdosecrets/objects/SessionCipher.h"
+#include "gui/PasswordWidget.h"
+#include "gui/databasekey/KeyFileEditWidget.h"
+#include "gui/databasekey/PasswordEditWidget.h"
 #include "gui/remote/RemoteHandler.h"
 #include "gui/remote/RemoteProcess.h"
 #include "gui/remote/RemoteSettings.h"
 #include "gui/reports/ReportsDialog.h"
-#include "gui2/SidebarDrag.h"
 #include "gui2/AutoTypeQuickDialog.h"
 #include "gui2/BarService.h"
 #include "gui2/ClassicBridge.h"
 #include "gui2/CustomFieldsEditor.h"
 #include "gui2/EntryEditorWidget.h"
-#include "fdosecrets/objects/SessionCipher.h"
 #include "gui2/IconLibrary.h"
-#include "gui2/SystemKeyring.h"
-#include "gui2/SystemKeyringView.h"
 #include "gui2/IconPickerDialog.h"
 #include "gui2/LargeTypeView.h"
 #include "gui2/ModernTheme.h"
 #include "gui2/ModernWindow.h"
+#include "gui2/NoteEdit.h"
+#include "gui2/NotePanel.h"
 #include "gui2/PasswordGeneratorPanel.h"
 #include "gui2/QuickUnlockDialog.h"
 #include "gui2/RemoteSyncState.h"
 #include "gui2/SettingsView.h"
-#include "gui/databasekey/KeyFileEditWidget.h"
-#include "gui/databasekey/PasswordEditWidget.h"
-#include "gui/PasswordWidget.h"
 #include "gui2/Sheet.h"
+#include "gui2/SidebarDrag.h"
+#include "gui2/SystemKeyring.h"
+#include "gui2/SystemKeyringView.h"
 #include "gui2/TemplateEditorDialog.h"
 #include "gui2/UpdateView.h"
 #ifdef KPXC_FEATURE_NETWORK
@@ -159,6 +161,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScrollArea>
@@ -167,12 +170,14 @@
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QSplitter>
-#include <QStandardItemModel>
 #include <QStackedWidget>
+#include <QStandardItemModel>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextCursor>
 #include <QTextStream>
 #include <QTimer>
 #include <QToolButton>
@@ -448,6 +453,9 @@ private slots:
     void testDialogsInsideOfTheWindow();
     void testAboutWindow();
     void testSyncWithDevices();
+    void testNotePage();
+    void testNoteTyping();
+    void testNoteProtected();
     void testFullScreen();
     void testNoPlatformTheme();
     void testVaultBarAndFolderMenu();
@@ -583,9 +591,9 @@ namespace
                 if (interface.endsWith(QLatin1String(".Service"))) {
                     answer << QVariantMap{{QStringLiteral("Collections"), paths({QStringLiteral("/login")})}};
                 } else if (interface.endsWith(QLatin1String(".Collection"))) {
-                    answer << QVariantMap{{QStringLiteral("Locked"), locked},
-                                          {QStringLiteral("Items"),
-                                           paths({QStringLiteral("/login/1"), QStringLiteral("/login/2")})}};
+                    answer << QVariantMap{
+                        {QStringLiteral("Locked"), locked},
+                        {QStringLiteral("Items"), paths({QStringLiteral("/login/1"), QStringLiteral("/login/2")})}};
                 } else {
                     QMap<QString, QString> attributes{{QStringLiteral("xdg:schema"), QStringLiteral("made.up")}};
                     if (path == QLatin1String("/login/1")) {
@@ -607,8 +615,10 @@ namespace
             } else if (method == QLatin1String("GetSecret")) {
                 const auto secret =
                     m_cipher->encrypt({nullptr, {}, QByteArrayLiteral("tok-made-up"), QStringLiteral("text/plain")});
-                answer << QVariant::fromValue(FdoSecrets::wire::Secret{
-                    QDBusObjectPath(QStringLiteral("/session/1")), secret.parameters, secret.value, secret.contentType});
+                answer << QVariant::fromValue(FdoSecrets::wire::Secret{QDBusObjectPath(QStringLiteral("/session/1")),
+                                                                       secret.parameters,
+                                                                       secret.value,
+                                                                       secret.contentType});
             } else if (method == QLatin1String("Unlock")) {
                 answer << paths({}) << QVariant::fromValue(QDBusObjectPath(QStringLiteral("/prompt/1")));
             } else if (method == QLatin1String("Prompt")) {
@@ -666,7 +676,8 @@ namespace
     {
         for (int i = 0; i < tree->topLevelItemCount(); ++i) {
             auto* item = tree->topLevelItem(i);
-            if (item->data(0, ModernTheme::KindRole).toInt() == static_cast<int>(ModernTheme::SidebarKind::SystemKeyring)
+            if (item->data(0, ModernTheme::KindRole).toInt()
+                    == static_cast<int>(ModernTheme::SidebarKind::SystemKeyring)
                 && item->data(0, ModernTheme::KeyringKindRole).toInt() == static_cast<int>(kind)) {
                 return item;
             }
@@ -1252,8 +1263,7 @@ void TestModernGui::testClassicBridgeSettingsDatabaseSettingsAndReports()
     QVERIFY(settingsButton);
     settingsButton->click();
     QTRY_VERIFY(m_window->findChild<ApplicationSettingsWidget*>() != nullptr);
-    QPointer<QDialog> appSettingsDialog =
-        dialogOf(m_window->findChild<ApplicationSettingsWidget*>());
+    QPointer<QDialog> appSettingsDialog = dialogOf(m_window->findChild<ApplicationSettingsWidget*>());
     QVERIFY(appSettingsDialog && appSettingsDialog->isVisible());
     appSettingsDialog->reject();
     QTRY_VERIFY(appSettingsDialog.isNull());
@@ -6885,8 +6895,8 @@ void TestModernGui::testRedesignedTypeTemplateSidebarAndWatchtower()
     auto* foldersHeader = findSidebarItem(groups, QStringLiteral("Folders"));
     auto* rootFolderItem = findSidebarItem(groups, QStringLiteral("VaultRoot"));
     QVERIFY(favItem && loginsItem && totpItem && passkeysItem && creditCardItem && bankAccountItem && wifiItem
-            && customTmplItem && weakItem && reusedItem && expiredItem && expiringSoonItem
-            && foldersHeader && rootFolderItem);
+            && customTmplItem && weakItem && reusedItem && expiredItem && expiringSoonItem && foldersHeader
+            && rootFolderItem);
 
     QCOMPARE(favItem->data(0, ModernTheme::CountRole).toInt(), 1);
     QCOMPARE(creditCardItem->data(0, ModernTheme::CountRole).toInt(), 1);
@@ -7469,7 +7479,8 @@ void TestModernGui::testVaultSettingsWindowSaves()
     // Different passwords cannot be saved, and the page with the problem opens
     auto* password = view->findChild<PasswordEditWidget*>();
     password->findChild<QPushButton*>(QStringLiteral("changeButton"))->click();
-    password->findChild<PasswordWidget*>(QStringLiteral("enterPasswordEdit"))->setText(QStringLiteral("a much longer pass phrase 47!"));
+    password->findChild<PasswordWidget*>(QStringLiteral("enterPasswordEdit"))
+        ->setText(QStringLiteral("a much longer pass phrase 47!"));
     QCOMPARE(categories->currentRow(), 0);
     bool refused = false;
     handleNextMessageBox([&refused](QMessageBox* box) {
@@ -7481,7 +7492,8 @@ void TestModernGui::testVaultSettingsWindowSaves()
     QVERIFY(dialog && dialog->isVisible());
     QCOMPARE(categories->currentRow(), 1);
 
-    password->findChild<PasswordWidget*>(QStringLiteral("repeatPasswordEdit"))->setText(QStringLiteral("a much longer pass phrase 47!"));
+    password->findChild<PasswordWidget*>(QStringLiteral("repeatPasswordEdit"))
+        ->setText(QStringLiteral("a much longer pass phrase 47!"));
     ok->click();
     QTRY_VERIFY(dialog.isNull());
     m_window->findChild<QPushButton*>(QStringLiteral("saveButton"))->click();
@@ -7862,6 +7874,352 @@ void TestModernGui::testAboutWindow()
     QTRY_VERIFY(dialog.isNull());
 }
 
+namespace
+{
+    // A vault with one secure note
+    QString createNoteVault(QTemporaryDir& dir, const QString& name, const QString& notes, bool protect = false)
+    {
+        const auto path = dir.filePath(name);
+        Database db;
+        auto key = QSharedPointer<CompositeKey>::create();
+        key->addKey(QSharedPointer<PasswordKey>::create(QStringLiteral("disposable")));
+        db.setKey(key);
+        auto* entry = new Entry;
+        entry->setUuid(QUuid::createUuid());
+        entry->setTitle(QStringLiteral("Travel plan"));
+        entry->attributes()->set(QStringLiteral("KP2A_TemplateId"), QStringLiteral("builtin:secure-note"));
+        entry->attributes()->set(EntryAttributes::NotesKey, notes, protect);
+        entry->setGroup(db.rootGroup());
+        QString error;
+        return db.saveAs(path, Database::Atomic, {}, &error) ? path : QString();
+    }
+
+    QString savedNote(VaultSession* session)
+    {
+        return session->legacyDatabase()->rootGroup()->entries().constFirst()->notes();
+    }
+
+    void shoot(QWidget* window, const QString& name)
+    {
+        if (const auto folder = qEnvironmentVariable("KEECRAFT_TEST_SHOTS"); !folder.isEmpty()) {
+            QTest::qWait(1500);
+            window->grab().save(folder + QLatin1Char('/') + name + QStringLiteral(".png"));
+        }
+    }
+} // namespace
+
+void TestModernGui::testNotePage()
+{
+    const auto note = QStringLiteral(
+        "# Lisbon in May\n\nTwo weeks, **not more**. The *old* tram is ~~free~~ cheap, see "
+        "https://example.com/tram.\n\n"
+        "## Before we go\n- [x] Passports\n- [ ] Travel insurance\n- [ ] Cash\n\n## Days\n1. Arrive, sleep\n2. Alfama\n"
+        "   - Castle\n   - Lunch\n3. Sintra\n\n> The key is under the third pot.\n\n```sh\nssh pi@home\nsudo "
+        "reboot\n```\n\n"
+        "| Place | Price |\n| :-- | --: |\n| Hotel | 640 |\n| Train | `48` |\n\n---\n[Map](https://example.com/map)");
+    m_window->openDatabase(createNoteVault(m_dir, QStringLiteral("notes.kdbx"), note), QStringLiteral("disposable"));
+    auto* session = m_window->findChild<VaultSession*>();
+    QTRY_VERIFY(session->isUnlocked() && m_window->findChild<NoteEdit*>());
+    auto* view = m_window->findChild<NoteEdit*>();
+    QTRY_VERIFY(view->isVisible());
+    QVERIFY(view->isReadOnly());
+    QVERIFY(view->toPlainText().contains(QStringLiteral("Lisbon in May")));
+    QVERIFY(!view->toPlainText().contains(QStringLiteral("**")) && !view->toPlainText().contains(QStringLiteral("# ")));
+    QCOMPARE(view->markdown(), note);
+    // No card with the same text below
+    QVERIFY(!m_window->findChild<QLabel*>(QStringLiteral("viewNotesValue")));
+    if (qEnvironmentVariableIsSet("KEECRAFT_TEST_SHOTS")) {
+        m_window->resize(1080, 1180);
+        shoot(m_window.get(), QStringLiteral("note-view"));
+        m_window->findChild<QAction*>(QStringLiteral("actionThemeDark"))->trigger();
+        shoot(m_window.get(), QStringLiteral("note-view-dark"));
+        m_window->findChild<QAction*>(QStringLiteral("actionThemeLight"))->trigger();
+        view = m_window->findChild<NoteEdit*>();
+    }
+
+    // Ticking saves without opening the editor, and changes nothing else
+    const auto boxOf = [](NoteEdit* edit, const QString& text) {
+        auto cursor = edit->document()->find(text);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        return edit->cursorRect(cursor).center() - QPoint(14, 0);
+    };
+    QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, boxOf(view, QStringLiteral("Travel insurance")));
+    auto ticked = note;
+    ticked.replace(QStringLiteral("- [ ] Travel"), QStringLiteral("- [x] Travel"));
+    QTRY_COMPARE(savedNote(session), ticked);
+    QTRY_VERIFY(m_window->findChild<NoteEdit*>() && m_window->findChild<NoteEdit*>()->markdown() == ticked);
+    QVERIFY(!m_window->findChild<EntryEditorWidget*>());
+
+    // As Markdown, and back
+    auto* source = m_window->findChild<QPushButton*>(QStringLiteral("noteShowSource"));
+    source->click();
+    QCOMPARE(m_window->findChild<QPlainTextEdit*>(QStringLiteral("noteSource"))->toPlainText(), ticked);
+    source->click();
+    view = m_window->findChild<NoteEdit*>();
+    QCOMPARE(view->markdown(), ticked);
+
+    // Search in the note, not in the list
+    view->setFocus();
+    QTest::keyClick(view, Qt::Key_F, Qt::ControlModifier);
+    auto* find = m_window->findChild<QLineEdit*>(QStringLiteral("noteFindText"));
+    QTRY_VERIFY(find && find->hasFocus());
+    QTest::keyClicks(find, QStringLiteral("a"));
+    auto* count = m_window->findChild<QLabel*>(QStringLiteral("noteFindCount"));
+    QVERIFY(count->text().startsWith(QStringLiteral("1 of ")));
+    QTest::keyClick(find, Qt::Key_Return);
+    QVERIFY(count->text().startsWith(QStringLiteral("2 of ")));
+    m_window->findChild<QPushButton*>(QStringLiteral("noteFindPrevious"))->click();
+    QVERIFY(count->text().startsWith(QStringLiteral("1 of ")));
+    QTest::keyClicks(find, QStringLiteral("zz"));
+    QCOMPARE(count->text(), QStringLiteral("Not found"));
+    QTest::keyClick(find, Qt::Key_Escape);
+    QTRY_VERIFY(!find->isVisible());
+
+    // A double click edits at that place
+    const auto place = view->cursorRect(view->document()->find(QStringLiteral("Alfama"))).center() - QPoint(4, 0);
+    QTest::mouseDClick(view->viewport(), Qt::LeftButton, {}, place);
+    QTRY_VERIFY(m_window->findChild<EntryEditorWidget*>());
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    auto* edit = editor->findChild<NoteEdit*>();
+    QTRY_VERIFY(edit && edit->isVisible() && edit->hasFocus());
+    QCOMPARE(edit->textCursor().block().text(), QStringLiteral("Alfama"));
+    QVERIFY(!editor->isDirty());
+    QVERIFY(!editor->findChild<QPlainTextEdit*>(QStringLiteral("editorNotes"))->isVisible());
+    shoot(m_window.get(), QStringLiteral("note-edit"));
+    QTest::keyClick(edit, Qt::Key_End);
+    QTest::keyClicks(edit, QStringLiteral(" and Belem"));
+    QVERIFY(editor->isDirty());
+    editor->findChild<QPushButton*>(QStringLiteral("editorSave"))->click();
+    auto changed = ticked;
+    changed.replace(QStringLiteral("2. Alfama"), QStringLiteral("2. Alfama and Belem"));
+    QTRY_COMPARE(savedNote(session), changed);
+
+    // To a file
+    QVERIFY(NotePanel::pdf(QStringLiteral("Travel"), changed).startsWith("%PDF"));
+    if (const auto folder = qEnvironmentVariable("KEECRAFT_TEST_SHOTS"); !folder.isEmpty()) {
+        QFile file(folder + QStringLiteral("/note.pdf"));
+        QVERIFY(file.open(QIODevice::WriteOnly)
+                && file.write(NotePanel::pdf(QStringLiteral("Travel plan"), changed)) > 0);
+    }
+}
+
+void TestModernGui::testNoteTyping()
+{
+    m_window->openDatabase(createNoteVault(m_dir, QStringLiteral("typing.kdbx"), {}), QStringLiteral("disposable"));
+    auto* session = m_window->findChild<VaultSession*>();
+    QTRY_VERIFY(session->isUnlocked() && m_window->findChild<NoteEdit*>());
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    QVERIFY(editor);
+    auto* edit = editor->findChild<NoteEdit*>();
+    QTRY_VERIFY(edit->isVisible());
+    edit->setFocus();
+    const auto type = [edit](const QString& text) {
+        for (const auto& part : text) {
+            part == QLatin1Char('\n') ? QTest::keyClick(edit, Qt::Key_Return) : QTest::keyClicks(edit, QString(part));
+        }
+    };
+    const auto written = [&](const QString& typed) {
+        edit->setMarkdown({});
+        edit->setFocus();
+        type(typed);
+        return edit->markdown();
+    };
+    // What people type becomes what it stands for
+    QCOMPARE(written(QStringLiteral("# Title\ntext")), QStringLiteral("# Title\ntext"));
+    QVERIFY(!edit->toPlainText().contains(QLatin1Char('#')));
+    QCOMPARE(written(QStringLiteral("- one\ntwo\n\nend")), QStringLiteral("- one\n- two\nend"));
+    QCOMPARE(written(QStringLiteral("1. one\ntwo")), QStringLiteral("1. one\n2. two"));
+    QCOMPARE(written(QStringLiteral("[] milk\neggs")), QStringLiteral("- [ ] milk\n- [ ] eggs"));
+    QCOMPARE(written(QStringLiteral("> said\n\nend")), QStringLiteral("> said\nend"));
+    QCOMPARE(written(QStringLiteral("```sh\nls\n\n**x\n\n\nend")), QStringLiteral("```sh\nls\n```\n**x\n\n\nend"));
+    QCOMPARE(written(QStringLiteral("---\nend")), QStringLiteral("---\nend"));
+    QCOMPARE(written(QStringLiteral("a **bold** b `code` c")), QStringLiteral("a **bold** b `code` c"));
+    QVERIFY(!edit->toPlainText().contains(QLatin1Char('*')));
+    // A password stays a password
+    QCOMPARE(written(QStringLiteral("x*Y_z*9~~!")), QStringLiteral("x*Y_z\\*9~~!"));
+    QCOMPARE(edit->toPlainText(), QStringLiteral("x*Y_z*9~~!"));
+
+    // Undo takes back the conversion and then the text
+    edit->setMarkdown({});
+    type(QStringLiteral("- "));
+    QCOMPARE(edit->currentKind(), NoteMarkdown::Kind::Bullet);
+    edit->undo();
+    QCOMPARE(edit->currentKind(), NoteMarkdown::Kind::Text);
+
+    // Nesting, and the way back
+    edit->setMarkdown(QStringLiteral("- one\n- two"));
+    edit->moveCursor(QTextCursor::End);
+    QTest::keyClick(edit, Qt::Key_Tab);
+    QCOMPARE(edit->markdown(), QStringLiteral("- one\n  - two"));
+    QTest::keyClick(edit, Qt::Key_Home);
+    QTest::keyClick(edit, Qt::Key_Backspace);
+    QCOMPARE(edit->markdown(), QStringLiteral("- one\n- two"));
+    QTest::keyClick(edit, Qt::Key_Backspace);
+    QCOMPARE(edit->markdown(), QStringLiteral("- one\ntwo"));
+
+    // The buttons
+    edit->setMarkdown(QStringLiteral("some words here"));
+    auto cursor = edit->document()->find(QStringLiteral("words"));
+    edit->setTextCursor(cursor);
+    editor->findChild<QPushButton*>(QStringLiteral("noteBold"))->click();
+    editor->findChild<QPushButton*>(QStringLiteral("noteItalic"))->click();
+    QCOMPARE(edit->markdown(), QStringLiteral("some ***words*** here"));
+    QVERIFY(editor->findChild<QPushButton*>(QStringLiteral("noteBold"))->isChecked());
+    editor->findChild<QPushButton*>(QStringLiteral("noteBold"))->click();
+    QCOMPARE(edit->markdown(), QStringLiteral("some *words* here"));
+    editor->findChild<QPushButton*>(QStringLiteral("noteChecklist"))->click();
+    QCOMPARE(edit->markdown(), QStringLiteral("- [ ] some *words* here"));
+    editor->findChild<QPushButton*>(QStringLiteral("noteLink"))->click();
+    auto* address = editor->findChild<QLineEdit*>(QStringLiteral("noteLinkAddress"));
+    QTRY_VERIFY(address->isVisible());
+    address->setText(QStringLiteral("example.com"));
+    editor->findChild<QPushButton*>(QStringLiteral("noteLinkApply"))->click();
+    QCOMPARE(edit->markdown(), QStringLiteral("- [ ] some [*words*](https://example.com) here"));
+
+    // Tables
+    edit->setMarkdown(QStringLiteral("before\nafter"));
+    editor->findChild<QPushButton*>(QStringLiteral("noteTable"))->click();
+    QVERIFY(edit->isInTable());
+    type(QStringLiteral("A"));
+    QTest::keyClick(edit, Qt::Key_Tab);
+    type(QStringLiteral("B|C"));
+    QTest::keyClick(edit, Qt::Key_Tab);
+    type(QStringLiteral("1"));
+    QTest::keyClick(edit, Qt::Key_Tab);
+    QTest::keyClick(edit, Qt::Key_Tab);
+    type(QStringLiteral("2"));
+    QCOMPARE(edit->markdown(), QStringLiteral("before\n| A | B\\|C |\n| --- | --- |\n| 1 |  |\n| 2 |  |\n\nafter"));
+    edit->addTableColumn();
+    edit->removeTableRow();
+    QVERIFY(edit->markdown().contains(QStringLiteral("| --- | --- | --- |"))
+            && !edit->markdown().contains(QLatin1Char('2')));
+    edit->removeTable();
+    QVERIFY(!edit->markdown().contains(QLatin1Char('|')) && edit->markdown().startsWith(QStringLiteral("before\n")));
+    while (edit->document()->isUndoAvailable()) {
+        edit->undo();
+    }
+    QCOMPARE(edit->markdown(), QStringLiteral("before\nafter"));
+
+    // Several lines are pasted as Markdown, one line as it is
+    edit->setMarkdown({});
+    edit->insertMarkdown(QStringLiteral("## List\n- a\n- **b**"));
+    QCOMPARE(edit->markdown(), QStringLiteral("## List\n- a\n- **b**"));
+    edit->setMarkdown({});
+    edit->insertMarkdown(QStringLiteral("p*ss*w"));
+    QCOMPARE(edit->toPlainText(), QStringLiteral("p*ss*w"));
+
+    // Copying a piece of a line, and lines
+    edit->setMarkdown(QStringLiteral("- a **b** c\n- d"));
+    edit->selectAll();
+    edit->copy();
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("- a **b** c\n- d"));
+    edit->setTextCursor(edit->document()->find(QStringLiteral("b c")));
+    edit->copy();
+    QCOMPARE(QApplication::clipboard()->text(), QStringLiteral("b c"));
+
+    // Any keys at all: what is written reads as what is on the screen
+    QRandomGenerator random(11);
+    const auto keys = QStringLiteral("ab *`-#>[]1.|_~\n\n");
+    edit->setMarkdown(QStringLiteral("- x\n\n| a | b |\n|-|-|\n| c | d |\n\n```\nq\n```\n> z"));
+    for (int i = 0; i < 1500; ++i) {
+        switch (random.bounded(14)) {
+        case 0:
+            QTest::keyClick(edit, Qt::Key_Backspace);
+            break;
+        case 1:
+            QTest::keyClick(edit, Qt::Key_Tab);
+            edit->setFocus();
+            break;
+        case 2: {
+            auto at = edit->textCursor();
+            at.setPosition(random.bounded(edit->document()->characterCount()));
+            if (random.bounded(3) == 0) {
+                at.setPosition(random.bounded(edit->document()->characterCount()), QTextCursor::KeepAnchor);
+            }
+            edit->setTextCursor(at);
+            break;
+        }
+        case 3:
+            random.bounded(2) ? edit->undo() : edit->redo();
+            break;
+        case 4:
+            edit->toggleStyle(1 << random.bounded(5));
+            break;
+        case 5:
+            edit->setKind(static_cast<NoteMarkdown::Kind>(random.bounded(7)), 1);
+            break;
+        case 6:
+            random.bounded(8) ? void() : edit->insertNewTable();
+            break;
+        default:
+            type(QString(keys.at(random.bounded(static_cast<int>(keys.size())))));
+        }
+        if (i % 25 == 0) {
+            const auto text = edit->markdown();
+            const auto simple = [](QString shown) {
+                static const QRegularExpression blank(QStringLiteral("\\s+"));
+                return shown.remove(blank);
+            };
+            NoteEdit other(true);
+            other.setMarkdown(text);
+            QVERIFY2(simple(other.toPlainText()) == simple(edit->toPlainText()),
+                     qPrintable(QStringLiteral("rror %1\n%2\n---\n%3\n---\n%4")
+                                    .arg(i)
+                                    .arg(text, edit->toPlainText(), other.toPlainText())));
+            QCOMPARE(other.markdown(), text);
+        }
+    }
+
+    // Another type has the plain field again, with the same text
+    edit->setMarkdown({});
+    type(QStringLiteral("**kept** text"));
+    auto* type2 = editor->findChild<QComboBox*>(QStringLiteral("editorTemplateCombo"));
+    type2->setCurrentIndex(0);
+    auto* plain = editor->findChild<QPlainTextEdit*>(QStringLiteral("editorNotes"));
+    QVERIFY(plain->isVisible() && !edit->isVisible());
+    QCOMPARE(plain->toPlainText(), QStringLiteral("**kept** text"));
+    type2->setCurrentText(QStringLiteral("Secure Note"));
+    QVERIFY(edit->isVisible() && !plain->isVisible());
+    QCOMPARE(edit->markdown(), QStringLiteral("**kept** text"));
+    editor->findChild<QPushButton*>(QStringLiteral("editorSave"))->click();
+    QTRY_COMPARE(savedNote(session), QStringLiteral("**kept** text"));
+}
+
+void TestModernGui::testNoteProtected()
+{
+    m_window->openDatabase(
+        createNoteVault(m_dir, QStringLiteral("secret.kdbx"), QStringLiteral("# Seed\n- [ ] alpha"), true),
+        QStringLiteral("disposable"));
+    auto* session = m_window->findChild<VaultSession*>();
+    QTRY_VERIFY(session->isUnlocked() && m_window->findChild<NoteEdit*>());
+    auto* view = m_window->findChild<NoteEdit*>();
+    auto* reveal = m_window->findChild<QPushButton*>(QStringLiteral("noteReveal"));
+    QVERIFY(reveal && !view->isVisible());
+    QVERIFY(view->toPlainText().isEmpty());
+    reveal->click();
+    QVERIFY(view->isVisible() && view->toPlainText().contains(QStringLiteral("alpha")));
+    reveal->click();
+    QVERIFY(!view->isVisible() && view->toPlainText().isEmpty());
+
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    auto* edit = editor->findChild<NoteEdit*>();
+    reveal = editor->findChild<QPushButton*>(QStringLiteral("noteReveal"));
+    QVERIFY(reveal && !edit->isVisible() && !editor->isDirty());
+    reveal->click();
+    QVERIFY(edit->isVisible());
+    edit->moveCursor(QTextCursor::End);
+    edit->setFocus();
+    QTest::keyClicks(edit, QStringLiteral(" beta"));
+    reveal->click();
+    QVERIFY(!edit->isVisible());
+    editor->findChild<QPushButton*>(QStringLiteral("editorSave"))->click();
+    QTRY_COMPARE(savedNote(session), QStringLiteral("# Seed\n- [ ] alpha beta"));
+    QVERIFY(session->legacyDatabase()->rootGroup()->entries().constFirst()->attributes()->isProtected(
+        EntryAttributes::NotesKey));
+}
+
 void TestModernGui::testSyncWithDevices()
 {
 #ifndef KPXC_FEATURE_NETWORK
@@ -8002,8 +8360,8 @@ void TestModernGui::testSyncWithDevices()
         }
         changesHere = changes->findChild<QPlainTextEdit*>(QStringLiteral("syncChangesHere"))->toPlainText();
         changesThere = changes->findChild<QPlainTextEdit*>(QStringLiteral("syncChangesThere"))->toPlainText();
-        changes->findChild<QPushButton*>(agrees ? QStringLiteral("syncChangesMerge")
-                                                : QStringLiteral("syncChangesCancel"))
+        changes
+            ->findChild<QPushButton*>(agrees ? QStringLiteral("syncChangesMerge") : QStringLiteral("syncChangesCancel"))
             ->click();
     });
     answer.start(50);
@@ -8198,8 +8556,9 @@ void TestModernGui::testTrayAndWidget()
     QVERIFY(copy(QStringLiteral("totp")));
     QCOMPARE(QApplication::clipboard()->text().size(), 6);
     QVERIFY(!copy(QStringLiteral("notes")));
-    QCOMPARE(read(bar->List({})).value(QStringLiteral("entries")).toArray().first()[QStringLiteral("section")].toString(),
-             QStringLiteral("recent"));
+    QCOMPARE(
+        read(bar->List({})).value(QStringLiteral("entries")).toArray().first()[QStringLiteral("section")].toString(),
+        QStringLiteral("recent"));
     QVERIFY(read(bar->Generate()).value(QStringLiteral("ok")).toBool());
     QVERIFY(QApplication::clipboard()->text().size() >= 8);
 
@@ -8254,7 +8613,8 @@ void TestModernGui::testTrayAndWidget()
         QuickUnlockDialog* dialog = nullptr;
         QTRY_VERIFY((dialog = findQuickUnlock()));
         QCOMPARE(dialog->windowTitle(), QStringLiteral("Unlock Vault — KeeCraft"));
-        dialog->findChild<QLineEdit*>(QStringLiteral("quickUnlockPasswordInput"))->setText(QStringLiteral("disposable"));
+        dialog->findChild<QLineEdit*>(QStringLiteral("quickUnlockPasswordInput"))
+            ->setText(QStringLiteral("disposable"));
         QTest::keyClick(dialog->findChild<QLineEdit*>(QStringLiteral("quickUnlockPasswordInput")), Qt::Key_Return);
         QTRY_VERIFY(host->isDatabaseOpened());
         QVERIFY(m_window->isHidden());
@@ -8314,8 +8674,8 @@ void TestModernGui::testCheckForUpdates()
     const auto ask = [&](const QByteArray& status, const QByteArray& body) {
         answer = "HTTP/1.1 " + status + "\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size())
                  + "\r\n\r\n" + body;
-        auto view = std::make_unique<UpdateView>(
-            nullptr, QStringLiteral("http://127.0.0.1:%1/latest").arg(server.serverPort()));
+        auto view = std::make_unique<UpdateView>(nullptr,
+                                                 QStringLiteral("http://127.0.0.1:%1/latest").arg(server.serverPort()));
         auto* again = view->findChild<QPushButton*>(QStringLiteral("updateCheck"));
         if (!QTest::qWaitFor([again] { return again->isEnabled(); })) {
             return QStringLiteral("no answer");
@@ -8332,10 +8692,8 @@ void TestModernGui::testCheckForUpdates()
     };
     QCOMPARE(ask("200 OK", release("v99.1.0", "https://example.com/r")),
              QStringLiteral("Version 99.1.0 is available +page"));
-    QCOMPARE(ask("200 OK", release("v99.1.0", "file:///etc/passwd")),
-             QStringLiteral("Version 99.1.0 is available"));
-    QCOMPARE(ask("200 OK", release("v1.0.0", "https://example.com/r")),
-             QStringLiteral("KeeCraft is up to date"));
+    QCOMPARE(ask("200 OK", release("v99.1.0", "file:///etc/passwd")), QStringLiteral("Version 99.1.0 is available"));
+    QCOMPARE(ask("200 OK", release("v1.0.0", "https://example.com/r")), QStringLiteral("KeeCraft is up to date"));
     QCOMPARE(ask("404 Not Found", "{}"), QStringLiteral("No releases yet"));
     QCOMPARE(ask("200 OK", "<html>"), QStringLiteral("Could not look for updates"));
 #endif
@@ -9172,7 +9530,9 @@ void TestModernGui::testDragSidebar()
         Database db;
         return db.open(path, m_key) && db.rootGroup()->children().size() >= 3
                && db.rootGroup()->children().first()->name() == QStringLiteral("Two")
-               && db.metadata()->customData()->value(QStringLiteral("KPXC_SIDEBAR_ORDER"))
+               && db.metadata()
+                      ->customData()
+                      ->value(QStringLiteral("KPXC_SIDEBAR_ORDER"))
                       .contains(QStringLiteral("tag:gamma\ntag:alpha\ntag:beta"));
     };
     QTRY_VERIFY_WITH_TIMEOUT(stored(), 10000);
@@ -9508,8 +9868,8 @@ void TestModernGui::testScrollBarOnlyWhileScrolling()
     QVERIFY(view);
     QPointer<QDialog> dialog = dialogOf(view);
     QVERIFY(QTest::qWaitForWindowExposed(dialog));
-    auto* area = qobject_cast<QScrollArea*>(
-        view->findChild<QStackedWidget*>(QStringLiteral("settingsPages"))->currentWidget());
+    auto* area =
+        qobject_cast<QScrollArea*>(view->findChild<QStackedWidget*>(QStringLiteral("settingsPages"))->currentWidget());
     auto* bar = area->verticalScrollBar();
     QTRY_VERIFY(bar->maximum() > 0);
     // It takes no room from the content
@@ -9583,8 +9943,10 @@ void TestModernGui::testChangeIconFromEntryKeepsEverything()
         if (db.open(path, m_key)) {
             const auto* entry = db.rootGroup()->findEntryByUuid(uuid);
             for (const auto& key : entry->attributes()->keys()) {
-                values.insert(key, entry->attributes()->value(key)
-                                       + (entry->attributes()->isProtected(key) ? QStringLiteral(" (protected)") : QString()));
+                values.insert(
+                    key,
+                    entry->attributes()->value(key)
+                        + (entry->attributes()->isProtected(key) ? QStringLiteral(" (protected)") : QString()));
             }
             values.insert(QStringLiteral("*tags"), entry->tags());
             values.insert(QStringLiteral("*totp"), entry->hasTotp() ? QStringLiteral("yes") : QStringLiteral("no"));
@@ -9663,8 +10025,8 @@ void TestModernGui::testCopyPasswordAndTotpNeedsOneTimeCode()
         }
         emit more->menu()->aboutToShow();
         for (const auto* action : more->menu()->actions()) {
-            found |= action->text().contains(QStringLiteral("TOTP")) && action->text().contains(QStringLiteral("Password"))
-                     && action->isVisible();
+            found |= action->text().contains(QStringLiteral("TOTP"))
+                     && action->text().contains(QStringLiteral("Password")) && action->isVisible();
         }
         return found ? 1 : 0;
     };
@@ -11540,7 +11902,6 @@ void TestModernGui::testAmpersandsInMenusAndButtons()
     auto* entries = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
     QVERIFY(entries);
     QTRY_COMPARE(entries->count(), 1);
-
 
     auto* recentMenu = m_window->findChild<QMenu*>(QStringLiteral("recentDatabasesMenu"));
     QVERIFY(recentMenu);

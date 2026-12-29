@@ -31,6 +31,7 @@
 #include <QWidget>
 
 class CustomFieldsEditor;
+class NotePanel;
 class PasswordGeneratorPanel;
 class QCheckBox;
 class QComboBox;
@@ -106,6 +107,8 @@ public:
     VaultSession::EntryEdit buildEdit() const;
 
     void focusTitle();
+    // In a secure note
+    void focusNote(int position);
     void focusCustomFields();
     void setError(const QString& message);
     void clearSecrets();
@@ -188,6 +191,8 @@ private:
     void updateSshKeyUi();
 #endif
     void updateLoginFieldsVisibility();
+    void updateNotePage();
+    QPlainTextEdit* notesText() const;
     void updatePasswordStrengthDisplay();
     void updateTotpState();
     void syncTagButtons();
@@ -230,6 +235,11 @@ private:
 #endif
 
     QScrollArea* m_scroll = nullptr;
+    NotePanel* m_note = nullptr;
+    QWidget* m_noteBar = nullptr;
+    QFormLayout* m_notesForm = nullptr;
+    int m_notesFormRow = 0;
+    bool m_showsNotePage = false;
     QLabel* m_errorLabel = nullptr;
     QPushButton* m_iconButton = nullptr;
     QComboBox* m_groupCombo = nullptr;
