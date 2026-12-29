@@ -95,6 +95,7 @@ private slots:
     void testTwoOpenVaultsStayApart();
     void testTwoOpenCopiesOfOneVaultStayApart();
     void testParkedVaultNoticesOutsideChange();
+    void testDeletedEntriesStayDeletedAfterMerge();
     void testNothingOfTwoVaultsStaysAfterLocking();
     void testGroupHoldingRecycleBinIsNotRecycled();
     void testCrossPlatformFiltersSummaryFavoritesAndSubtitles();
@@ -2870,6 +2871,50 @@ void TestVaultSession::testParkedVaultNoticesOutsideChange()
     QCOMPARE(parked.fieldValue(id, EntryAttributes::PasswordKey), QStringLiteral("mine"));
     QVERIFY2(parked.save(&error), qPrintable(error));
     QCOMPARE(passwordOnDisk(path, QStringLiteral("key"), id), QStringLiteral("mine"));
+}
+
+void TestVaultSession::testDeletedEntriesStayDeletedAfterMerge()
+{
+    const auto path = m_dir.filePath(QStringLiteral("deleted.kdbx"));
+    const auto password = QStringLiteral("key");
+    const auto kept = writeVault(path, password, QStringLiteral("Kept"), QStringLiteral("old"));
+    QString error;
+    const auto add = [&error](VaultSession& session, const QString& title) {
+        VaultSession::EntryEdit edit;
+        edit.standardFields.insert(EntryAttributes::TitleKey, title);
+        return session.createEntry(session.defaultCreateGroup(), edit, &error);
+    };
+    const auto remove = [&error](VaultSession& session, const QUuid& id) {
+        return session.deleteEntryPermanently(id, VaultSession::ReferenceHandling::Keep, &error);
+    };
+
+    VaultSession here;
+    QVERIFY2(here.unlock(path, password, {}, &error), qPrintable(error));
+    const auto deletedThere = add(here, QStringLiteral("Deleted there"));
+    const auto deletedHere = add(here, QStringLiteral("Deleted here"));
+    const auto editedLater = add(here, QStringLiteral("Edited later"));
+    QVERIFY2(here.save(&error), qPrintable(error));
+
+    QTest::qWait(1100); // The file counts in whole seconds
+    // Another device deletes two of them for good
+    {
+        VaultSession there;
+        QVERIFY2(there.unlock(path, password, {}, &error), qPrintable(error));
+        QVERIFY2(remove(there, deletedThere), qPrintable(error));
+        QVERIFY2(remove(there, editedLater), qPrintable(error));
+        QVERIFY2(there.save(&error), qPrintable(error));
+    }
+    QTest::qWait(1100);
+    QVERIFY(setSecret(here, kept, QStringLiteral("mine")));
+    QVERIFY(setSecret(here, editedLater, QStringLiteral("still needed")));
+    QVERIFY2(remove(here, deletedHere), qPrintable(error));
+
+    QCOMPARE(here.reload(true, &error), VaultSession::ReloadStatus::Reloaded);
+    QCOMPARE(here.fieldValue(kept, EntryAttributes::PasswordKey), QStringLiteral("mine"));
+    QVERIFY2(!here.legacyEntry(deletedHere), "deleted here, came back");
+    QVERIFY2(!here.legacyEntry(deletedThere), "deleted there, came back");
+    // What was edited after it was deleted is still wanted
+    QCOMPARE(here.fieldValue(editedLater, EntryAttributes::PasswordKey), QStringLiteral("still needed"));
 }
 
 void TestVaultSession::testNothingOfTwoVaultsStaysAfterLocking()

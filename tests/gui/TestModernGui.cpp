@@ -25,6 +25,7 @@
 #include "gui/AccentColors.h"
 #include "gui/passkeys/PasskeyImportDialog.h"
 #endif
+#include "core/Clock.h"
 #include "core/Config.h"
 #include "core/Database.h"
 #include "core/EntryAttributes.h"
@@ -1398,6 +1399,9 @@ void TestModernGui::testSyncButtonRemoteSyncAndMerge()
     const auto remoteUploadedPath = m_dir.filePath(QStringLiteral("sync-uploaded.kdbx"));
     const auto mergeSourcePath = m_dir.filePath(QStringLiteral("sync-merge.kdbx"));
 
+    // Deleted for good on the other side
+    const auto deletedId = QUuid::createUuid();
+
     // 1. Create remote database with "Remote Only"
     {
         Database remoteDb;
@@ -1407,6 +1411,7 @@ void TestModernGui::testSyncButtonRemoteSyncAndMerge()
         entry->setTitle(QStringLiteral("Remote Only"));
         entry->setUsername(QStringLiteral("remote-user"));
         entry->setGroup(remoteDb.rootGroup());
+        remoteDb.addDeletedObject(DeletedObject{deletedId, Clock::currentDateTimeUtc().addSecs(60)});
         QString err;
         QVERIFY2(remoteDb.saveAs(remoteSourcePath, Database::Atomic, {}, &err), qPrintable(err));
     }
@@ -1432,6 +1437,10 @@ void TestModernGui::testSyncButtonRemoteSyncAndMerge()
         entry->setTitle(QStringLiteral("Local Only"));
         entry->setUsername(QStringLiteral("local-user"));
         entry->setGroup(localDb->rootGroup());
+        auto* deleted = new Entry;
+        deleted->setUuid(deletedId);
+        deleted->setTitle(QStringLiteral("Deleted Remotely"));
+        deleted->setGroup(localDb->rootGroup());
 
         RemoteSettings remoteSettings(localDb);
         auto* params = new RemoteParams;
@@ -1491,6 +1500,7 @@ void TestModernGui::testSyncButtonRemoteSyncAndMerge()
         QVERIFY2(uploadedDb.open(remoteUploadedPath, m_key, &err), qPrintable(err));
         QVERIFY(uploadedDb.rootGroup()->findEntryByPath(QStringLiteral("/Local Only")));
         QVERIFY(uploadedDb.rootGroup()->findEntryByPath(QStringLiteral("/Remote Only")));
+        QVERIFY(!uploadedDb.rootGroup()->findEntryByUuid(deletedId));
     }
 
     // Verify Setup Remote Sync opens DatabaseSettingsDialog on Remote Sync page

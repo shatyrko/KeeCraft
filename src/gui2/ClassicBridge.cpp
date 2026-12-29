@@ -502,6 +502,9 @@ namespace ClassicBridge
             }
             Merger localToRemote(db.data(), remoteDb.data());
             Merger remoteToLocal(remoteDb.data(), db.data());
+            // Otherwise entries that one side deleted for good come back from the other
+            localToRemote.setForcedMergeMode(Group::Synchronize);
+            remoteToLocal.setForcedMergeMode(Group::Synchronize);
             const auto remoteChanges = localToRemote.merge();
             const auto localChanges = remoteToLocal.merge();
             result.localChanged = !localChanges.isEmpty();

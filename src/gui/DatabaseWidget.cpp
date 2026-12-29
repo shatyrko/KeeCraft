@@ -1524,6 +1524,9 @@ bool DatabaseWidget::syncWithDatabase(const QSharedPointer<Database>& otherDb, Q
     emit updateSyncProgress(50, tr("Syncing..."));
     Merger firstMerge(m_db.data(), otherDb.data());
     Merger secondMerge(otherDb.data(), m_db.data());
+    // Otherwise entries that one side deleted for good come back from the other
+    firstMerge.setForcedMergeMode(Group::Synchronize);
+    secondMerge.setForcedMergeMode(Group::Synchronize);
     auto changeList = firstMerge.merge() + secondMerge.merge();
 
     if (!changeList.isEmpty()) {
@@ -2305,6 +2308,8 @@ void DatabaseWidget::reloadDatabaseFile(bool triggeredBySave)
         if (merge) {
             // Merge the old database into the new one
             Merger merger(m_db.data(), db.data());
+            // Otherwise entries that one side deleted for good come back from the other
+            merger.setForcedMergeMode(Group::Synchronize);
             merger.merge();
         }
 

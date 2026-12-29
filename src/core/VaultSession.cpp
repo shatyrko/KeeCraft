@@ -4562,6 +4562,8 @@ VaultSession::ReloadStatus VaultSession::reload(bool mergeLocalChanges, QString*
 
     if (mergeLocalChanges) {
         Merger merger(m_database.data(), newDb.data());
+        // Otherwise entries that one side deleted for good come back from the other
+        merger.setForcedMergeMode(Group::Synchronize);
         merger.merge();
     }
 
