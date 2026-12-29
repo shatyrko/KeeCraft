@@ -1515,11 +1515,7 @@ QPushButton* ModernWindow::createMainMenuButton(QWidget* parent)
     auto* button = iconButton(tr("Menu"), parent, QStringLiteral("ui-burger"));
     button->setObjectName(QStringLiteral("mainMenuButton"));
     connect(button, &QPushButton::clicked, this, [this, button] {
-        // Down from the top of the window, up from the lower edge of the unlock page
-        m_mainMenu->ensurePolished();
-        const bool up = button->mapTo(this, QPoint(0, 0)).y() > height() / 2;
-        m_mainMenu->popup(
-            button->mapToGlobal(QPoint(0, up ? -m_mainMenu->sizeHint().height() - 4 : button->height() + 8)));
+        m_mainMenu->popup(button->mapToGlobal(QPoint(0, button->height() + 8)));
     });
     return button;
 }
@@ -3446,7 +3442,12 @@ QWidget* ModernWindow::createUnlockPage()
     cardRow->addStretch(1);
     layout->addLayout(cardRow);
     layout->addStretch(1);
-    layout->addWidget(createMainMenuButton(page), 0, Qt::AlignLeft);
+    // The menu is where the open vault has it. The same space below keeps the card in the middle if there is room.
+    auto* menuRow = new QHBoxLayout;
+    menuRow->setContentsMargins(6, 5, 0, 0);
+    menuRow->addWidget(createMainMenuButton(page), 0, Qt::AlignLeft);
+    layout->insertLayout(0, menuRow);
+    layout->addSpacerItem(new QSpacerItem(0, 35, QSizePolicy::Minimum, QSizePolicy::Maximum));
     scroll->setWidget(page);
 
     connect(m_password, &QLineEdit::returnPressed, m_unlockButton, &QPushButton::click);

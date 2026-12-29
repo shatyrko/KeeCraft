@@ -9518,16 +9518,24 @@ void TestModernGui::testWindowWithoutTitleBar()
 {
     QVERIFY(m_window->windowFlags() & Qt::FramelessWindowHint);
     QVERIFY(!m_window->findChild<QWidget*>(QStringLiteral("titleBar")));
+    const auto visibleBurger = [this]() -> QAbstractButton* {
+        for (auto* button : m_window->findChildren<QAbstractButton*>(QStringLiteral("mainMenuButton"))) {
+            if (button->isVisible()) {
+                return button;
+            }
+        }
+        return nullptr;
+    };
+    auto* lockedBurger = visibleBurger();
+    QVERIFY(lockedBurger);
+    const auto lockedPlace = lockedBurger->mapTo(m_window.get(), QPoint(0, 0));
     m_window->openDatabase(createDisposableVault(QStringLiteral("no-strip.kdbx")), QStringLiteral("disposable"));
 
     // The menu is within reach, and has what the title bar had
-    QAbstractButton* burger = nullptr;
-    for (auto* button : m_window->findChildren<QAbstractButton*>(QStringLiteral("mainMenuButton"))) {
-        if (button->isVisible()) {
-            burger = button;
-        }
-    }
-    QVERIFY(burger);
+    QTRY_VERIFY(visibleBurger() && visibleBurger() != lockedBurger);
+    auto* burger = visibleBurger();
+    // Locking does not move it
+    QCOMPARE(burger->mapTo(m_window.get(), QPoint(0, 0)), lockedPlace);
     auto* menu = m_window->findChild<QMenu*>(QStringLiteral("mainMenu"));
     auto* minimize = m_window->findChild<QAction*>(QStringLiteral("actionMinimize"));
     auto* quit = m_window->findChild<QAction*>(QStringLiteral("actionQuit"));
