@@ -81,6 +81,9 @@
 #include "networking/NetworkManager.h"
 #endif
 #include "gui2/WidgetNotice.h"
+#ifdef KPXC_FEATURE_NETWORK
+#include "sync/SyncService.h"
+#endif
 #ifdef Q_OS_LINUX
 #include <malloc.h>
 #include <sys/prctl.h>
@@ -441,6 +444,7 @@ private slots:
     void testEmptyListsTakeOneLine();
     void testDialogsInsideOfTheWindow();
     void testAboutWindow();
+    void testSyncWithDevices();
     void testFullScreen();
     void testNoPlatformTheme();
     void testVaultBarAndFolderMenu();
@@ -675,6 +679,10 @@ void TestModernGui::initTestCase()
     const auto configFile = TemporaryFile::createTempConfigFile();
     Config::createConfigFromFile(configFile, configFile);
     QLocale::setDefault(QLocale::c());
+    QVERIFY(m_dir.isValid());
+    // Neither the paired devices of whoever runs the tests, nor announcing anything in their network
+    qputenv("XDG_DATA_HOME", QFile::encodeName(m_dir.filePath(QStringLiteral("data"))));
+    qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
     Application::bootstrap();
     // Not the passwords of whoever runs the tests
     SystemKeyring::setConnections(QDBusConnection(QStringLiteral("none")), QDBusConnection(QStringLiteral("none")));
@@ -7850,6 +7858,177 @@ void TestModernGui::testAboutWindow()
     QCOMPARE(QApplication::clipboard()->text(), info->toPlainText());
     dialog->reject();
     QTRY_VERIFY(dialog.isNull());
+}
+
+void TestModernGui::testSyncWithDevices()
+{
+#ifndef KPXC_FEATURE_NETWORK
+    QSKIP("Built without network features");
+#else
+    // The other device: only its files, nobody has unlocked the vault there
+    struct Host final : SyncHost
+    {
+        bool isBusy(const SyncStore::Vault&) const override
+        {
+            return false;
+        }
+        bool canOpen(const SyncStore::Vault&, const QByteArray&) const override
+        {
+            return true;
+        }
+        MergeResult merge(const SyncStore::Vault&, const QByteArray&, QString*) override
+        {
+            return MergeResult::Failed;
+        }
+    };
+    const auto here = createDisposableVault(QStringLiteral("device-sync.kdbx"));
+    const auto there = m_dir.filePath(QStringLiteral("other-device.kdbx"));
+    QVERIFY(QFile::copy(here, there));
+    const auto edit = [this](const QString& path, const std::function<void(Database&)>& change) {
+        Database db;
+        QString error;
+        QVERIFY2(db.open(path, m_key, &error), qPrintable(error));
+        change(db);
+        QVERIFY2(db.save(Database::Atomic, {}, &error), qPrintable(error));
+    };
+    const auto add = [](Database& db, const QString& title) {
+        auto* entry = new Entry;
+        entry->setUuid(QUuid::createUuid());
+        entry->setTitle(title);
+        entry->setGroup(db.rootGroup());
+        db.markAsModified();
+    };
+
+    m_window->openDatabase(here, QStringLiteral("disposable"));
+    QTRY_COMPARE(m_window->findChild<QStackedWidget*>()->currentIndex(), 1);
+    auto* session = m_window->findChild<VaultSession*>();
+    QVERIFY(session && session->isUnlocked());
+    const auto vaultId = session->legacyDatabase()->rootGroup()->uuid().toString(QUuid::WithoutBraces);
+
+    SyncStore store(m_dir.filePath(QStringLiteral("other-device")));
+    store.setDeviceName(QStringLiteral("Other Device"));
+    store.saveVault({there, vaultId, QStringLiteral("device-sync"), SyncStore::Mode::Internal});
+    Host host;
+    SyncService other(&store, &host);
+    QVERIFY(other.listen(0, nullptr));
+    other.setPairingAllowed(true);
+
+    m_window->findChild<QAction*>(QStringLiteral("actionDeviceSync"))->trigger();
+    const QPointer<QDialog> dialog = Sheet::active();
+    QVERIFY(dialog && dialog->objectName() == QStringLiteral("syncView"));
+    const auto button = [dialog](const QString& name) -> QPushButton* {
+        for (auto* found : dialog->findChildren<QPushButton*>(name)) {
+            if (found->isVisible()) {
+                return found;
+            }
+        }
+        return nullptr;
+    };
+    const auto state = [dialog] {
+        for (const auto* found : dialog->findChildren<QLabel*>(QStringLiteral("syncState"))) {
+            if (found->isVisible()) {
+                return found->text();
+            }
+        }
+        return QString();
+    };
+
+    // Off at first, and External has no further options
+    const auto modes = dialog->findChildren<QPushButton*>(QStringLiteral("syncMode"));
+    QCOMPARE(modes.size(), 3);
+    QVERIFY(modes.at(0)->isChecked());
+    QVERIFY(!button(QStringLiteral("syncAddressPair")));
+    modes.at(2)->click();
+    QVERIFY(!button(QStringLiteral("syncAddressPair")));
+    modes.at(1)->click();
+    QVERIFY(button(QStringLiteral("syncAddressPair")));
+
+    // Both have to confirm the same code
+    dialog->findChild<QLineEdit*>(QStringLiteral("syncAddress"))
+        ->setText(QStringLiteral("127.0.0.1:%1").arg(other.port()));
+    QSignalSpy code(&other, &SyncService::pairingCodeReady);
+    button(QStringLiteral("syncAddressPair"))->click();
+    QTRY_COMPARE(code.count(), 1);
+    QTRY_COMPARE(dialog->findChild<QLabel*>(QStringLiteral("syncCode"))->text(), code.at(0).at(0).toString());
+    button(QStringLiteral("syncPairSame"))->click();
+    other.confirmPairing(true);
+    QTRY_COMPARE(state(), QStringLiteral("Up to date"));
+    for (const auto* label : dialog->findChildren<QLabel*>()) {
+        QVERIFY(!label->isVisible() || !label->text().startsWith(QStringLiteral("No devices found")));
+    }
+    QVERIFY(!button(QStringLiteral("syncNow"))->isEnabled());
+
+    // A newer file comes over without any question
+    edit(there, [&add](Database& db) { add(db, QStringLiteral("From There")); });
+    button(QStringLiteral("syncRefresh"))->click();
+    QTRY_COMPARE(state(), QStringLiteral("Newer on the other device"));
+    button(QStringLiteral("syncNow"))->click();
+    auto* entries = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
+    QTRY_COMPARE_WITH_TIMEOUT(entries->count(), 2, 15000);
+    QTRY_VERIFY2(state().startsWith(QStringLiteral("Up to date")), qPrintable(state()));
+
+    // Changes on both sides are shown first. What is not saved here yet goes along.
+    edit(there, [&add](Database& db) { add(db, QStringLiteral("Second There")); });
+    session = nullptr;
+    for (auto* candidate : m_window->findChildren<VaultSession*>()) {
+        session = candidate->isUnlocked() ? candidate : session;
+    }
+    QVERIFY(session);
+    add(*session->legacyDatabase(), QStringLiteral("Added Here"));
+    QString changesHere;
+    QString changesThere;
+    bool agrees = false;
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, this, [&] {
+        const auto* changes = Sheet::active();
+        if (!changes || changes->objectName() != QStringLiteral("syncChangesView")) {
+            return;
+        }
+        changesHere = changes->findChild<QPlainTextEdit*>(QStringLiteral("syncChangesHere"))->toPlainText();
+        changesThere = changes->findChild<QPlainTextEdit*>(QStringLiteral("syncChangesThere"))->toPlainText();
+        changes->findChild<QPushButton*>(agrees ? QStringLiteral("syncChangesMerge")
+                                                : QStringLiteral("syncChangesCancel"))
+            ->click();
+    });
+    answer.start(50);
+    button(QStringLiteral("syncRefresh"))->click();
+    QTRY_COMPARE(state(), QStringLiteral("Newer on the other device"));
+    button(QStringLiteral("syncNow"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(state().contains(QStringLiteral("Canceled")), 15000);
+    QVERIFY2(changesHere.contains(QStringLiteral("Second There")), qPrintable(changesHere));
+    QVERIFY2(changesThere.contains(QStringLiteral("Added Here")), qPrintable(changesThere));
+    QCOMPARE(entries->count(), 3);
+    QTRY_VERIFY(button(QStringLiteral("syncNow"))->isEnabled());
+    agrees = true;
+    button(QStringLiteral("syncNow"))->click();
+    QTRY_VERIFY2_WITH_TIMEOUT(state().contains(QStringLiteral("Merged")), qPrintable(state()), 15000);
+    QCOMPARE(entries->count(), 4);
+    QVERIFY(!session->hasChanges());
+    QByteArray fileHere;
+    QByteArray fileThere;
+    QVERIFY(SyncStore::readFile(here, &fileHere, nullptr) && SyncStore::readFile(there, &fileThere, nullptr));
+    QCOMPARE(fileHere, fileThere);
+
+    // The other one can also start it
+    edit(there, [&add](Database& db) { add(db, QStringLiteral("Third There")); });
+    QSignalSpy finished(&other, &SyncService::syncFinished);
+    const auto own = store.peers().constFirst();
+    other.sync(own.id, vaultId);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15000);
+    QCOMPARE(finished.at(0).at(2).value<SyncService::Outcome>(), SyncService::Outcome::Sent);
+    QTRY_COMPARE_WITH_TIMEOUT(entries->count(), 5, 15000);
+
+    // Without the device there is nothing to sync with
+    button(QStringLiteral("syncRemove"))->click();
+    QTRY_VERIFY(!button(QStringLiteral("syncRemove")));
+    modes.at(0)->click();
+    dialog->reject();
+    QTRY_VERIFY(dialog.isNull());
+    // Nobody reaches this device any more
+    other.sync(own.id, vaultId);
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 15000);
+    QCOMPARE(finished.at(1).at(2).value<SyncService::Outcome>(), SyncService::Outcome::Failed);
+#endif
 }
 
 void TestModernGui::testNoPlatformTheme()

@@ -552,16 +552,29 @@ void SyncService::sync(const QString& peerId, const QString& vaultId)
 
 void SyncService::startJob(const QString& peerId, const QString& vaultId)
 {
-    if (m_job) {
+    if (m_job && (!m_job->vaultId.isEmpty() || vaultId.isEmpty())) {
         return;
+    }
+    // Looking at another device, which may not even answer, must not hold up a sync
+    if (const auto refreshing = std::move(m_job); refreshing && refreshing->channel) {
+        refreshing->channel->close();
     }
     m_job = std::make_unique<Job>();
     m_job->peerId = peerId;
     m_job->vaultId = vaultId;
     QString error;
-    const auto* peer = m_store->peer(peerId);
-    if (!peer || !m_store->prepareIdentity(&error)) {
-        endJob(Outcome::Failed, error.isEmpty() ? tr("This device is not paired.") : error);
+    if (!m_store->prepareIdentity(&error)) {
+        endJob(Outcome::Failed, error);
+        return;
+    }
+    connectJob();
+}
+
+void SyncService::connectJob()
+{
+    const auto* peer = m_store->peer(m_job->peerId);
+    if (!peer) {
+        endJob(Outcome::Failed, tr("This device is not paired."));
         return;
     }
     auto* channel = open(peer->address, peer->port);
@@ -601,6 +614,11 @@ void SyncService::startJob(const QString& peerId, const QString& vaultId)
     });
     connect(channel, &SyncChannel::closed, this, [this, channel](const QString& reason) {
         if (m_job && m_job->channel == channel) {
+            if (m_job->outcome == Outcome::Received) {
+                // Both files are the same already, only the last message is missing
+                endJob(Outcome::Received);
+                return;
+            }
             endJob(Outcome::Failed, reason.isEmpty() ? tr("The other device closed the connection.") : reason);
         }
     });
@@ -633,6 +651,15 @@ void SyncService::compareJob(const QJsonObject& vaults)
                       text(object, "sha256"),
                       text(object, "modified"),
                       object.value(QLatin1String("busy")).toBool()});
+    }
+    // Equal now, so whichever changes next is the newer one
+    for (const auto& remote : std::as_const(found)) {
+        const auto vault = m_store->internalVault(remote.id);
+        QByteArray data;
+        if (!vault.id.isEmpty() && m_store->base(m_job->peerId, remote.id) != remote.sha256
+            && SyncStore::readFile(vault.path, &data, nullptr) && SyncStore::sha256(data) == remote.sha256) {
+            m_store->setBase(m_job->peerId, remote.id, remote.sha256);
+        }
     }
     const QPointer<SyncService> alive(this);
     emit peerAnswered(m_job->peerId, found);
@@ -708,14 +735,12 @@ void SyncService::receiveJob(bool merge)
             }
             m_store->setBase(m_job->peerId, m_job->vaultId, there);
             m_job->outcome = Outcome::Received;
-            emit vaultReplaced(vault.path);
-            if (!m_job) {
-                return;
-            }
             auto synced = typed(QStringLiteral("synced"));
             synced.insert(QStringLiteral("id"), m_job->vaultId);
             synced.insert(QStringLiteral("sha256"), there);
             ask(synced, {}, [this](const QJsonObject&, const QByteArray&) { endJob(Outcome::Received); });
+            // Last, because loading the file again may take a while
+            emit vaultReplaced(vault.path);
             return;
         }
         QByteArray own;
@@ -723,10 +748,12 @@ void SyncService::receiveJob(bool merge)
             endJob(Outcome::Failed, error);
             return;
         }
-        // A person may look at the changes first, and the connection may end meanwhile
-        m_job->channel->setWaitingForUser(true);
+        // A person may look at the changes for as long as they like: the devices connect again after that
+        const QPointer<SyncChannel> channel = std::exchange(m_job->channel, {});
+        channel->close();
+        const QPointer<SyncService> alive(this);
         const auto result = m_host->merge(vault, file, &error);
-        if (!m_job) {
+        if (!alive) {
             return;
         }
         switch (result) {
@@ -745,8 +772,7 @@ void SyncService::receiveJob(bool merge)
         // The own file holds everything of theirs now, so theirs is the older one from here on
         m_store->setBase(m_job->peerId, m_job->vaultId, there);
         m_job->outcome = Outcome::Merged;
-        m_job->channel->setWaitingForUser(false);
-        sendJob(there);
+        connectJob();
     });
 }
 

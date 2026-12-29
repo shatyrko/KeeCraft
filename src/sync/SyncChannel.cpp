@@ -33,6 +33,7 @@ namespace
     constexpr qint64 MaxMessage = 1024 * 1024;
     constexpr qint64 MaxStrangerMessage = 16 * 1024;
     constexpr qint64 MaxFile = 256LL * 1024 * 1024;
+    constexpr int ConnectMs = 10 * 1000;
     constexpr int SilenceMs = 30 * 1000;
     constexpr int UserSilenceMs = 120 * 1000;
 } // namespace
@@ -44,20 +45,41 @@ SyncChannel::SyncChannel(QSslSocket* socket, QObject* parent)
     m_socket->setParent(this);
     m_socket->setReadBufferSize(4 * 1024 * 1024);
     m_silence.setSingleShot(true);
-    m_silence.setInterval(SilenceMs);
+    m_silence.setInterval(m_socket->isEncrypted() ? SilenceMs : ConnectMs);
     connect(&m_silence, &QTimer::timeout, this, [this] { fail(tr("The other device does not answer.")); });
-    connect(m_socket, &QSslSocket::encrypted, this, [this] {
-        if (peerFingerprint().isEmpty()) {
-            fail(tr("The other device did not identify itself."));
-            return;
-        }
-        m_silence.start();
-        emit ready();
-    });
-    connect(m_socket, &QSslSocket::readyRead, this, &SyncChannel::readMore);
+    // Queued: the socket is still busy inside of its signals and must not be closed or deleted from there
+    connect(m_socket, &QSslSocket::encrypted, this, &SyncChannel::rememberPeer);
+    connect(
+        m_socket,
+        &QSslSocket::encrypted,
+        this,
+        [this] {
+            if (m_closed) {
+                return;
+            }
+            if (peerFingerprint().isEmpty()) {
+                fail(tr("The other device did not identify itself."));
+                return;
+            }
+            m_silence.start(SilenceMs);
+            emit ready();
+        },
+        Qt::QueuedConnection);
+    connect(m_socket, &QSslSocket::readyRead, this, &SyncChannel::readMore, Qt::QueuedConnection);
     connect(m_socket, &QSslSocket::bytesWritten, &m_silence, qOverload<>(&QTimer::start));
-    connect(m_socket, &QSslSocket::disconnected, this, [this] { fail(tr("The other device closed the connection.")); });
-    connect(m_socket, &QSslSocket::errorOccurred, this, [this] { fail(m_socket->errorString()); });
+    connect(
+        m_socket,
+        &QSslSocket::disconnected,
+        this,
+        [this] { fail(tr("The other device closed the connection.")); },
+        Qt::QueuedConnection);
+    connect(
+        m_socket, &QSslSocket::errorOccurred, this, [this] { fail(m_socket->errorString()); }, Qt::QueuedConnection);
+    rememberPeer();
+    if (m_socket->isEncrypted()) {
+        // The first message may be there already
+        QMetaObject::invokeMethod(this, &SyncChannel::readMore, Qt::QueuedConnection);
+    }
     m_silence.start();
 }
 
@@ -77,14 +99,22 @@ QSslConfiguration SyncChannel::configuration(const QByteArray& certificate, cons
 
 QString SyncChannel::peerFingerprint() const
 {
-    return m_socket->isEncrypted() ? SyncStore::fingerprintOf(m_socket->peerCertificate().toDer()) : QString();
+    return m_fingerprint;
+}
+
+void SyncChannel::rememberPeer()
+{
+    if (m_socket->isEncrypted()) {
+        m_fingerprint = SyncStore::fingerprintOf(m_socket->peerCertificate().toDer());
+        bool isV4 = false;
+        const QHostAddress v4(m_socket->peerAddress().toIPv4Address(&isV4));
+        m_address = isV4 ? v4.toString() : m_socket->peerAddress().toString();
+    }
 }
 
 QString SyncChannel::address() const
 {
-    bool isV4 = false;
-    const QHostAddress v4(m_socket->peerAddress().toIPv4Address(&isV4));
-    return isV4 ? v4.toString() : m_socket->peerAddress().toString();
+    return m_address;
 }
 
 quint16 SyncChannel::port() const

@@ -122,6 +122,7 @@ signals:
     void peerFailed(const QString& peerId, const QString& error);
     void
     syncFinished(const QString& peerId, const QString& vaultId, SyncService::Outcome outcome, const QString& error);
+    // A sync takes the place of a refresh that is still running.
     // After refresh() and sync(), whatever came of them: the next one may start
     void ready();
     // The file was replaced by another device
@@ -153,6 +154,7 @@ private:
     void compareJob(const QJsonObject& vaults);
     void receiveJob(bool merge);
     void sendJob(const QString& expected);
+    void connectJob();
     void retryJob();
     void endJob(Outcome outcome, const QString& error = {});
     static QString errorText(const QJsonObject& message);

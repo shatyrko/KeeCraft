@@ -451,6 +451,9 @@ add_library(keepassxc_gui_2 STATIC
         gui2/UpdateView.cpp
         gui2/WidgetNotice.cpp
         gui2/modern.qrc)
+if(KPXC_FEATURE_NETWORK)
+    target_sources(keepassxc_gui_2 PRIVATE gui2/SyncView.cpp gui2/VaultSync.cpp)
+endif()
 target_link_libraries(keepassxc_gui_2 PRIVATE keepassxc_gui)
 if(KPXC_FEATURE_NETWORK)
     target_link_libraries(keepassxc_gui_2 PUBLIC keepassxc_sync)

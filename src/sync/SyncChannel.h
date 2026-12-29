@@ -59,9 +59,12 @@ signals:
 private:
     void readMore();
     void fail(const QString& reason);
+    void rememberPeer();
 
     QSslSocket* m_socket;
     QTimer m_silence;
+    QString m_fingerprint; // Also known after the connection has ended
+    QString m_address;
     QJsonObject m_message; // Its file is still on the way
     qint64 m_fileSize = -1;
     bool m_trusted = false;

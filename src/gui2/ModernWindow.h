@@ -72,6 +72,7 @@ class QSplitter;
 class QShortcut;
 class QStackedWidget;
 class SidebarDrag;
+class VaultSync;
 class SystemKeyring;
 class SystemKeyringView;
 class QToolButton;
@@ -475,6 +476,14 @@ private:
     QPointer<QDialog> m_reportsDialog;
     QPointer<QDialog> m_aboutDialog;
     QPointer<QDialog> m_updateDialog;
+#ifdef KPXC_FEATURE_NETWORK
+    void createVaultSync();
+    void openSyncDialog();
+    VaultSync* m_vaultSync = nullptr;
+    QPointer<QDialog> m_syncDialog;
+    QAction* m_deviceSyncAction = nullptr;
+#endif
+    bool m_reloadWithoutAsking = false;
     QPointer<QDialog> m_totpQrDialog;
     QPointer<QDialog> m_htmlExportDialog;
     QPointer<QuickUnlockDialog> m_quickUnlockDialog;

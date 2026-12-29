@@ -24,6 +24,7 @@
 #include "keys/CompositeKey.h"
 #include "keys/PasswordKey.h"
 #include "sync/SyncChannel.h"
+#include "sync/SyncDiscovery.h"
 #include "sync/SyncService.h"
 
 #include <QBuffer>
@@ -175,6 +176,7 @@ private slots:
     void testFileChangesWhileMerging();
     void testRefusals();
     void testOldBackupsGo();
+    void testDiscovery();
 
 private:
     void pairThem();
@@ -406,7 +408,10 @@ void TestSync::testNewerThere()
 void TestSync::testNewerHere()
 {
     pairThem();
-    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    // Looking is enough to know that both are equal
+    m_a->service.refresh(m_b->store.fingerprint());
+    QTRY_VERIFY(!m_a->service.isSyncing());
+    QCOMPARE(m_a->store.base(m_b->store.fingerprint(), m_vaultId), m_a->hash());
     m_a->change([](Database& db) { addEntry(db, QStringLiteral("From the laptop")); });
     const auto mine = m_a->hash();
     QSignalSpy replaced(&m_b->service, &SyncService::vaultReplaced);
@@ -453,7 +458,7 @@ void TestSync::testFileChangesWhileMerging()
     pairThem();
     m_a->change([](Database& db) { addEntry(db, QStringLiteral("Laptop")); });
     m_b->change([](Database& db) { addEntry(db, QStringLiteral("Mac")); });
-    // Nothing of it may be lost
+    // Nothing of it may be lost, and the other device does not have to wait
     m_a->host.whileMerging = [this] { m_b->change([](Database& db) { addEntry(db, QStringLiteral("Late")); }); };
     QCOMPARE(syncNow(*m_a, *m_b), Outcome::Merged);
     QCOMPARE(m_a->hash(), m_b->hash());
@@ -507,6 +512,40 @@ void TestSync::testOldBackupsGo()
     const auto before = m_a->hash();
     QVERIFY(!m_a->store.replaceFile(vault, QByteArrayLiteral("new"), QStringLiteral("something else"), nullptr));
     QCOMPARE(m_a->hash(), before);
+}
+
+void TestSync::testDiscovery()
+{
+    if (!qEnvironmentVariableIsSet("KEECRAFT_TEST_DISCOVERY")) {
+        QSKIP("Announces something in the real network, so only if KEECRAFT_TEST_DISCOVERY is set");
+    }
+    SyncDiscovery one;
+    SyncDiscovery two;
+    QVERIFY(one.start() && two.start());
+    const auto idOne = m_a->store.fingerprint();
+    const auto idTwo = m_b->store.fingerprint();
+    // The same name twice, as with two computers called "laptop"
+    QVERIFY(one.announce(QStringLiteral("KeeCraft Test"), idOne, m_a->service.port()));
+    QVERIFY(two.announce(QStringLiteral("KeeCraft Test"), idTwo, m_b->service.port()));
+    const auto find = [&one](const QString& id) {
+        for (const auto& device : one.devices()) {
+            if (id.startsWith(device.idStart)) {
+                return device;
+            }
+        }
+        return SyncDiscovery::Device();
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(find(idTwo).port == m_b->service.port(), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(find(idOne).port == m_a->service.port(), 10000);
+
+    // It can be reached at the address that was found
+    m_b->service.setPairingAllowed(true);
+    QSignalSpy code(&m_b->service, &SyncService::pairingCodeReady);
+    m_a->service.pair(find(idTwo).address, find(idTwo).port);
+    QTRY_COMPARE(code.count(), 1);
+
+    two.stopAnnouncing();
+    QTRY_VERIFY_WITH_TIMEOUT(find(idTwo).port == 0, 10000);
 }
 
 QTEST_GUILESS_MAIN(TestSync)

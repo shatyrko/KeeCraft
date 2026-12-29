@@ -44,6 +44,9 @@
 #include "TemplateEditorDialog.h"
 #include "ToolTips.h"
 #include "UpdateView.h"
+#ifdef KPXC_FEATURE_NETWORK
+#include "SyncView.h"
+#endif
 #include "WidgetNotice.h"
 #include "WindowFrame.h"
 #include "WrappingLabel.h"
@@ -1053,6 +1056,9 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     m_lockButton->setObjectName(QStringLiteral("lockButton"));
 
     buildMainMenu();
+#ifdef KPXC_FEATURE_NETWORK
+    createVaultSync();
+#endif
 
     m_syncBanner = new QFrame(m_body);
     m_syncBanner->setObjectName(QStringLiteral("syncStatusBanner"));
@@ -1491,6 +1497,10 @@ void ModernWindow::buildMainMenu()
     m_mainMenu->addMenu(m_vaultMenu);
     m_syncMenu->setTitle(tr("Sync"));
     m_mainMenu->addMenu(m_syncMenu);
+#ifdef KPXC_FEATURE_NETWORK
+    m_deviceSyncAction = m_mainMenu->addAction(tr("Sync with Devices…"), this, &ModernWindow::openSyncDialog);
+    m_deviceSyncAction->setObjectName(QStringLiteral("actionDeviceSync"));
+#endif
     m_mainMenu->addSeparator();
     m_themeMenu->setTitle(tr("Appearance"));
     m_mainMenu->addMenu(m_themeMenu);
@@ -2423,7 +2433,7 @@ void ModernWindow::handleDatabaseFileChanged(bool triggeredBySave)
         QScopedValueRollback<bool> reloading(m_reloading, true);
 
         const auto escapedFileName = QFileInfo(m_path).fileName().toHtmlEscaped();
-        if (!triggeredBySave && !config()->get(Config::AutoReloadOnChange).toBool()) {
+        if (!triggeredBySave && !m_reloadWithoutAsking && !config()->get(Config::AutoReloadOnChange).toBool()) {
             QScopedValueRollback<bool> confirming(m_confirming, true);
             const auto choice =
                 MessageBox::question(this,
@@ -3167,6 +3177,9 @@ void ModernWindow::updateActionIcons()
     if (m_aboutAction) {
         m_aboutAction->setIcon(icons()->icon(QStringLiteral("help-about")));
         m_updateAction->setIcon(icons()->icon(QStringLiteral("ui-update")));
+#ifdef KPXC_FEATURE_NETWORK
+        m_deviceSyncAction->setIcon(icons()->icon(QStringLiteral("ui-share")));
+#endif
     }
     if (m_mainMenu) {
         m_generatorAction->setIcon(icons()->icon(QStringLiteral("password-generator")));
@@ -5880,6 +5893,79 @@ void ModernWindow::openUpdateDialog()
     }
     Sheet::show(m_updateDialog);
 }
+
+#ifdef KPXC_FEATURE_NETWORK
+void ModernWindow::createVaultSync()
+{
+    const auto isShown = [this](const QString& path) {
+        return m_session->isUnlocked() && QFileInfo(m_session->filePath()).canonicalFilePath() == path;
+    };
+    VaultSync::Window window;
+    window.session = [this, isShown](const QString& path) -> VaultSession* {
+        const auto real = QFileInfo(path).canonicalFilePath();
+        if (isShown(real)) {
+            return m_session;
+        }
+        for (const auto& vault : std::as_const(m_openVaults)) {
+            if (QFileInfo(vault.path).canonicalFilePath() == real) {
+                return vault.session;
+            }
+        }
+        return nullptr;
+    };
+    window.isEditing = [this, isShown](const QString& path) {
+        // While one vault is merged, nothing may replace the file of any
+        return m_syncing || (isShown(QFileInfo(path).canonicalFilePath()) && (m_editor || m_confirming || m_reloading));
+    };
+    window.save = [this, isShown, session = window.session](const QString& path) {
+        // A failure shows as unsaved changes
+        if (isShown(QFileInfo(path).canonicalFilePath())) {
+            save();
+        } else if (auto* other = session(path)) {
+            other->save(nullptr);
+        }
+    };
+    window.merging = [this, isShown](const QString& path, bool merging) {
+        m_syncing = merging;
+        updateSyncUi();
+        if (merging || !isShown(QFileInfo(path).canonicalFilePath())) {
+            return;
+        }
+        m_customIconCache.clear();
+        m_resolvedIconCache.clear();
+        m_session->invalidateSnapshot();
+        refreshGroups(m_currentGroupId);
+        updateEntries(m_currentEntryId);
+        refreshCurrentDbFileHash();
+        updateSaveAction();
+    };
+    window.confirmChanges = [this](const Merger::ChangeList& here, const Merger::ChangeList& there) {
+        const QPointer<SyncChangesView> dialog = new SyncChangesView(here, there, this);
+        const bool accepted = Sheet::exec(dialog) == QDialog::Accepted;
+        if (dialog) {
+            dialog->deleteLater();
+        }
+        return accepted;
+    };
+    window.reload = [this, isShown](const QString& path) {
+        if (isShown(QFileInfo(path).canonicalFilePath())) {
+            // The person asked for it, here or on the other device
+            QScopedValueRollback<bool> guard(m_reloadWithoutAsking, true);
+            handleDatabaseFileChanged(false);
+        }
+    };
+    m_vaultSync = new VaultSync(std::move(window), this);
+}
+
+void ModernWindow::openSyncDialog()
+{
+    if (!m_syncDialog) {
+        m_syncDialog = new SyncView(m_vaultSync, m_session->isUnlocked() ? m_session->filePath() : QString(), this);
+        m_syncDialog->setAttribute(Qt::WA_DeleteOnClose);
+    }
+    Sheet::show(m_syncDialog);
+}
+#endif
 
 void ModernWindow::switchTheme(const QString& theme)
 {
