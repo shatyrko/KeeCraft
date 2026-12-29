@@ -1,0 +1,820 @@
+/*
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "SyncService.h"
+
+#include "SyncChannel.h"
+#include "crypto/Random.h"
+
+#include <QCryptographicHash>
+#include <QDateTime>
+#include <QFileInfo>
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QSslConfiguration>
+#include <QSslServer>
+#include <QSslSocket>
+#include <QtEndian>
+
+namespace
+{
+    constexpr int NonceSize = 32;
+    constexpr int MaxGuests = 8;
+    constexpr int MaxAttempts = 3;
+    constexpr int PairingPauseSeconds = 60;
+
+    QString typeOf(const QJsonObject& message)
+    {
+        return message.value(QLatin1String("type")).toString();
+    }
+
+    QString text(const QJsonObject& message, const char* key)
+    {
+        return message.value(QLatin1String(key)).toString();
+    }
+
+    QJsonObject typed(const QString& type)
+    {
+        return {{QStringLiteral("type"), type}};
+    }
+
+    QString shownName(const QJsonObject& hello)
+    {
+        // It comes from a stranger and ends up on the screen
+        QString name;
+        for (const auto& character : text(hello, "name").left(60)) {
+            if (character.isPrint()) {
+                name.append(character);
+            }
+        }
+        return name.trimmed().isEmpty() ? QObject::tr("Unnamed device") : name.trimmed();
+    }
+
+    bool looksLikeVault(const QByteArray& file)
+    {
+        return file.startsWith(QByteArray::fromHex("03d9a29a67fb4bb5"));
+    }
+} // namespace
+
+struct SyncService::Pairing
+{
+    QPointer<SyncChannel> channel;
+    bool initiator = false;
+    QString name;
+    QByteArray ownNonce;
+    QByteArray otherNonce;
+    QString commit;
+    bool codeShown = false;
+    bool confirmedHere = false;
+    bool confirmedThere = false;
+    quint16 port = 0;
+};
+
+struct SyncService::Job
+{
+    QPointer<SyncChannel> channel;
+    QString peerId;
+    QString vaultId; // Empty: only asks for the list
+    Answer answer;
+    QString here;
+    QString there;
+    int attempts = 0;
+    Outcome outcome = Outcome::AlreadyEqual;
+};
+
+SyncService::SyncService(SyncStore* store, SyncHost* host, QObject* parent)
+    : QObject(parent)
+    , m_store(store)
+    , m_host(host)
+{
+}
+
+SyncService::~SyncService() = default;
+
+bool SyncService::listen(quint16 port, QString* error)
+{
+    if (m_server) {
+        return true;
+    }
+    if (!m_store->prepareIdentity(error)) {
+        return false;
+    }
+    auto* server = new QSslServer(this);
+    server->setSslConfiguration(SyncChannel::configuration(m_store->certificate(), m_store->privateKey()));
+    server->setHandshakeTimeout(10 * 1000);
+    connect(server, &QTcpServer::pendingConnectionAvailable, this, &SyncService::accept);
+    if (!server->listen(QHostAddress::Any, port) && !server->listen(QHostAddress::Any, 0)) {
+        if (error) {
+            *error = server->errorString();
+        }
+        delete server;
+        return false;
+    }
+    m_server = server;
+    return true;
+}
+
+void SyncService::stopListening()
+{
+    if (!m_server) {
+        return;
+    }
+    delete std::exchange(m_server, nullptr);
+    for (const auto& guest : std::exchange(m_guests, {})) {
+        if (guest && !(m_pairing && m_pairing->channel == guest)) {
+            guest->close();
+        }
+    }
+}
+
+quint16 SyncService::port() const
+{
+    return m_server ? m_server->serverPort() : 0;
+}
+
+QJsonObject SyncService::hello() const
+{
+    return {{QStringLiteral("type"), QStringLiteral("hello")},
+            {QStringLiteral("versions"), QJsonArray{1}},
+            {QStringLiteral("app"), QStringLiteral("KeeCraft")},
+            {QStringLiteral("name"), m_store->deviceName()},
+            {QStringLiteral("port"), port()}};
+}
+
+bool SyncService::speaksOurVersion(const QJsonObject& hello)
+{
+    return typeOf(hello) == QLatin1String("hello") && hello.value(QLatin1String("versions")).toArray().contains(1);
+}
+
+// ---- The side that answers
+
+void SyncService::accept()
+{
+    while (auto* socket = qobject_cast<QSslSocket*>(m_server->nextPendingConnection())) {
+        m_guests.removeIf([](const auto& guest) { return guest.isNull(); });
+        if (m_guests.size() >= MaxGuests) {
+            socket->abort();
+            socket->deleteLater();
+            continue;
+        }
+        auto* channel = new SyncChannel(socket, this);
+        m_guests.append(channel);
+        // The handshake is over: QSslServer hands out encrypted connections only
+        channel->setTrusted(m_store->peer(channel->peerFingerprint()) != nullptr);
+        connect(channel, &SyncChannel::closed, this, [this, channel](const QString& reason) {
+            m_greeted.remove(channel);
+            if (m_pairing && m_pairing->channel == channel) {
+                endPairing(reason);
+            }
+            channel->deleteLater();
+        });
+        connect(channel, &SyncChannel::received, this, [this, channel](const QJsonObject& message, const auto& file) {
+            serve(channel, message, file);
+        });
+        if (channel->peerFingerprint().isEmpty()) {
+            channel->close();
+        }
+    }
+}
+
+void SyncService::serve(SyncChannel* channel, const QJsonObject& message, const QByteArray& file)
+{
+    const auto type = typeOf(message);
+    if (!m_greeted.contains(channel)) {
+        if (!speaksOurVersion(message)) {
+            channel->sendError(QStringLiteral("version"));
+            channel->close();
+            return;
+        }
+        m_greeted.insert(channel, true);
+        channel->setProperty("name", shownName(message));
+        channel->setProperty("port", message.value(QLatin1String("port")).toInt());
+        channel->send(hello());
+        return;
+    }
+    if (type == QLatin1String("pair")) {
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        if (!m_pairingAllowed || m_pairing || now < m_pairingBlockedUntil) {
+            channel->sendError(QStringLiteral("pairing"));
+            channel->close();
+            return;
+        }
+        m_pairing = std::make_unique<Pairing>();
+        m_pairing->channel = channel;
+        m_pairing->name = channel->property("name").toString();
+        m_pairing->port = static_cast<quint16>(channel->property("port").toInt());
+        m_pairing->commit = text(message, "commit");
+        m_pairing->ownNonce = randomGen()->randomArray(NonceSize);
+        auto answer = typed(QStringLiteral("pair-nonce"));
+        answer.insert(QStringLiteral("nonce"), QString::fromLatin1(m_pairing->ownNonce.toHex()));
+        channel->send(answer);
+        return;
+    }
+    if (m_pairing && m_pairing->channel == channel) {
+        pairingMessage(message);
+        return;
+    }
+    // Asked again each time: the device may have been removed while it is connected
+    if (!m_store->peer(channel->peerFingerprint())) {
+        channel->sendError(QStringLiteral("not-paired"));
+        channel->close();
+        return;
+    }
+    if (type == QLatin1String("list")) {
+        serveList(channel);
+    } else if (type == QLatin1String("get")) {
+        serveGet(channel, text(message, "id"));
+    } else if (type == QLatin1String("put")) {
+        servePut(channel, message, file);
+    } else if (type == QLatin1String("synced")) {
+        serveSynced(channel, message);
+    } else if (type != QLatin1String("error")) {
+        channel->sendError(QStringLiteral("unsupported"));
+    }
+}
+
+void SyncService::serveList(SyncChannel* channel)
+{
+    QJsonArray vaults;
+    for (const auto& vault : m_store->vaults()) {
+        QByteArray data;
+        if (vault.mode != SyncStore::Mode::Internal || vault.id.isEmpty()
+            || !SyncStore::readFile(vault.path, &data, nullptr)) {
+            continue;
+        }
+        vaults.append(QJsonObject{
+            {QStringLiteral("id"), vault.id},
+            {QStringLiteral("name"), vault.name},
+            {QStringLiteral("sha256"), SyncStore::sha256(data)},
+            {QStringLiteral("size"), data.size()},
+            {QStringLiteral("modified"), QFileInfo(vault.path).lastModified().toUTC().toString(Qt::ISODate)},
+            {QStringLiteral("busy"), m_host->isBusy(vault)}});
+    }
+    auto answer = typed(QStringLiteral("vaults"));
+    answer.insert(QStringLiteral("vaults"), vaults);
+    channel->send(answer);
+}
+
+void SyncService::serveGet(SyncChannel* channel, const QString& id)
+{
+    const auto vault = m_store->internalVault(id);
+    QByteArray data;
+    QString error;
+    if (vault.id.isEmpty()) {
+        channel->sendError(QStringLiteral("unknown-vault"));
+    } else if (!SyncStore::readFile(vault.path, &data, &error)) {
+        channel->sendError(QStringLiteral("failed"), error);
+    } else {
+        auto answer = typed(QStringLiteral("file"));
+        answer.insert(QStringLiteral("id"), id);
+        answer.insert(QStringLiteral("sha256"), SyncStore::sha256(data));
+        channel->send(answer, data);
+    }
+}
+
+void SyncService::servePut(SyncChannel* channel, const QJsonObject& message, const QByteArray& file)
+{
+    const auto vault = m_store->internalVault(text(message, "id"));
+    const auto sha256 = SyncStore::sha256(file);
+    QByteArray current;
+    QString error;
+    if (vault.id.isEmpty()) {
+        channel->sendError(QStringLiteral("unknown-vault"));
+    } else if (sha256 != text(message, "sha256") || !looksLikeVault(file)) {
+        channel->sendError(QStringLiteral("invalid"));
+    } else if (m_host->isBusy(vault)) {
+        channel->sendError(QStringLiteral("busy"));
+    } else if (!SyncStore::readFile(vault.path, &current, &error)) {
+        channel->sendError(QStringLiteral("failed"), error);
+    } else if (SyncStore::sha256(current) != text(message, "expected")) {
+        channel->sendError(QStringLiteral("changed"));
+    } else if (!m_host->canOpen(vault, file)) {
+        channel->sendError(QStringLiteral("different-key"));
+    } else if (!m_store->replaceFile(vault, file, text(message, "expected"), &error)) {
+        channel->sendError(QStringLiteral("failed"), error);
+    } else {
+        m_store->setBase(channel->peerFingerprint(), vault.id, sha256);
+        auto answer = typed(QStringLiteral("done"));
+        answer.insert(QStringLiteral("id"), vault.id);
+        answer.insert(QStringLiteral("sha256"), sha256);
+        channel->send(answer);
+        emit vaultReplaced(vault.path);
+    }
+}
+
+void SyncService::serveSynced(SyncChannel* channel, const QJsonObject& message)
+{
+    const auto vault = m_store->internalVault(text(message, "id"));
+    QByteArray current;
+    if (vault.id.isEmpty()) {
+        channel->sendError(QStringLiteral("unknown-vault"));
+        return;
+    }
+    if (!SyncStore::readFile(vault.path, &current, nullptr) || SyncStore::sha256(current) != text(message, "sha256")) {
+        channel->sendError(QStringLiteral("changed"));
+        return;
+    }
+    m_store->setBase(channel->peerFingerprint(), vault.id, text(message, "sha256"));
+    auto answer = typed(QStringLiteral("done"));
+    answer.insert(QStringLiteral("id"), vault.id);
+    answer.insert(QStringLiteral("sha256"), text(message, "sha256"));
+    channel->send(answer);
+}
+
+// ---- Pairing
+
+QString SyncService::pairingCommit(const QByteArray& nonce)
+{
+    return SyncStore::sha256(QByteArrayLiteral("kdbx-sync commit v1") + nonce);
+}
+
+QString SyncService::pairingCode(const QByteArray& initiator,
+                                 const QByteArray& responder,
+                                 const QByteArray& initiatorNonce,
+                                 const QByteArray& responderNonce)
+{
+    const auto hash = QCryptographicHash::hash(QByteArrayLiteral("kdbx-sync code v1") + initiator + responder
+                                                   + initiatorNonce + responderNonce,
+                                               QCryptographicHash::Sha256);
+    const auto number = qFromBigEndian<quint64>(hash.constData()) % 1000000;
+    const auto digits = QString::number(number).rightJustified(6, QLatin1Char('0'));
+    return digits.left(3) + QLatin1Char(' ') + digits.mid(3);
+}
+
+void SyncService::setPairingAllowed(bool allowed)
+{
+    m_pairingAllowed = allowed;
+    if (!allowed && m_pairing) {
+        confirmPairing(false);
+    }
+}
+
+bool SyncService::isPairing() const
+{
+    return m_pairing != nullptr;
+}
+
+SyncChannel* SyncService::open(const QString& address, quint16 port)
+{
+    auto* socket = new QSslSocket(this);
+    socket->setSslConfiguration(SyncChannel::configuration(m_store->certificate(), m_store->privateKey()));
+    auto* channel = new SyncChannel(socket, this);
+    connect(channel, &SyncChannel::closed, channel, &QObject::deleteLater);
+    // Not before the caller has connected its slots
+    QMetaObject::invokeMethod(
+        socket,
+        [socket, address, port] { socket->connectToHostEncrypted(address, port ? port : DefaultPort); },
+        Qt::QueuedConnection);
+    return channel;
+}
+
+void SyncService::pair(const QString& address, quint16 port)
+{
+    QString error;
+    if (m_pairing) {
+        return;
+    }
+    if (!m_store->prepareIdentity(&error)) {
+        emit pairingFinished({}, error);
+        return;
+    }
+    m_pairing = std::make_unique<Pairing>();
+    m_pairing->initiator = true;
+    m_pairing->port = port ? port : DefaultPort;
+    m_pairing->ownNonce = randomGen()->randomArray(NonceSize);
+    auto* channel = open(address, port);
+    m_pairing->channel = channel;
+    connect(channel, &SyncChannel::ready, this, [this, channel] {
+        if (channel->peerFingerprint() == m_store->fingerprint()) {
+            endPairing(tr("This is the same device."));
+            return;
+        }
+        channel->send(hello());
+    });
+    connect(channel, &SyncChannel::received, this, [this, channel](const QJsonObject& message, const auto&) {
+        if (m_pairing && m_pairing->channel == channel) {
+            pairingMessage(message);
+        }
+    });
+    connect(channel, &SyncChannel::closed, this, [this, channel](const QString& reason) {
+        if (m_pairing && m_pairing->channel == channel) {
+            endPairing(reason);
+        }
+    });
+}
+
+void SyncService::pairingMessage(const QJsonObject& message)
+{
+    const auto type = typeOf(message);
+    auto& pairing = *m_pairing;
+    if (type == QLatin1String("error")) {
+        endPairing(errorText(message));
+        return;
+    }
+    if (pairing.initiator && pairing.name.isEmpty()) {
+        if (!speaksOurVersion(message)) {
+            endPairing(tr("The other device uses a different version of sync."));
+            return;
+        }
+        pairing.name = shownName(message);
+        auto start = typed(QStringLiteral("pair"));
+        start.insert(QStringLiteral("commit"), pairingCommit(pairing.ownNonce));
+        pairing.channel->send(start);
+        return;
+    }
+    const auto nonce = QByteArray::fromHex(text(message, "nonce").toLatin1());
+    if (pairing.initiator && type == QLatin1String("pair-nonce") && pairing.otherNonce.isEmpty()
+        && nonce.size() == NonceSize) {
+        pairing.otherNonce = nonce;
+        auto reveal = typed(QStringLiteral("pair-reveal"));
+        reveal.insert(QStringLiteral("nonce"), QString::fromLatin1(pairing.ownNonce.toHex()));
+        pairing.channel->send(reveal);
+        showPairingCode();
+        return;
+    }
+    if (!pairing.initiator && type == QLatin1String("pair-reveal") && pairing.otherNonce.isEmpty()
+        && nonce.size() == NonceSize && pairingCommit(nonce) == pairing.commit) {
+        pairing.otherNonce = nonce;
+        showPairingCode();
+        return;
+    }
+    if (type == QLatin1String("pair-confirm") && pairing.codeShown) {
+        pairing.confirmedThere = true;
+        completePairing();
+        return;
+    }
+    pairing.channel->sendError(QStringLiteral("pairing"));
+    endPairing(tr("The other device sent something unexpected."));
+}
+
+void SyncService::showPairingCode()
+{
+    auto& pairing = *m_pairing;
+    const auto own = QByteArray::fromHex(m_store->fingerprint().toLatin1());
+    const auto other = QByteArray::fromHex(pairing.channel->peerFingerprint().toLatin1());
+    const auto code = pairing.initiator ? pairingCode(own, other, pairing.ownNonce, pairing.otherNonce)
+                                        : pairingCode(other, own, pairing.otherNonce, pairing.ownNonce);
+    pairing.codeShown = true;
+    pairing.channel->setWaitingForUser(true);
+    emit pairingCodeReady(code, pairing.name);
+}
+
+void SyncService::confirmPairing(bool same)
+{
+    if (!m_pairing) {
+        return;
+    }
+    if (!same) {
+        if (m_pairing->channel) {
+            m_pairing->channel->sendError(QStringLiteral("declined"));
+        }
+        endPairing(tr("Pairing canceled."));
+        return;
+    }
+    if (m_pairing->codeShown && !m_pairing->confirmedHere) {
+        m_pairing->confirmedHere = true;
+        m_pairing->channel->send(typed(QStringLiteral("pair-confirm")));
+        completePairing();
+    }
+}
+
+void SyncService::completePairing()
+{
+    if (!m_pairing->confirmedHere || !m_pairing->confirmedThere) {
+        return;
+    }
+    const auto pairing = std::move(m_pairing);
+    const SyncStore::Peer peer{
+        pairing->channel->peerFingerprint(), pairing->name, pairing->channel->address(), pairing->port};
+    m_store->savePeer(peer);
+    m_failedPairings = 0;
+    pairing->channel->close();
+    emit pairingFinished(peer.id, {});
+}
+
+void SyncService::endPairing(const QString& error)
+{
+    const auto pairing = std::move(m_pairing);
+    if (!pairing) {
+        return;
+    }
+    if (!pairing->initiator && ++m_failedPairings >= MaxAttempts) {
+        m_failedPairings = 0;
+        m_pairingBlockedUntil = QDateTime::currentSecsSinceEpoch() + PairingPauseSeconds;
+    }
+    if (pairing->channel) {
+        pairing->channel->close();
+    }
+    emit pairingFinished({}, error.isEmpty() ? tr("The other device closed the connection.") : error);
+}
+
+// ---- The side that asks
+
+SyncService::State SyncService::compare(const QString& here, const QString& there, const QString& base)
+{
+    if (here == there) {
+        return State::UpToDate;
+    }
+    if (here == base) {
+        return State::NewerThere;
+    }
+    return there == base ? State::NewerHere : State::ChangedOnBoth;
+}
+
+bool SyncService::isSyncing() const
+{
+    return m_job != nullptr;
+}
+
+void SyncService::refresh(const QString& peerId)
+{
+    startJob(peerId, {});
+}
+
+void SyncService::sync(const QString& peerId, const QString& vaultId)
+{
+    startJob(peerId, vaultId);
+}
+
+void SyncService::startJob(const QString& peerId, const QString& vaultId)
+{
+    if (m_job) {
+        return;
+    }
+    m_job = std::make_unique<Job>();
+    m_job->peerId = peerId;
+    m_job->vaultId = vaultId;
+    QString error;
+    const auto* peer = m_store->peer(peerId);
+    if (!peer || !m_store->prepareIdentity(&error)) {
+        endJob(Outcome::Failed, error.isEmpty() ? tr("This device is not paired.") : error);
+        return;
+    }
+    auto* channel = open(peer->address, peer->port);
+    m_job->channel = channel;
+    connect(channel, &SyncChannel::ready, this, [this, channel] {
+        if (!m_job || m_job->channel != channel) {
+            return;
+        }
+        // Whoever has this address now: only the paired certificate counts
+        if (channel->peerFingerprint() != m_job->peerId) {
+            endJob(Outcome::Failed, tr("Another device answered at this address."));
+            return;
+        }
+        channel->setTrusted(true);
+        ask(hello(), {}, [this](const QJsonObject& answer, const QByteArray&) {
+            if (!speaksOurVersion(answer)) {
+                endJob(Outcome::Failed, tr("The other device uses a different version of sync."));
+                return;
+            }
+            ask(typed(QStringLiteral("list")), {}, [this](const QJsonObject& vaults, const QByteArray&) {
+                compareJob(vaults);
+            });
+        });
+    });
+    connect(channel, &SyncChannel::received, this, [this, channel](const QJsonObject& message, const auto& file) {
+        if (!m_job || m_job->channel != channel || !m_job->answer) {
+            return;
+        }
+        const auto answer = std::exchange(m_job->answer, {});
+        if (typeOf(message) != QLatin1String("error")) {
+            answer(message, file);
+        } else if (text(message, "code") == QLatin1String("changed")) {
+            retryJob();
+        } else {
+            endJob(Outcome::Failed, errorText(message));
+        }
+    });
+    connect(channel, &SyncChannel::closed, this, [this, channel](const QString& reason) {
+        if (m_job && m_job->channel == channel) {
+            endJob(Outcome::Failed, reason.isEmpty() ? tr("The other device closed the connection.") : reason);
+        }
+    });
+}
+
+void SyncService::ask(const QJsonObject& message, const QByteArray& file, Answer answer)
+{
+    m_job->answer = std::move(answer);
+    m_job->channel->send(message, file);
+}
+
+void SyncService::retryJob()
+{
+    if (++m_job->attempts >= MaxAttempts) {
+        endJob(Outcome::Failed, tr("The vault keeps changing on the other device. Try again later."));
+        return;
+    }
+    ask(typed(QStringLiteral("list")), {}, [this](const QJsonObject& vaults, const QByteArray&) {
+        compareJob(vaults);
+    });
+}
+
+void SyncService::compareJob(const QJsonObject& vaults)
+{
+    QList<RemoteVault> found;
+    for (const auto& value : vaults.value(QLatin1String("vaults")).toArray()) {
+        const auto object = value.toObject();
+        found.append({text(object, "id"),
+                      text(object, "name"),
+                      text(object, "sha256"),
+                      text(object, "modified"),
+                      object.value(QLatin1String("busy")).toBool()});
+    }
+    const QPointer<SyncService> alive(this);
+    emit peerAnswered(m_job->peerId, found);
+    if (!alive || !m_job) {
+        return;
+    }
+    if (m_job->vaultId.isEmpty()) {
+        endJob(Outcome::AlreadyEqual);
+        return;
+    }
+    const auto remote = std::find_if(
+        found.cbegin(), found.cend(), [this](const RemoteVault& vault) { return vault.id == m_job->vaultId; });
+    const auto vault = m_store->internalVault(m_job->vaultId);
+    QByteArray data;
+    QString error;
+    if (remote == found.cend() || vault.id.isEmpty()) {
+        endJob(Outcome::Failed, tr("Internal sync is not turned on for this vault on both devices."));
+        return;
+    }
+    if (m_host->isBusy(vault)) {
+        endJob(Outcome::Failed, tr("Save or cancel what you are editing first."));
+        return;
+    }
+    if (!SyncStore::readFile(vault.path, &data, &error)) {
+        endJob(Outcome::Failed, error);
+        return;
+    }
+    m_job->here = SyncStore::sha256(data);
+    m_job->there = remote->sha256;
+    switch (compare(m_job->here, m_job->there, m_store->base(m_job->peerId, m_job->vaultId))) {
+    case State::NewerThere:
+        receiveJob(false);
+        return;
+    case State::NewerHere:
+        sendJob(m_job->there);
+        return;
+    case State::ChangedOnBoth:
+        receiveJob(true);
+        return;
+    case State::UpToDate:
+        break;
+    }
+    // The outcome of an earlier attempt stays
+    m_store->setBase(m_job->peerId, m_job->vaultId, m_job->here);
+    auto synced = typed(QStringLiteral("synced"));
+    synced.insert(QStringLiteral("id"), m_job->vaultId);
+    synced.insert(QStringLiteral("sha256"), m_job->here);
+    ask(synced, {}, [this](const QJsonObject&, const QByteArray&) { endJob(m_job->outcome); });
+}
+
+void SyncService::receiveJob(bool merge)
+{
+    auto get = typed(QStringLiteral("get"));
+    get.insert(QStringLiteral("id"), m_job->vaultId);
+    ask(get, {}, [this, merge](const QJsonObject& message, const QByteArray& file) {
+        const auto vault = m_store->internalVault(m_job->vaultId);
+        if (typeOf(message) != QLatin1String("file") || SyncStore::sha256(file) != text(message, "sha256")
+            || !looksLikeVault(file)) {
+            endJob(Outcome::Failed, tr("The other device sent something unexpected."));
+            return;
+        }
+        // Whatever was sent is what the other side has, also if it changed since the list
+        const auto there = text(message, "sha256");
+        QString error;
+        if (!merge) {
+            if (!m_host->canOpen(vault, file)) {
+                endJob(Outcome::Failed, tr("The master password is not the same on both devices."));
+                return;
+            }
+            if (!m_store->replaceFile(vault, file, m_job->here, &error)) {
+                endJob(Outcome::Failed, error);
+                return;
+            }
+            m_store->setBase(m_job->peerId, m_job->vaultId, there);
+            m_job->outcome = Outcome::Received;
+            emit vaultReplaced(vault.path);
+            if (!m_job) {
+                return;
+            }
+            auto synced = typed(QStringLiteral("synced"));
+            synced.insert(QStringLiteral("id"), m_job->vaultId);
+            synced.insert(QStringLiteral("sha256"), there);
+            ask(synced, {}, [this](const QJsonObject&, const QByteArray&) { endJob(Outcome::Received); });
+            return;
+        }
+        QByteArray own;
+        if (!SyncStore::readFile(vault.path, &own, &error) || !m_store->backUp(vault, own, &error)) {
+            endJob(Outcome::Failed, error);
+            return;
+        }
+        // A person may look at the changes first, and the connection may end meanwhile
+        m_job->channel->setWaitingForUser(true);
+        const auto result = m_host->merge(vault, file, &error);
+        if (!m_job) {
+            return;
+        }
+        switch (result) {
+        case SyncHost::MergeResult::Canceled:
+            endJob(Outcome::Canceled);
+            return;
+        case SyncHost::MergeResult::DifferentKey:
+            endJob(Outcome::Failed, tr("The master password is not the same on both devices."));
+            return;
+        case SyncHost::MergeResult::Failed:
+            endJob(Outcome::Failed, error);
+            return;
+        case SyncHost::MergeResult::Merged:
+            break;
+        }
+        // The own file holds everything of theirs now, so theirs is the older one from here on
+        m_store->setBase(m_job->peerId, m_job->vaultId, there);
+        m_job->outcome = Outcome::Merged;
+        m_job->channel->setWaitingForUser(false);
+        sendJob(there);
+    });
+}
+
+void SyncService::sendJob(const QString& expected)
+{
+    const auto vault = m_store->internalVault(m_job->vaultId);
+    QByteArray data;
+    QString error;
+    if (!SyncStore::readFile(vault.path, &data, &error)) {
+        endJob(Outcome::Failed, error);
+        return;
+    }
+    const auto sha256 = SyncStore::sha256(data);
+    auto put = typed(QStringLiteral("put"));
+    put.insert(QStringLiteral("id"), m_job->vaultId);
+    put.insert(QStringLiteral("expected"), expected);
+    put.insert(QStringLiteral("sha256"), sha256);
+    ask(put, data, [this, sha256](const QJsonObject& answer, const QByteArray&) {
+        if (text(answer, "sha256") != sha256) {
+            endJob(Outcome::Failed, tr("The other device sent something unexpected."));
+            return;
+        }
+        m_store->setBase(m_job->peerId, m_job->vaultId, sha256);
+        endJob(m_job->outcome == Outcome::Merged ? Outcome::Merged : Outcome::Sent);
+    });
+}
+
+void SyncService::endJob(Outcome outcome, const QString& error)
+{
+    const auto job = std::move(m_job);
+    if (!job) {
+        return;
+    }
+    if (job->channel) {
+        job->channel->close();
+    }
+    if (outcome == Outcome::Failed && job->vaultId.isEmpty()) {
+        emit peerFailed(job->peerId, error);
+    } else if (!job->vaultId.isEmpty()) {
+        emit syncFinished(job->peerId, job->vaultId, outcome, error);
+    }
+    emit ready();
+}
+
+QString SyncService::errorText(const QJsonObject& message)
+{
+    // The text of the other side is not shown: it is not ours
+    const auto code = text(message, "code");
+    if (code == QLatin1String("version")) {
+        return tr("The other device uses a different version of sync.");
+    }
+    if (code == QLatin1String("pairing")) {
+        return tr("The other device does not accept pairing now. Open its Sync page and try again.");
+    }
+    if (code == QLatin1String("declined")) {
+        return tr("Pairing was canceled on the other device.");
+    }
+    if (code == QLatin1String("not-paired")) {
+        return tr("The other device no longer knows this one. Remove it here and pair again.");
+    }
+    if (code == QLatin1String("unknown-vault")) {
+        return tr("Internal sync is not turned on for this vault on both devices.");
+    }
+    if (code == QLatin1String("busy")) {
+        return tr("The vault has unsaved changes on the other device. Save them there first.");
+    }
+    if (code == QLatin1String("different-key")) {
+        return tr("The master password is not the same on both devices.");
+    }
+    return tr("The other device could not finish this.");
+}

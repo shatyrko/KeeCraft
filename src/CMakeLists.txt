@@ -405,6 +405,18 @@ if(WIN32)
     endif()
 endif()
 
+if(KPXC_FEATURE_NETWORK)
+    add_library(keepassxc_sync STATIC
+            sync/SyncChannel.cpp
+            sync/SyncDiscovery.cpp
+            sync/SyncService.cpp
+            sync/SyncStore.cpp)
+    target_link_libraries(keepassxc_sync PUBLIC keepassxc_core Qt6::Core Qt6::Network)
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(keepassxc_sync PRIVATE Qt6::DBus)
+    endif()
+endif()
+
 # Alternative frontend. The classic GUI target still owns the shared desktop services.
 add_library(keepassxc_gui_2 STATIC
         gui2/AboutView.cpp
@@ -440,6 +452,9 @@ add_library(keepassxc_gui_2 STATIC
         gui2/WidgetNotice.cpp
         gui2/modern.qrc)
 target_link_libraries(keepassxc_gui_2 PRIVATE keepassxc_gui)
+if(KPXC_FEATURE_NETWORK)
+    target_link_libraries(keepassxc_gui_2 PUBLIC keepassxc_sync)
+endif()
 if(UNIX AND NOT APPLE)
     target_link_libraries(keepassxc_gui_2 PRIVATE Qt6::DBus)
 endif()

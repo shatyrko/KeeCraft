@@ -197,6 +197,7 @@ if(KPXC_FEATURE_NETWORK OR KPXC_FEATURE_BROWSER)
 endif()
 
 if(KPXC_FEATURE_NETWORK)
+    add_unit_test(NAME testsync SOURCES TestSync.cpp LIBS keepassxc_sync ${TEST_LIBRARIES})
     add_unit_test(NAME testupdatecheck SOURCES TestUpdateCheck.cpp
         LIBS ${TEST_LIBRARIES})
 
