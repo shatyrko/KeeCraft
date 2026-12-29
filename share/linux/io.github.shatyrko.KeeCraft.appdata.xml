@@ -14,8 +14,8 @@
     <p>It has its own interface and is built on KeePassXC. Much of the code behind the interface comes from KeePassWM. It is not made or endorsed by either project.</p>
   </description>
   <launchable type="desktop-id">io.github.shatyrko.KeeCraft.desktop</launchable>
-  <url type="homepage">https://github.com/shatyrko/KeeCraft</url>
-  <url type="bugtracker">https://github.com/shatyrko/KeeCraft/issues</url>
-  <url type="vcs-browser">https://github.com/shatyrko/KeeCraft</url>
+  <url type="homepage">https://github.com/shatyrko/KeeCraft-linux</url>
+  <url type="bugtracker">https://github.com/shatyrko/KeeCraft-linux/issues</url>
+  <url type="vcs-browser">https://github.com/shatyrko/KeeCraft-linux</url>
   <content_rating type="oars-1.1"/>
 </component>

@@ -8667,7 +8667,7 @@ void TestModernGui::testCheckForUpdates()
     getNetMgr()->setProxy(QNetworkProxy(QNetworkProxy::HttpProxy, QStringLiteral("127.0.0.1"), 1));
     const auto restoreProxy = qScopeGuard([&] { getNetMgr()->setProxy(oldProxy); });
     QCOMPARE(UpdateView::defaultAddress(),
-             QStringLiteral("https://api.github.com/repos/shatyrko/KeeCraft/releases/latest"));
+             QStringLiteral("https://api.github.com/repos/shatyrko/KeeCraft-linux/releases/latest"));
 #endif
     action->trigger();
     auto* shown = m_window->findChild<UpdateView*>();

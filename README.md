@@ -4,6 +4,8 @@ KeeCraft is a password manager for Linux. It keeps your logins, one-time codes, 
 
 It has its own interface and is built on [KeePassXC](https://keepassxc.org): encryption, the file format and Auto-Type come from there. KeeCraft is a separate project, not made or endorsed by KeePassXC or KeePass.
 
+There is also [KeeCraft for Mac](https://github.com/shatyrko/KeeCraft-mac), a separate program that opens the same files.
+
 ## What is different
 
 - **Its own window.** Navigation, the list and the entry side by side, in a light and a dark theme, with settings, reports and dialogs in the same style.
@@ -17,8 +19,8 @@ It has its own interface and is built on [KeePassXC](https://keepassxc.org): enc
 [INSTALL.md](INSTALL.md) lists what is needed, the same as for KeePassXC. Then:
 
 ```bash
-git clone https://github.com/shatyrko/KeeCraft.git
-cd KeeCraft
+git clone https://github.com/shatyrko/KeeCraft-linux.git
+cd KeeCraft-linux
 ./scripts/dev/configure.sh
 cmake --build build
 ./build/src/keecraft
@@ -28,7 +30,7 @@ KeeCraft can be installed next to KeePassXC: it has its own settings and opens t
 
 ## Problems
 
-Report them [here](https://github.com/shatyrko/KeeCraft/issues), not to the KeePassXC developers. For a vulnerability see [SECURITY.md](SECURITY.md).
+Report them [here](https://github.com/shatyrko/KeeCraft-linux/issues), not to the KeePassXC developers. For a vulnerability see [SECURITY.md](SECURITY.md).
 
 ## Credits and license
 

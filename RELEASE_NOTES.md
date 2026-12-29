@@ -1,5 +1,10 @@
 # Release Notes
 
+## Unreleased
+
+- About lists the people who wrote and translated KeePassXC, but no longer its donors.
+- The project moved to github.com/shatyrko/KeeCraft-linux. The old address still works.
+
 ## 2.8.1
 
 - **Secure notes are pages of formatted text**: titles, lists, checklists, tables, quotes, code and links. Edit them in place, tick a checklist without opening the editor, search in a note, and export it as Markdown or PDF. An exported file is not encrypted. The note itself is stored as plain Markdown, so other KeePass apps can still read it.

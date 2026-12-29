@@ -41,7 +41,7 @@
 namespace
 {
     // The repository with the releases, as "owner/name" on GitHub. Without one nothing is asked for.
-    const QString Repository = QStringLiteral("shatyrko/KeeCraft");
+    const QString Repository = QStringLiteral("shatyrko/KeeCraft-linux");
 
     constexpr int TimeoutMs = 15000;
 

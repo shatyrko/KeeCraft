@@ -1,4 +1,4 @@
-KeeCraft - https://github.com/shatyrko/KeeCraft
+KeeCraft - https://github.com/shatyrko/KeeCraft-linux
 Copyright (C) 2026 Oleksiy Shatyrko
 
 KeeCraft is a modified version of KeePassWM and KeePassXC. It is based on
@@ -25,8 +25,8 @@ GNU General Public License for more details.
 
 Format-Specification: http://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: KeeCraft
-Upstream-Contact: https://github.com/shatyrko/KeeCraft/issues
-Source: https://github.com/shatyrko/KeeCraft
+Upstream-Contact: https://github.com/shatyrko/KeeCraft-linux/issues
+Source: https://github.com/shatyrko/KeeCraft-linux
 
 Copyright: 2010-2012, Felix Geyer <debfx@fobos.de>
            2011-2012, Florian Geyer <blueice@fobos.de>
