@@ -1,5 +1,12 @@
 # Release Notes
 
+## 2.8.0-own.8
+
+- **Fixed:** entries that were permanently deleted in one copy of a vault came back when it was merged with another copy.
+- **Sync with Devices**, in the main menu: pair computers in the local network with a code that both show, see which copy of a vault is newer, and sync it. If both copies changed, the changes are shown before they are merged. A backup is made before a file is replaced.
+- Sync is off until you choose Internal for a vault. Choose External if Syncthing or another program moves the file. KeeCraft uses TCP port 47823, and only while a vault is set to Internal or the Sync page is open.
+- Sync is new and has only been tested between copies of KeeCraft on Linux. Keep your own backups.
+
 ## 2.8.0-own.7
 
 - The app is now called **KeeCraft**. The program is `keecraft`, the app ID `io.github.shatyrko.KeeCraft` and the settings folder `~/.config/keecraft`. The first start of the AppImage copies the settings from `~/.config/keepasswm`, which stays as it was.
