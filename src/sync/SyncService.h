@@ -156,6 +156,8 @@ private:
     void sendJob(const QString& expected);
     void connectJob();
     void retryJob();
+    void askForList();
+    bool isSyncing(const QString& vaultId) const;
     void endJob(Outcome outcome, const QString& error = {});
     static QString errorText(const QJsonObject& message);
 

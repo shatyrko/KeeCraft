@@ -28,6 +28,7 @@
 #include <QSslConfiguration>
 #include <QSslServer>
 #include <QSslSocket>
+#include <QTimer>
 #include <QtEndian>
 
 namespace
@@ -35,6 +36,8 @@ namespace
     constexpr int NonceSize = 32;
     constexpr int MaxGuests = 8;
     constexpr int MaxAttempts = 3;
+    constexpr int MaxTurns = 5; // Tries while the other device is syncing the same vault
+    constexpr int TurnMs = 1000;
     constexpr int PairingPauseSeconds = 60;
 
     QString typeOf(const QJsonObject& message)
@@ -93,6 +96,8 @@ struct SyncService::Job
     QString here;
     QString there;
     int attempts = 0;
+    int merges = 0;
+    int turns = 0;
     Outcome outcome = Outcome::AlreadyEqual;
 };
 
@@ -276,6 +281,8 @@ void SyncService::serveGet(SyncChannel* channel, const QString& id)
     QString error;
     if (vault.id.isEmpty()) {
         channel->sendError(QStringLiteral("unknown-vault"));
+    } else if (isSyncing(id)) {
+        channel->sendError(QStringLiteral("syncing"));
     } else if (!SyncStore::readFile(vault.path, &data, &error)) {
         channel->sendError(QStringLiteral("failed"), error);
     } else {
@@ -296,6 +303,8 @@ void SyncService::servePut(SyncChannel* channel, const QJsonObject& message, con
         channel->sendError(QStringLiteral("unknown-vault"));
     } else if (sha256 != text(message, "sha256") || !looksLikeVault(file)) {
         channel->sendError(QStringLiteral("invalid"));
+    } else if (isSyncing(vault.id)) {
+        channel->sendError(QStringLiteral("syncing"));
     } else if (m_host->isBusy(vault)) {
         channel->sendError(QStringLiteral("busy"));
     } else if (!SyncStore::readFile(vault.path, &current, &error)) {
@@ -540,6 +549,11 @@ bool SyncService::isSyncing() const
     return m_job != nullptr;
 }
 
+bool SyncService::isSyncing(const QString& vaultId) const
+{
+    return m_job && m_job->vaultId == vaultId;
+}
+
 void SyncService::refresh(const QString& peerId)
 {
     startJob(peerId, {});
@@ -594,9 +608,7 @@ void SyncService::connectJob()
                 endJob(Outcome::Failed, tr("The other device uses a different version of sync."));
                 return;
             }
-            ask(typed(QStringLiteral("list")), {}, [this](const QJsonObject& vaults, const QByteArray&) {
-                compareJob(vaults);
-            });
+            askForList();
         });
     });
     connect(channel, &SyncChannel::received, this, [this, channel](const QJsonObject& message, const auto& file) {
@@ -608,6 +620,14 @@ void SyncService::connectJob()
             answer(message, file);
         } else if (text(message, "code") == QLatin1String("changed")) {
             retryJob();
+        } else if (text(message, "code") == QLatin1String("syncing") && m_store->fingerprint() < m_job->peerId
+                   && ++m_job->turns <= MaxTurns) {
+            // Both started at once. The one with the lower fingerprint waits for its turn, the other one gives up.
+            QTimer::singleShot(TurnMs, channel, [this, channel] {
+                if (m_job && m_job->channel == channel) {
+                    askForList();
+                }
+            });
         } else {
             endJob(Outcome::Failed, errorText(message));
         }
@@ -636,6 +656,11 @@ void SyncService::retryJob()
         endJob(Outcome::Failed, tr("The vault keeps changing on the other device. Try again later."));
         return;
     }
+    askForList();
+}
+
+void SyncService::askForList()
+{
     ask(typed(QStringLiteral("list")), {}, [this](const QJsonObject& vaults, const QByteArray&) {
         compareJob(vaults);
     });
@@ -697,6 +722,10 @@ void SyncService::compareJob(const QJsonObject& vaults)
         sendJob(m_job->there);
         return;
     case State::ChangedOnBoth:
+        if (++m_job->merges > MaxAttempts) {
+            endJob(Outcome::Failed, tr("The vault keeps changing on the other device. Try again later."));
+            return;
+        }
         receiveJob(true);
         return;
     case State::UpToDate:
@@ -838,6 +867,9 @@ QString SyncService::errorText(const QJsonObject& message)
     }
     if (code == QLatin1String("busy")) {
         return tr("The vault has unsaved changes on the other device. Save them there first.");
+    }
+    if (code == QLatin1String("syncing")) {
+        return tr("The other device is syncing this vault right now.");
     }
     if (code == QLatin1String("different-key")) {
         return tr("The master password is not the same on both devices.");

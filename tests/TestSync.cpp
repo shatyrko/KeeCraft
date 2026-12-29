@@ -174,6 +174,8 @@ private slots:
     void testChangedOnBoth();
     void testDeletionReachesTheOtherDevice();
     void testFileChangesWhileMerging();
+    void testBothStartAtOnce();
+    void testConnectionLostHalfway();
     void testRefusals();
     void testOldBackupsGo();
     void testDiscovery();
@@ -465,6 +467,51 @@ void TestSync::testFileChangesWhileMerging()
     QCOMPARE(m_b->titles(),
              (QStringList{
                  QStringLiteral("First"), QStringLiteral("Laptop"), QStringLiteral("Late"), QStringLiteral("Mac")}));
+}
+
+void TestSync::testBothStartAtOnce()
+{
+    pairThem();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    m_a->change([](Database& db) { addEntry(db, QStringLiteral("Laptop")); });
+    m_b->change([](Database& db) { addEntry(db, QStringLiteral("Mac")); });
+    QSignalSpy doneA(&m_a->service, &SyncService::syncFinished);
+    QSignalSpy doneB(&m_b->service, &SyncService::syncFinished);
+    m_a->service.sync(m_b->store.fingerprint(), m_vaultId);
+    m_b->service.sync(m_a->store.fingerprint(), m_vaultId);
+    QTRY_VERIFY_WITH_TIMEOUT(doneA.count() == 1 && doneB.count() == 1, 20000);
+    // One of them may have to give up, but nothing is lost and the next time settles it
+    QVERIFY(syncNow(*m_a, *m_b) != Outcome::Failed);
+    QCOMPARE(m_a->hash(), m_b->hash());
+    const QStringList all{QStringLiteral("First"), QStringLiteral("Laptop"), QStringLiteral("Mac")};
+    QCOMPARE(m_a->titles(), all);
+}
+
+void TestSync::testConnectionLostHalfway()
+{
+    pairThem();
+    const auto before = m_b->hash();
+    // A paired device whose connection ends in the middle of the file
+    QSslSocket socket;
+    socket.setSslConfiguration(SyncChannel::configuration(m_a->store.certificate(), m_a->store.privateKey()));
+    socket.connectToHostEncrypted(QStringLiteral("127.0.0.1"), m_b->service.port());
+    QTRY_VERIFY(socket.isEncrypted());
+    const auto send = [&socket](const QByteArray& json) {
+        socket.write(QByteArray::fromHex(QByteArray::number(json.size(), 16).rightJustified(8, '0')) + json);
+    };
+    send(R"({"type":"hello","versions":[1],"name":"Laptop"})");
+    QTRY_VERIFY(socket.bytesAvailable() > 0);
+    QByteArray file;
+    QVERIFY(SyncStore::readFile(m_a->vault, &file, nullptr));
+    send(R"({"type":"put","id":")" + m_vaultId.toLatin1() + R"(","expected":")" + before.toLatin1() + R"(","sha256":")"
+         + SyncStore::sha256(file).toLatin1() + R"(","size":)" + QByteArray::number(file.size()) + "}");
+    socket.write(file.left(file.size() / 2));
+    QTRY_COMPARE(socket.bytesToWrite() + socket.encryptedBytesToWrite(), 0);
+    socket.abort();
+    QTest::qWait(200);
+    QCOMPARE(m_b->hash(), before);
+    QCOMPARE(m_b->backups(), 0);
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
 }
 
 void TestSync::testRefusals()
