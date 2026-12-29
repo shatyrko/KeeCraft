@@ -1,5 +1,15 @@
 # Release Notes
 
+## 2.8.1
+
+- Versions are plain numbers from now on.
+- **Sync works only while the vault is unlocked on both devices.** So every file that arrives is checked before it replaces anything: the right vault, the same password, and not damaged.
+- Sync has been reviewed for security. A paired device that misbehaves can no longer push out the good backups, bring back an old version, replace a vault with another one, or send a file that uses up the memory. A stranger in the network can no longer block sync or pairing.
+- Fixed: a possible crash when the connection ended at a bad moment, and changes that could get lost if a vault was saved at the moment of a sync.
+- Fixed: Sync did nothing if there were unsaved changes and the page was still checking a device.
+- Besides the last 10 backups of a synced vault, the first one of each day is kept for 30 days.
+- Please update KeeCraft on all devices that sync with each other.
+
 ## 2.8.0-own.8
 
 - **Fixed:** entries that were permanently deleted in one copy of a vault came back when it was merged with another copy.
