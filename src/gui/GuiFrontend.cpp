@@ -166,7 +166,7 @@ void GuiFrontendRegistry::persistId(const QString& id)
 
 QString GuiFrontendRegistry::defaultAppId()
 {
-    return QStringLiteral("io.github.shatyrko.KeeCraft");
+    return QStringLiteral("io.github.shatyrko.KeeWarden");
 }
 
 QString GuiFrontendRegistry::sanitizeAppId(const QString& candidate)

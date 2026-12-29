@@ -45,8 +45,9 @@ check "layout of the code" clang-format --dry-run --Werror src/gui2/*.cpp src/gu
 check "risky code" ./scripts/dev/security-hygiene.sh --base "$base"
 check "licenses" licenses
 check "no old app name on screen" none_found -E '(tr|QStringLiteral)\("[^"]*(— KeePass|KeePassWM)"' -- src
+check "KeeCraft is not the name any more" none_found -i -E 'keecraft' -- src share README.md COPYING CMakeLists.txt .github
 check "no home folders" none_found -E '/home/[a-z][a-z0-9_-]+/' -- src/gui2 share scripts README.md ':!share/translations' ':!share/wizard'
 check "shell scripts" scripts_parse
 check "no whitespace errors" git diff --check "$base"
-check "store description" xmllint --noout share/linux/io.github.shatyrko.KeeCraft.appdata.xml
+check "store description" xmllint --noout share/linux/io.github.shatyrko.KeeWarden.appdata.xml
 exit "$failed"

@@ -41,7 +41,7 @@
 namespace
 {
     // The repository with the releases, as "owner/name" on GitHub. Without one nothing is asked for.
-    const QString Repository = QStringLiteral("shatyrko/KeeCraft-linux");
+    const QString Repository = QStringLiteral("shatyrko/KeeWarden-linux");
 
     constexpr int TimeoutMs = 15000;
 
@@ -164,7 +164,7 @@ void UpdateView::check()
         m_check->setEnabled(false);
         QNetworkRequest request{QUrl(m_address)};
         // Nothing about this computer or the vault goes along
-        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("KeeCraft"));
+        request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("KeeWarden"));
         request.setRawHeader("Accept", "application/vnd.github+json");
         request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
         request.setTransferTimeout(TimeoutMs);
@@ -208,7 +208,7 @@ void UpdateView::showAnswer()
     }
     const auto name = latest.startsWith(QLatin1Char('v'), Qt::CaseInsensitive) ? latest.mid(1) : latest;
     if (compareVersions(current, latest) >= 0) {
-        setState(QStringLiteral("dialog-ok"), tr("KeeCraft is up to date"), tr("You have version %1.").arg(current));
+        setState(QStringLiteral("dialog-ok"), tr("KeeWarden is up to date"), tr("You have version %1.").arg(current));
         return;
     }
     const QUrl page(release.value(QLatin1String("html_url")).toString());

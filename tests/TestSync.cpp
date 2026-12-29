@@ -863,8 +863,8 @@ void TestSync::testWrongAddressIsOnlyAHint()
 
 void TestSync::testDiscovery()
 {
-    if (!qEnvironmentVariableIsSet("KEECRAFT_TEST_DISCOVERY")) {
-        QSKIP("Announces something in the real network, so only if KEECRAFT_TEST_DISCOVERY is set");
+    if (!qEnvironmentVariableIsSet("KEEWARDEN_TEST_DISCOVERY")) {
+        QSKIP("Announces something in the real network, so only if KEEWARDEN_TEST_DISCOVERY is set");
     }
     SyncDiscovery one;
     SyncDiscovery two;
@@ -872,8 +872,8 @@ void TestSync::testDiscovery()
     const auto idOne = m_a->store.fingerprint();
     const auto idTwo = m_b->store.fingerprint();
     // The same name twice, as with two computers called "laptop"
-    QVERIFY(one.announce(QStringLiteral("KeeCraft Test"), idOne, m_a->service.port()));
-    QVERIFY(two.announce(QStringLiteral("KeeCraft Test"), idTwo, m_b->service.port(), QStringLiteral("panda")));
+    QVERIFY(one.announce(QStringLiteral("KeeWarden Test"), idOne, m_a->service.port()));
+    QVERIFY(two.announce(QStringLiteral("KeeWarden Test"), idTwo, m_b->service.port(), QStringLiteral("panda")));
     const auto find = [&one](const QString& id) {
         for (const auto& device : one.devices()) {
             if (id.startsWith(device.idStart)) {

@@ -26,13 +26,13 @@
 
 #include <functional>
 
-// The connection to the widget in the desktop's bar (share/noctalia/keecraft). The widget asks over the session bus for
-// names to list and for something to be copied; the app does the copying, so no password ever goes to the widget. It
-// is on the bus only while the widget is switched on.
+// The connection to the widget in the desktop's bar (share/noctalia/keewarden). The widget asks over the session bus
+// for names to list and for something to be copied; the app does the copying, so no password ever goes to the widget.
+// It is on the bus only while the widget is switched on.
 class BarService final : public QObject
 {
     Q_OBJECT
-    Q_CLASSINFO("D-Bus Interface", "org.keecraft.Bar")
+    Q_CLASSINFO("D-Bus Interface", "org.keewarden.Bar")
 
 public:
     struct Hooks

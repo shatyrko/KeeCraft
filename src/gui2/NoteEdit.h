@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_NOTEEDIT_H
-#define KEECRAFT_NOTEEDIT_H
+#ifndef KEEWARDEN_NOTEEDIT_H
+#define KEEWARDEN_NOTEEDIT_H
 
 #include "NoteMarkdown.h"
 
@@ -121,4 +121,4 @@ private:
     QPoint m_pressed;
 };
 
-#endif // KEECRAFT_NOTEEDIT_H
+#endif // KEEWARDEN_NOTEEDIT_H

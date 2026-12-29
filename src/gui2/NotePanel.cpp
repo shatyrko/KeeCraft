@@ -617,7 +617,7 @@ QByteArray NotePanel::pdf(const QString& title, const QString& markdown)
     buffer.open(QIODevice::WriteOnly);
     QPdfWriter writer(&buffer);
     writer.setTitle(title);
-    writer.setCreator(QStringLiteral("KeeCraft"));
+    writer.setCreator(QStringLiteral("KeeWarden"));
     writer.setPageSize(QPageSize(QLocale::system().measurementSystem() == QLocale::ImperialUSSystem ? QPageSize::Letter
                                                                                                     : QPageSize::A4));
     writer.setPageMargins(QMarginsF(18, 18, 18, 18), QPageLayout::Millimeter);

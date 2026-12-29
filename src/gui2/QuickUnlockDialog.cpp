@@ -59,7 +59,7 @@ QuickUnlockDialog::QuickUnlockDialog(bool allowScreenCapture, QWidget* parent)
     setAttribute(Qt::WA_DeleteOnClose);
     setAttribute(Qt::WA_X11BypassTransientForHint);
     setWindowFlags((windowFlags() | Qt::Dialog | Qt::WindowStaysOnTopHint) & ~Qt::WindowContextHelpButtonHint);
-    setWindowTitle(tr("Unlock for Auto-Type — KeeCraft"));
+    setWindowTitle(tr("Unlock for Auto-Type — KeeWarden"));
     setWindowIcon(icons()->applicationIcon());
 
     auto* outerLayout = new QVBoxLayout(this);
@@ -106,7 +106,7 @@ QuickUnlockDialog::QuickUnlockDialog(bool allowScreenCapture, QWidget* parent)
     m_openAppButton->setObjectName(QStringLiteral("quickUnlockOpenAppButton"));
     m_openAppButton->setProperty("role", QStringLiteral("subtleAction"));
     m_openAppButton->setAutoDefault(false);
-    m_openAppButton->setToolTip(tr("Open the full KeeCraft window instead"));
+    m_openAppButton->setToolTip(tr("Open the full KeeWarden window instead"));
     headerRow->addWidget(m_openAppButton, 0, Qt::AlignTop);
 
     cardLayout->addLayout(headerRow);
@@ -341,7 +341,7 @@ void QuickUnlockDialog::configure(const QString& databasePath,
 
 void QuickUnlockDialog::setHeading(const QString& title)
 {
-    setWindowTitle(tr("%1 — KeeCraft").arg(title));
+    setWindowTitle(tr("%1 — KeeWarden").arg(title));
     m_titleLabel->setText(title);
 }
 

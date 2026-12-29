@@ -35,8 +35,8 @@ while [[ $# -gt 0 ]]; do
         cat <<'EOF'
 Usage: ./scripts/dev/build-appimage.sh [--build-dir <dir>] [--output <path>] [--cache-dir <dir>] [--skip-gui-smoke]
 
-Packages a built KeeCraft tree into a self-contained single-file x86_64
-Type-2 AppImage with isolated io.github.shatyrko.KeeCraft desktop metadata,
+Packages a built KeeWarden tree into a self-contained single-file x86_64
+Type-2 AppImage with isolated io.github.shatyrko.KeeWarden desktop metadata,
 Qt6 Wayland + XCB plugins, and pinned SHA-256-verified appimagetool/runtime.
 EOF
         exit 0
@@ -49,7 +49,7 @@ EOF
 done
 
 if [[ -z "$OUTPUT" ]]; then
-    OUTPUT="$REPO_ROOT/KeeCraft-local-x86_64.AppImage"
+    OUTPUT="$REPO_ROOT/KeeWarden-local-x86_64.AppImage"
 fi
 OUTPUT="$(realpath -m "$OUTPUT")"
 BUILD_DIR="$(realpath "$BUILD_DIR")"
@@ -94,18 +94,18 @@ echo "Installing $BUILD_DIR into $APPDIR/usr..."
 cmake --install "$BUILD_DIR" --prefix "$APPDIR/usr"
 
 # The AppImage has its own menu entry below.
-rm -f "$APPDIR/usr/share/applications/io.github.shatyrko.KeeCraft.desktop"
+rm -f "$APPDIR/usr/share/applications/io.github.shatyrko.KeeWarden.desktop"
 mkdir -p "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/scalable/apps"
 
-cat >"$APPDIR/io.github.shatyrko.KeeCraft.desktop" <<'EOF'
+cat >"$APPDIR/io.github.shatyrko.KeeWarden.desktop" <<'EOF'
 [Desktop Entry]
-Name=KeeCraft
+Name=KeeWarden
 GenericName=Password Manager
 Comment=Password manager for KeePass vaults
 Exec=AppRun %f
 TryExec=AppRun
-Icon=keecraft
-StartupWMClass=io.github.shatyrko.KeeCraft
+Icon=keewarden
+StartupWMClass=io.github.shatyrko.KeeWarden
 StartupNotify=true
 Terminal=false
 Type=Application
@@ -117,19 +117,19 @@ X-GNOME-SingleWindow=true
 Keywords=security;privacy;password-manager;yubikey;password;keepass;modern;
 EOF
 
-cp "$APPDIR/io.github.shatyrko.KeeCraft.desktop" "$APPDIR/usr/share/applications/io.github.shatyrko.KeeCraft.desktop"
+cp "$APPDIR/io.github.shatyrko.KeeWarden.desktop" "$APPDIR/usr/share/applications/io.github.shatyrko.KeeWarden.desktop"
 if command -v desktop-file-validate >/dev/null 2>&1; then
-    desktop-file-validate "$APPDIR/io.github.shatyrko.KeeCraft.desktop"
+    desktop-file-validate "$APPDIR/io.github.shatyrko.KeeWarden.desktop"
 fi
 
 ICON_SVG="$REPO_ROOT/share/icons/application/scalable/apps/keepassxc.svg"
-cp "$ICON_SVG" "$APPDIR/keecraft.svg"
+cp "$ICON_SVG" "$APPDIR/keewarden.svg"
 cp "$ICON_SVG" "$APPDIR/.DirIcon"
-cp "$ICON_SVG" "$APPDIR/usr/share/icons/hicolor/scalable/apps/keecraft.svg"
+cp "$ICON_SVG" "$APPDIR/usr/share/icons/hicolor/scalable/apps/keewarden.svg"
 if [[ -f "$APPDIR/usr/share/icons/hicolor/256x256/apps/keepassxc.png" ]]; then
     mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
     cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/keepassxc.png" \
-        "$APPDIR/usr/share/icons/hicolor/256x256/apps/keecraft.png"
+        "$APPDIR/usr/share/icons/hicolor/256x256/apps/keewarden.png"
 fi
 
 install -m 0755 "$SCRIPT_DIR/appimage-modern-apprun.sh" "$APPDIR/AppRun"
@@ -361,8 +361,8 @@ PY
 STUB_DIR="$WORK_DIR/launcher-test"
 mkdir -p "$STUB_DIR/usr/bin"
 printf '#!/bin/sh\necho proxy\n' >"$STUB_DIR/usr/bin/keepassxc-proxy"
-printf '#!/bin/sh\necho gui\n' >"$STUB_DIR/usr/bin/keecraft"
-chmod 0755 "$STUB_DIR/usr/bin/keepassxc-proxy" "$STUB_DIR/usr/bin/keecraft"
+printf '#!/bin/sh\necho gui\n' >"$STUB_DIR/usr/bin/keewarden"
+chmod 0755 "$STUB_DIR/usr/bin/keepassxc-proxy" "$STUB_DIR/usr/bin/keewarden"
 for browser_args in \
     "/path/to/native-host.json keepassxc-browser@keepassxc.org" \
     "chrome-extension://mmcienfgemainnfncakgjkfbjjnihbnh/"; do
@@ -377,27 +377,47 @@ for browser_args in \
 done
 echo "OK [launcher]: browser extensions reach the proxy."
 
-# The first start copies the settings from before the app was renamed. Later starts must not copy them again.
+# The first start copies the settings and paired devices from before the app was renamed. Later starts must not copy them again.
 run_launcher_stub() {
-    env -u CHROME_WRAPPER -u MOZ_LAUNCHED_CHILD -u ARGV0 -u XDG_RUNTIME_DIR \
-        HOME="$STUB_DIR" XDG_CONFIG_HOME="$STUB_DIR/config" APPDIR="$STUB_DIR" "$APPDIR/AppRun" >/dev/null
+    env -u CHROME_WRAPPER -u MOZ_LAUNCHED_CHILD -u ARGV0 -u XDG_RUNTIME_DIR HOME="$STUB_DIR" \
+        XDG_CONFIG_HOME="$STUB_DIR/$1/config" XDG_DATA_HOME="$STUB_DIR/$1/data" APPDIR="$STUB_DIR" "$APPDIR/AppRun" >/dev/null
 }
-mkdir -p "$STUB_DIR/config/keepasswm/wordlists"
-echo "old settings" >"$STUB_DIR/config/keepasswm/keepassxc.ini"
-echo "words" >"$STUB_DIR/config/keepasswm/wordlists/custom.txt"
-run_launcher_stub
-if ! diff -r "$STUB_DIR/config/keepasswm" "$STUB_DIR/config/keecraft"; then
-    echo "ERROR: AppRun did not copy the settings from before the rename." >&2
+for old_name in keecraft keepasswm; do
+    old_config="$STUB_DIR/$old_name/config/$old_name"
+    new_config="$STUB_DIR/$old_name/config/keewarden"
+    old_data="$STUB_DIR/$old_name/data/$old_name"
+    new_data="$STUB_DIR/$old_name/data/keewarden"
+    mkdir -p "$old_config/wordlists" "$old_data/sync"
+    chmod 0700 "$old_data/sync"
+    echo "old settings" >"$old_config/keepassxc.ini"
+    echo "words" >"$old_config/wordlists/custom.txt"
+    echo "old key" >"$old_data/sync/device.key"
+    chmod 0600 "$old_data/sync/device.key"
+    run_launcher_stub "$old_name"
+    if ! diff -r "$old_config" "$new_config" || ! diff -r "$old_data" "$new_data" \
+        || [[ "$(stat -c %a "$new_data/sync" "$new_data/sync/device.key" | xargs)" != "700 600" ]]; then
+        echo "ERROR: AppRun did not copy everything from $old_name." >&2
+        exit 1
+    fi
+    echo "new settings" >"$new_config/keepassxc.ini"
+    echo "new key" >"$new_data/sync/device.key"
+    run_launcher_stub "$old_name"
+    if [[ "$(cat "$new_config/keepassxc.ini" "$new_data/sync/device.key" | xargs)" != "new settings new key" ]] \
+        || [[ "$(cat "$old_config/keepassxc.ini" "$old_data/sync/device.key" | xargs)" != "old settings old key" ]]; then
+        echo "ERROR: AppRun changed something that was already in use." >&2
+        exit 1
+    fi
+done
+# Someone who had both keeps the newer one
+mkdir -p "$STUB_DIR/both/config/keecraft" "$STUB_DIR/both/config/keepasswm"
+echo "newer" >"$STUB_DIR/both/config/keecraft/keepassxc.ini"
+echo "older" >"$STUB_DIR/both/config/keepasswm/keepassxc.ini"
+run_launcher_stub both
+if [[ "$(cat "$STUB_DIR/both/config/keewarden/keepassxc.ini")" != "newer" ]]; then
+    echo "ERROR: AppRun did not prefer the newer settings." >&2
     exit 1
 fi
-echo "new settings" >"$STUB_DIR/config/keecraft/keepassxc.ini"
-run_launcher_stub
-if [[ "$(cat "$STUB_DIR/config/keecraft/keepassxc.ini")" != "new settings" ]] \
-    || [[ "$(cat "$STUB_DIR/config/keepasswm/keepassxc.ini")" != "old settings" ]]; then
-    echo "ERROR: AppRun changed settings that were already in use." >&2
-    exit 1
-fi
-echo "OK [launcher]: settings from before the rename are copied once."
+echo "OK [launcher]: settings and paired devices from before the rename are copied once."
 
 mkdir -p "$(dirname "$OUTPUT")"
 rm -f "$OUTPUT"

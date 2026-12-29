@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_NOTEPANEL_H
-#define KEECRAFT_NOTEPANEL_H
+#ifndef KEEWARDEN_NOTEPANEL_H
+#define KEEWARDEN_NOTEPANEL_H
 
 #include <QWidget>
 #include <functional>
@@ -98,4 +98,4 @@ private:
     QLineEdit* m_linkText;
 };
 
-#endif // KEECRAFT_NOTEPANEL_H
+#endif // KEEWARDEN_NOTEPANEL_H

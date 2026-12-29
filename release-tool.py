@@ -558,7 +558,7 @@ class Check(Command):
 
     @staticmethod
     def check_app_stream_info(version, cwd=None):
-        appstream = Path('share/linux/io.github.shatyrko.KeeCraft.appdata.xml')
+        appstream = Path('share/linux/io.github.shatyrko.KeeWarden.appdata.xml')
         if cwd:
             appstream = Path(cwd) / appstream
         if not appstream.is_file():
@@ -997,7 +997,7 @@ class Build(Command):
             f'appimagetool-{platform_target}.AppImage',
             docker_args, fix_binfmt)
         install_prefix = app_dir / install_prefix.lstrip('/')
-        desktop_file = install_prefix / 'share/applications/io.github.shatyrko.KeeCraft.desktop'
+        desktop_file = install_prefix / 'share/applications/io.github.shatyrko.KeeWarden.desktop'
         icon_file = install_prefix / 'share/icons/hicolor/256x256/apps/keepassxc.png'
         executables = (install_prefix / 'bin').glob('keepassxc*')
         app_run = src_dir / 'share/linux/appimage-apprun.sh'

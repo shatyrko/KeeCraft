@@ -6564,11 +6564,11 @@ void TestModernGui::testAutoTypeLockedQuickUnlockDialog()
 
     // A portal that refuses the app must not be reported as missing
     const QString reason = QStringLiteral("An app id is required");
-    const QString appId = QStringLiteral("io.github.shatyrko.KeeCraft");
+    const QString appId = QStringLiteral("io.github.shatyrko.KeeWarden");
     QVERIFY(GlobalShortcutsPortal::unavailableMessage(false, reason, appId).contains(QStringLiteral("not available")));
     const QString refused = GlobalShortcutsPortal::unavailableMessage(true, reason, appId);
     QVERIFY(refused.contains(reason));
-    QVERIFY(refused.contains(QStringLiteral("io.github.shatyrko.KeeCraft.desktop")));
+    QVERIFY(refused.contains(QStringLiteral("io.github.shatyrko.KeeWarden.desktop")));
     QVERIFY(!refused.contains(QStringLiteral("not available")));
     // The message box shows rich text, so text from the portal must be escaped
     QVERIFY(!GlobalShortcutsPortal::unavailableMessage(true, QStringLiteral("<b>x</b>"), appId)
@@ -7901,7 +7901,7 @@ namespace
 
     void shoot(QWidget* window, const QString& name)
     {
-        if (const auto folder = qEnvironmentVariable("KEECRAFT_TEST_SHOTS"); !folder.isEmpty()) {
+        if (const auto folder = qEnvironmentVariable("KEEWARDEN_TEST_SHOTS"); !folder.isEmpty()) {
             QTest::qWait(1500);
             window->grab().save(folder + QLatin1Char('/') + name + QStringLiteral(".png"));
         }
@@ -7928,7 +7928,7 @@ void TestModernGui::testNotePage()
     QCOMPARE(view->markdown(), note);
     // No card with the same text below
     QVERIFY(!m_window->findChild<QLabel*>(QStringLiteral("viewNotesValue")));
-    if (qEnvironmentVariableIsSet("KEECRAFT_TEST_SHOTS")) {
+    if (qEnvironmentVariableIsSet("KEEWARDEN_TEST_SHOTS")) {
         m_window->resize(1080, 1180);
         shoot(m_window.get(), QStringLiteral("note-view"));
         m_window->findChild<QAction*>(QStringLiteral("actionThemeDark"))->trigger();
@@ -7998,7 +7998,7 @@ void TestModernGui::testNotePage()
 
     // To a file
     QVERIFY(NotePanel::pdf(QStringLiteral("Travel"), changed).startsWith("%PDF"));
-    if (const auto folder = qEnvironmentVariable("KEECRAFT_TEST_SHOTS"); !folder.isEmpty()) {
+    if (const auto folder = qEnvironmentVariable("KEEWARDEN_TEST_SHOTS"); !folder.isEmpty()) {
         QFile file(folder + QStringLiteral("/note.pdf"));
         QVERIFY(file.open(QIODevice::WriteOnly)
                 && file.write(NotePanel::pdf(QStringLiteral("Travel plan"), changed)) > 0);
@@ -8608,7 +8608,7 @@ void TestModernGui::testTrayAndWidget()
         QTRY_VERIFY(m_window->isHidden());
         QVERIFY(host->isDatabaseOpened());
         auto* toggle = m_window->findChild<QAction*>(QStringLiteral("actionTrayToggle"));
-        QCOMPARE(toggle->text(), QStringLiteral("Open KeeCraft"));
+        QCOMPARE(toggle->text(), QStringLiteral("Open KeeWarden"));
         bar->Open(id.toString());
         QTRY_VERIFY(m_window->isVisible());
     }
@@ -8633,7 +8633,7 @@ void TestModernGui::testTrayAndWidget()
         };
         QuickUnlockDialog* dialog = nullptr;
         QTRY_VERIFY((dialog = findQuickUnlock()));
-        QCOMPARE(dialog->windowTitle(), QStringLiteral("Unlock Vault — KeeCraft"));
+        QCOMPARE(dialog->windowTitle(), QStringLiteral("Unlock Vault — KeeWarden"));
         dialog->findChild<QLineEdit*>(QStringLiteral("quickUnlockPasswordInput"))
             ->setText(QStringLiteral("disposable"));
         QTest::keyClick(dialog->findChild<QLineEdit*>(QStringLiteral("quickUnlockPasswordInput")), Qt::Key_Return);
@@ -8667,7 +8667,7 @@ void TestModernGui::testCheckForUpdates()
     getNetMgr()->setProxy(QNetworkProxy(QNetworkProxy::HttpProxy, QStringLiteral("127.0.0.1"), 1));
     const auto restoreProxy = qScopeGuard([&] { getNetMgr()->setProxy(oldProxy); });
     QCOMPARE(UpdateView::defaultAddress(),
-             QStringLiteral("https://api.github.com/repos/shatyrko/KeeCraft-linux/releases/latest"));
+             QStringLiteral("https://api.github.com/repos/shatyrko/KeeWarden-linux/releases/latest"));
 #endif
     action->trigger();
     auto* shown = m_window->findChild<UpdateView*>();
@@ -8714,7 +8714,7 @@ void TestModernGui::testCheckForUpdates()
     QCOMPARE(ask("200 OK", release("v99.1.0", "https://example.com/r")),
              QStringLiteral("Version 99.1.0 is available +page"));
     QCOMPARE(ask("200 OK", release("v99.1.0", "file:///etc/passwd")), QStringLiteral("Version 99.1.0 is available"));
-    QCOMPARE(ask("200 OK", release("v1.0.0", "https://example.com/r")), QStringLiteral("KeeCraft is up to date"));
+    QCOMPARE(ask("200 OK", release("v1.0.0", "https://example.com/r")), QStringLiteral("KeeWarden is up to date"));
     QCOMPARE(ask("404 Not Found", "{}"), QStringLiteral("No releases yet"));
     QCOMPARE(ask("200 OK", "<html>"), QStringLiteral("Could not look for updates"));
 #endif

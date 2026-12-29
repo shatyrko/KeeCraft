@@ -2062,7 +2062,7 @@ bool VaultSession::adoptDatabase(const QSharedPointer<Database>& database, QStri
 QString VaultSession::recoveryDirectory()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-           + QStringLiteral("/keecraft/recovery");
+           + QStringLiteral("/keewarden/recovery");
 }
 
 // Runs without a nested event loop, so nothing can change or drop the database halfway through.
@@ -2078,8 +2078,7 @@ QString VaultSession::writeRecoveryCopy(QString* error)
         setError(error, tr("Could not create the folder %1.").arg(directory.path()));
         return {};
     }
-    QFile::setPermissions(directory.path(),
-                          QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    QFile::setPermissions(directory.path(), QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
 
     auto name = QFileInfo(m_database->filePath()).completeBaseName();
     if (name.isEmpty()) {

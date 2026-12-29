@@ -1,11 +1,11 @@
 --!nonstrict
--- Bar icon: a key, dim while the vault is locked, crossed out while KeeCraft is not running, a check mark for a moment
--- after something was copied. Click: the panel. Right click: open KeeCraft. Middle click: lock the vault, or unlock it.
+-- Bar icon: a key, dim while the vault is locked, crossed out while KeeWarden is not running, a check mark for a moment
+-- after something was copied. Click: the panel. Right click: open KeeWarden. Middle click: lock the vault, or unlock it.
 local g = require("./common.luau")
 
 local shown = nil
 local checkTicks = 0
-local waitTicks = 0         -- KeeCraft was started from here: ask for the password as soon as it is up
+local waitTicks = 0         -- KeeWarden was started from here: ask for the password as soon as it is up
 
 local function show()
     local st = g.state()
@@ -19,8 +19,8 @@ local function show()
     if st == nil then return end
     barWidget.setGlyph(glyph)
     barWidget.setGlyphColor(checkTicks > 0 and "primary" or (unlocked and "on_surface" or "on_surface_variant/0.7"))
-    local name = st.vault ~= "" and st.vault or "KeeCraft"
-    barWidget.setTooltip(not running and "KeeCraft is not running" or (unlocked and name or name .. ", locked"))
+    local name = st.vault ~= "" and st.vault or "KeeWarden"
+    barWidget.setTooltip(not running and "KeeWarden is not running" or (unlocked and name or name .. ", locked"))
 end
 
 function update()

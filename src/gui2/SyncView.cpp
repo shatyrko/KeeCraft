@@ -420,12 +420,12 @@ void SyncView::updateMode()
             m_modeText->setText(tr("This vault is not synced."));
             break;
         case SyncStore::Mode::Internal:
-            m_modeText->setText(tr("KeeCraft syncs this vault with your paired devices when you press Sync. It has to "
+            m_modeText->setText(tr("KeeWarden syncs this vault with your paired devices when you press Sync. It has to "
                                    "be unlocked on both. Choose "
                                    "Internal on the other device too, for a copy of the same vault."));
             break;
         case SyncStore::Mode::External:
-            m_modeText->setText(tr("Syncthing or another program moves the file. KeeCraft only loads it again when it "
+            m_modeText->setText(tr("Syncthing or another program moves the file. KeeWarden only loads it again when it "
                                    "changes."));
             break;
         }

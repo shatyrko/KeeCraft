@@ -3,7 +3,10 @@
 ## Unreleased
 
 - About lists the people who wrote and translated KeePassXC, but no longer its donors.
-- The project moved to github.com/shatyrko/KeeCraft-linux. The old address still works.
+- **The app is now called KeeWarden** (before: KeeCraft). The program is `keewarden`, the app ID `io.github.shatyrko.KeeWarden` and the settings folder `~/.config/keewarden`. The first start of the AppImage copies the settings, paired devices and recovery copies from the folders of KeeCraft, which stay as they were.
+- The project moved to github.com/shatyrko/KeeWarden-linux. The old addresses still work.
+- With the built-in SSH agent, change `keecraft-ssh-agent.sock` to `keewarden-ssh-agent.sock` in `~/.ssh/config` and in `SSH_AUTH_SOCK`.
+- The Noctalia widget is now `shatyrko/keewarden`: install it again as its README says. If the desktop manages the Auto-Type shortcut, set it there again for KeeWarden.
 
 ## 2.8.1
 

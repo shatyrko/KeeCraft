@@ -95,7 +95,7 @@ endif()
 
 # Initialize project
 project(KeePassXC)
-set(APP_ID "io.github.shatyrko.KeeCraft")
+set(APP_ID "io.github.shatyrko.KeeWarden")
 
 # Retrieve git HEAD revision hash
 set(GIT_HEAD_OVERRIDE "" CACHE STRING "Manually set the Git HEAD hash when missing (eg, when no .git folder exists)")
@@ -420,7 +420,7 @@ elseif(APPLE AND WITH_APP_BUNDLE)
     add_definitions(-DWITH_APP_BUNDLE)
 else()
     include(GNUInstallDirs)
-    set(PROGNAME keecraft)
+    set(PROGNAME keewarden)
     set(CLI_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}")
     set(PROXY_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}")
     set(BIN_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}")

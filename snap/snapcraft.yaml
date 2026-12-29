@@ -17,7 +17,7 @@ compression: lzo
 apps:
   keepassxc:
     command: usr/bin/keepassxc
-    desktop: usr/share/applications/io.github.shatyrko.KeeCraft.desktop
+    desktop: usr/share/applications/io.github.shatyrko.KeeWarden.desktop
     extensions: [kde-neon-6]
     plugs:
       - home
@@ -61,7 +61,7 @@ parts:
   keepassxc:
     source: .
     plugin: cmake
-    parse-info: [usr/share/metainfo/io.github.shatyrko.KeeCraft.appdata.xml]
+    parse-info: [usr/share/metainfo/io.github.shatyrko.KeeWarden.appdata.xml]
     cmake-parameters:
       - -DCMAKE_BUILD_TYPE=Release
       - -DCMAKE_INSTALL_PREFIX=/usr

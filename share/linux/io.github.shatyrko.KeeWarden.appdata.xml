@@ -1,8 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <!-- Copyright 2026 Oleksiy Shatyrko -->
 <component type="desktop-application">
-  <id>io.github.shatyrko.KeeCraft</id>
-  <name>KeeCraft</name>
+  <id>io.github.shatyrko.KeeWarden</id>
+  <name>KeeWarden</name>
   <summary>Password manager for KeePass vaults</summary>
   <developer id="io.github.shatyrko">
     <name>Oleksiy Shatyrko</name>
@@ -10,12 +10,13 @@
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-2.0-only OR GPL-3.0-only</project_license>
   <description>
-    <p>KeeCraft keeps logins, one-time codes, passkeys and SSH keys in an encrypted file that stays where you put it.</p>
+    <p>KeeWarden keeps logins, one-time codes, passkeys and SSH keys in an encrypted file that stays where you put it.</p>
     <p>It has its own interface and is built on KeePassXC. Much of the code behind the interface comes from KeePassWM. It is not made or endorsed by either project.</p>
+    <p>Works with KeePass databases. Not connected to Bitwarden or KeePass.</p>
   </description>
-  <launchable type="desktop-id">io.github.shatyrko.KeeCraft.desktop</launchable>
-  <url type="homepage">https://github.com/shatyrko/KeeCraft-linux</url>
-  <url type="bugtracker">https://github.com/shatyrko/KeeCraft-linux/issues</url>
-  <url type="vcs-browser">https://github.com/shatyrko/KeeCraft-linux</url>
+  <launchable type="desktop-id">io.github.shatyrko.KeeWarden.desktop</launchable>
+  <url type="homepage">https://github.com/shatyrko/KeeWarden-linux</url>
+  <url type="bugtracker">https://github.com/shatyrko/KeeWarden-linux/issues</url>
+  <url type="vcs-browser">https://github.com/shatyrko/KeeWarden-linux</url>
   <content_rating type="oars-1.1"/>
 </component>

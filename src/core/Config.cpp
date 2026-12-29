@@ -303,8 +303,7 @@ int Config::savedScalePercent(const QString& localConfigFileName)
     if (!QFile::exists(fileName)) {
         return 0;
     }
-    const auto percent =
-        QSettings(fileName, QSettings::IniFormat).value(configStrings[GUI_ScalePercent].name).toInt();
+    const auto percent = QSettings(fileName, QSettings::IniFormat).value(configStrings[GUI_ScalePercent].name).toInt();
     return percent > 0 ? qBound(MinScalePercent, percent, MaxScalePercent) : 0;
 }
 
@@ -606,7 +605,7 @@ QPair<QString, QString> Config::defaultConfigFiles()
     localConfigPath = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
 #else
     // On case-sensitive Operating Systems, force use of lowercase app directories
-    configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/keecraft";
+    configPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/keewarden";
     // Qt does not support XDG_STATE_HOME yet, change this once XDG_STATE_HOME is added
     // TODO: Replace with QStandardPaths::StateLocation when we move to Qt 6.7 as min version (Ubuntu Resolute).
     QString xdgStateHome = QFile::decodeName(qgetenv("XDG_STATE_HOME"));
@@ -617,7 +616,7 @@ QPair<QString, QString> Config::defaultConfigFiles()
         xdgStateHome = QDir::homePath() + "/.local/state";
     }
 
-    localConfigPath = xdgStateHome + "/keecraft";
+    localConfigPath = xdgStateHome + "/keewarden";
 #endif
 
     QString suffix;

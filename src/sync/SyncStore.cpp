@@ -99,7 +99,7 @@ SyncStore::SyncStore(const QString& directory)
 
 QString SyncStore::defaultDirectory()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/keecraft/sync");
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/keewarden/sync");
 }
 
 void SyncStore::load()
@@ -242,7 +242,7 @@ QString SyncStore::fingerprintOf(const QByteArray& certificateDer)
 
 QString SyncStore::deviceName() const
 {
-    return m_deviceName.isEmpty() ? QStringLiteral("KeeCraft") : m_deviceName;
+    return m_deviceName.isEmpty() ? QStringLiteral("KeeWarden") : m_deviceName;
 }
 
 QString SyncStore::deviceIcon() const

@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_SYNCNAME_H
-#define KEECRAFT_SYNCNAME_H
+#ifndef KEEWARDEN_SYNCNAME_H
+#define KEEWARDEN_SYNCNAME_H
 
 #include <QString>
 #include <QStringList>
@@ -38,4 +38,4 @@ namespace SyncName
     QString picture(const QString& icon);
 } // namespace SyncName
 
-#endif // KEECRAFT_SYNCNAME_H
+#endif // KEEWARDEN_SYNCNAME_H

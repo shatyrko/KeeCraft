@@ -17,4 +17,4 @@ fi
 # Own temporary folder, so it runs next to the installed app instead of handing over to it
 mkdir -p -m 700 "$here/tmp"; export TMPDIR="$here/tmp"
 # The installed desktop file gives the window its name and icon in the taskbar and the switcher
-cd "$here/../build" && exec ./src/keecraft --app-id io.github.shatyrko.KeeCraft --config "$here/settings.ini" --localconfig "$here/local.ini" "$here/Demo.kdbx"
+cd "$here/../build" && exec ./src/keewarden --app-id io.github.shatyrko.KeeWarden --config "$here/settings.ini" --localconfig "$here/local.ini" "$here/Demo.kdbx"

@@ -4,7 +4,7 @@
 -- them. Every copy closes the panel so it can be pasted at once.
 local g = require("./common.luau")
 
-local answer = nil          -- what KeeCraft said last
+local answer = nil          -- what KeeWarden said last
 local query = ""
 local selected = 1
 local message = nil
@@ -42,7 +42,7 @@ local function copied(value)
         panel.close()
         return
     end
-    message = value and value.text or "KeeCraft does not answer."
+    message = value and value.text or "KeeWarden does not answer."
     render()
 end
 
@@ -62,7 +62,7 @@ local function showMenu(entry)
     table.insert(items, { id = "password", label = GLYPHS[entry.type] and "Copy" or "Copy Password" })
     if entry.totp then table.insert(items, { id = "totp", label = "Copy One-Time Code" }) end
     table.insert(items, { kind = "separator" })
-    table.insert(items, { id = "open", label = "Show in KeeCraft" })
+    table.insert(items, { id = "open", label = "Show in KeeWarden" })
     panel.openContextMenu({ onActivate = "onEntryMenu", context = entry.id, items = items })
 end
 
@@ -104,7 +104,7 @@ end
 local function header(st, unlocked)
     local items = {
         ui.glyph({ name = unlocked and "lock-open" or "lock", size = 16, color = "on_surface_variant" }),
-        ui.label({ text = st.vault ~= "" and st.vault or "KeeCraft", fontWeight = "bold", flexGrow = 1, maxLines = 1 }),
+        ui.label({ text = st.vault ~= "" and st.vault or "KeeWarden", fontWeight = "bold", flexGrow = 1, maxLines = 1 }),
     }
     if st.running then
         table.insert(items, iconButton("new", "wand", "Copy a new password", function() g.call("Generate", {}, copied) end))
@@ -115,7 +115,7 @@ local function header(st, unlocked)
             g.call("Lock", {})
         end))
     end
-    table.insert(items, iconButton("open", "external-link", "Open KeeCraft", function()
+    table.insert(items, iconButton("open", "external-link", "Open KeeWarden", function()
         panel.close()
         g.open()
     end))
@@ -143,7 +143,7 @@ render = function()
     local unlocked = st.running and answer ~= nil and answer.unlocked
     local children = { header(st, unlocked) }
     if not st.running or answer == nil then
-        table.insert(children, notice("KeeCraft is not running.", "Start KeeCraft", function()
+        table.insert(children, notice("KeeWarden is not running.", "Start KeeWarden", function()
             panel.close()
             g.open()
         end))

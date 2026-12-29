@@ -183,8 +183,9 @@ void GlobalShortcutsPortal::configureShortcuts()
         }
 
         // Portal v1 (e.g. GNOME): no reconfiguration API, direct the user to system settings
-        const QString appId = QGuiApplication::desktopFileName().isEmpty() ? QStringLiteral("io.github.shatyrko.KeeCraft")
-                                                                           : QGuiApplication::desktopFileName();
+        const QString appId = QGuiApplication::desktopFileName().isEmpty()
+                                  ? QStringLiteral("io.github.shatyrko.KeeWarden")
+                                  : QGuiApplication::desktopFileName();
         MessageBox::information(
             parentWidget,
             tr("KeePassXC - Global Shortcuts"),

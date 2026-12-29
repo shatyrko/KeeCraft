@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_SYNCDISCOVERY_H
-#define KEECRAFT_SYNCDISCOVERY_H
+#ifndef KEEWARDEN_SYNCDISCOVERY_H
+#define KEEWARDEN_SYNCDISCOVERY_H
 
 #include <QHash>
 #include <QObject>
@@ -72,4 +72,4 @@ private:
     QHash<QString, Device> m_devices; // By interface, protocol and name
 };
 
-#endif // KEECRAFT_SYNCDISCOVERY_H
+#endif // KEEWARDEN_SYNCDISCOVERY_H

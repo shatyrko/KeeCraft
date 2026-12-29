@@ -1,7 +1,7 @@
-KeeCraft - https://github.com/shatyrko/KeeCraft-linux
+KeeWarden - https://github.com/shatyrko/KeeWarden-linux
 Copyright (C) 2026 Oleksiy Shatyrko
 
-KeeCraft is a modified version of KeePassWM and KeePassXC. It is based on
+KeeWarden is a modified version of KeePassWM and KeePassXC. It is based on
 KeePassWM at commit 7329a4ce93b88911f751ace93be349d66de9a887 and was changed from
 December 2026 on. RELEASE_NOTES.md and the git history list the changes.
 
@@ -24,9 +24,9 @@ GNU General Public License for more details.
 --------------------------------------------------------------------
 
 Format-Specification: http://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: KeeCraft
-Upstream-Contact: https://github.com/shatyrko/KeeCraft-linux/issues
-Source: https://github.com/shatyrko/KeeCraft-linux
+Upstream-Name: KeeWarden
+Upstream-Contact: https://github.com/shatyrko/KeeWarden-linux/issues
+Source: https://github.com/shatyrko/KeeWarden-linux
 
 Copyright: 2010-2012, Felix Geyer <debfx@fobos.de>
            2011-2012, Florian Geyer <blueice@fobos.de>
@@ -39,7 +39,7 @@ Copyright: 2010-2012, Felix Geyer <debfx@fobos.de>
            2013, David Faure <faure@kde.org>
            2016-2026, KeePassXC Team <team@keepassxc.org>
            2026, wmdanor (KeePassWM)
-           2026, Oleksiy Shatyrko (KeeCraft)
+           2026, Oleksiy Shatyrko (KeeWarden)
 License: GPL-2 or GPL-3
 
 Comment: The "KeePassXC Team" in every copyright notice is formed by the following people:

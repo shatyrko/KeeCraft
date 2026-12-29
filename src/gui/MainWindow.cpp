@@ -78,7 +78,7 @@
 #include "mainwindowadaptor.h"
 #endif
 
-const QString MainWindow::BaseWindowTitle = "KeeCraft";
+const QString MainWindow::BaseWindowTitle = "KeeWarden";
 
 MainWindow* g_MainWindow = nullptr;
 MainWindow* getMainWindow()

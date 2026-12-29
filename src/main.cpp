@@ -148,10 +148,10 @@ int main(int argc, char** argv)
     }
     // don't set organizationName as that changes the return value of
     // QStandardPaths::writableLocation(QDesktopServices::DataLocation)
-    Application::setApplicationName("KeeCraft");
+    Application::setApplicationName("KeeWarden");
     Application::setApplicationVersion(KEEPASSXC_VERSION);
     const QString customDisplayName = qEnvironmentVariable("KEEPASSXC_APP_NAME").trimmed();
-    QGuiApplication::setApplicationDisplayName(customDisplayName.isEmpty() ? QStringLiteral("KeeCraft")
+    QGuiApplication::setApplicationDisplayName(customDisplayName.isEmpty() ? QStringLiteral("KeeWarden")
                                                                            : customDisplayName);
     app.setProperty("KPXC_QUALIFIED_APPNAME", appId);
 
@@ -164,7 +164,7 @@ int main(int argc, char** argv)
     }
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QObject::tr("KeeCraft - password manager for KeePass vaults"));
+    parser.setApplicationDescription(QObject::tr("KeeWarden - password manager for KeePass vaults"));
     parser.addPositionalArgument(
         "filename(s)", QObject::tr("filenames of the password databases to open (*.kdbx)"), "[filename(s)]");
 
@@ -250,13 +250,13 @@ int main(int argc, char** argv)
                 app.sendFileNamesToRunningInstance(fileNames);
             }
 
-            qWarning() << QObject::tr("Another instance of KeeCraft is already running.").toUtf8().constData();
+            qWarning() << QObject::tr("Another instance of KeeWarden is already running.").toUtf8().constData();
         }
         return EXIT_SUCCESS;
     }
 
     if (parser.isSet(lockOption)) {
-        qWarning() << QObject::tr("KeeCraft is not running. No open database to lock").toUtf8().constData();
+        qWarning() << QObject::tr("KeeWarden is not running. No open database to lock").toUtf8().constData();
 
         // still return with EXIT_SUCCESS because when used within a script for ensuring that there is no unlocked
         // keepass database (e.g. screen locking) we can consider it as successful
@@ -267,7 +267,7 @@ int main(int argc, char** argv)
         QString error = QObject::tr("Fatal error while testing the cryptographic functions.");
         error.append("\n");
         error.append(Crypto::errorString());
-        MessageBox::critical(nullptr, QObject::tr("KeeCraft - Error"), error);
+        MessageBox::critical(nullptr, QObject::tr("KeeWarden - Error"), error);
         return EXIT_FAILURE;
     }
 

@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_SYNCFILE_H
-#define KEECRAFT_SYNCFILE_H
+#ifndef KEEWARDEN_SYNCFILE_H
+#define KEEWARDEN_SYNCFILE_H
 
 #include <QByteArray>
 #include <optional>
@@ -39,4 +39,4 @@ namespace SyncFile
     bool isAcceptable(const QByteArray& file, const QByteArray& current);
 } // namespace SyncFile
 
-#endif // KEECRAFT_SYNCFILE_H
+#endif // KEEWARDEN_SYNCFILE_H

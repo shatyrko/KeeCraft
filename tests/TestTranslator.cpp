@@ -32,10 +32,10 @@ void TestTranslator::testAppName_data()
     QTest::addColumn<QString>("expected");
 
     const QByteArray quit("Quit KeePassXC");
-    QTest::newRow("English") << "en_US" << QByteArray("MainWindow") << quit << "Quit KeeCraft";
-    QTest::newRow("Translated") << "de" << QByteArray("MainWindow") << quit << "KeeCraft beenden";
+    QTest::newRow("English") << "en_US" << QByteArray("MainWindow") << quit << "Quit KeeWarden";
+    QTest::newRow("Translated") << "de" << QByteArray("MainWindow") << quit << "KeeWarden beenden";
     QTest::newRow("Not in the translation files")
-        << "de" << QByteArray("MainWindow") << QByteArray("New KeePassXC text") << "New KeeCraft text";
+        << "de" << QByteArray("MainWindow") << QByteArray("New KeePassXC text") << "New KeeWarden text";
     QTest::newRow("Other text") << "en_US" << QByteArray("MainWindow") << QByteArray("&Settings") << "&Settings";
 
     const QByteArray extension("This is required for accessing your databases with KeePassXC-Browser");

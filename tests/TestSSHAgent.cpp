@@ -397,9 +397,9 @@ void TestSSHAgent::testManagedAgentLifecycle()
     });
 
     const QVariant oldAppId = qApp->property("KPXC_QUALIFIED_APPNAME");
-    qApp->setProperty("KPXC_QUALIFIED_APPNAME", QStringLiteral("io.github.shatyrko.KeeCraft"));
+    qApp->setProperty("KPXC_QUALIFIED_APPNAME", QStringLiteral("io.github.shatyrko.KeeWarden"));
     const auto restoreAppId = qScopeGuard([oldAppId] { qApp->setProperty("KPXC_QUALIFIED_APPNAME", oldAppId); });
-    QCOMPARE(ManagedSSHAgent::socketFileNameForCurrentApp(), QStringLiteral("keecraft-ssh-agent.sock"));
+    QCOMPARE(ManagedSSHAgent::socketFileNameForCurrentApp(), QStringLiteral("keewarden-ssh-agent.sock"));
 
     SSHAgent agent;
     const auto cleanupAgent = qScopeGuard([&agent] {

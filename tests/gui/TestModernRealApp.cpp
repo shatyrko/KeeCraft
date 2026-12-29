@@ -221,7 +221,7 @@ namespace
                     return false;
                 }
             }
-            appId = QStringLiteral("io.github.shatyrko.KeeCraft.E2E.%1").arg(tag);
+            appId = QStringLiteral("io.github.shatyrko.KeeWarden.E2E.%1").arg(tag);
             return true;
         }
 
@@ -529,7 +529,7 @@ void TestModernRealApp::initTestCase()
     QVERIFY(Crypto::init());
 
     const QDir appDir(QCoreApplication::applicationDirPath());
-    m_keepassxcBin = appDir.absoluteFilePath(QStringLiteral("../../src/keecraft"));
+    m_keepassxcBin = appDir.absoluteFilePath(QStringLiteral("../../src/keewarden"));
     m_cliBin = appDir.absoluteFilePath(QStringLiteral("../../src/cli/keepassxc-cli"));
     m_proxyBin = appDir.absoluteFilePath(QStringLiteral("../../src/proxy/keepassxc-proxy"));
 
@@ -594,9 +594,9 @@ void TestModernRealApp::testUnlockSearchCopyAndLockIpc()
 
     const auto win = waitForVisibleWindow(app.processId(), QStringLiteral("vault-e2e"));
     QVERIFY2(!win.id.isEmpty(),
-             qPrintable(QStringLiteral("Real KeeCraft window did not appear. stderr:\n%1")
+             qPrintable(QStringLiteral("Real KeeWarden window did not appear. stderr:\n%1")
                             .arg(QString::fromUtf8(app.readAllStandardError()))));
-    QVERIFY2(win.title.endsWith(QStringLiteral("KeeCraft")), qPrintable(win.title));
+    QVERIFY2(win.title.endsWith(QStringLiteral("KeeWarden")), qPrintable(win.title));
     QVERIFY(focusWindow(win.id));
 
     // 1. Wrong password must keep the vault locked.
@@ -723,7 +723,7 @@ void TestModernRealApp::testCreateEditSaveAndReopenPersistence()
         });
 
         const auto win = waitForVisibleWindow(app.processId(), QStringLiteral("persist-e2e"));
-        QVERIFY2(!win.id.isEmpty(), "Real KeeCraft window did not appear for --pw-stdin launch.");
+        QVERIFY2(!win.id.isEmpty(), "Real KeeWarden window did not appear for --pw-stdin launch.");
         QVERIFY(focusWindow(win.id));
 
         // Verify --pw-stdin unlocked the database.
@@ -906,7 +906,7 @@ void TestModernRealApp::testSingleInstanceForwardingAndInterfaceModes()
                                 .arg(secondRes.exitCode)
                                 .arg(secondRes.stdOut, secondRes.stdErr)));
         const QString combined = secondRes.stdOut + QLatin1Char('\n') + secondRes.stdErr;
-        QVERIFY2(combined.contains(QStringLiteral("Another instance of KeeCraft is already running.")),
+        QVERIFY2(combined.contains(QStringLiteral("Another instance of KeeWarden is already running.")),
                  qPrintable(combined));
 
         // First instance must switch to vault-b.kdbx.
@@ -938,7 +938,7 @@ void TestModernRealApp::testSingleInstanceForwardingAndInterfaceModes()
             }
         });
 
-        const auto win = waitForVisibleWindow(app.processId(), QStringLiteral("KeeCraft"));
+        const auto win = waitForVisibleWindow(app.processId(), QStringLiteral("KeeWarden"));
         QVERIFY2(!win.id.isEmpty(), "Classic window did not appear.");
 
 #ifndef QT_DEBUG
@@ -969,7 +969,7 @@ void TestModernRealApp::testSingleInstanceForwardingAndInterfaceModes()
 
         const auto win = waitForVisibleWindow(app.processId(), QStringLiteral("vault-a"));
         QVERIFY2(!win.id.isEmpty(), "Modern override window did not appear.");
-        QVERIFY2(win.title.endsWith(QStringLiteral("KeeCraft")), qPrintable(win.title));
+        QVERIFY2(win.title.endsWith(QStringLiteral("KeeWarden")), qPrintable(win.title));
 
         QString termDiag;
         QVERIFY2(terminateCleanly(app, &termDiag), qPrintable(termDiag));
@@ -1039,7 +1039,7 @@ void TestModernRealApp::testBrowserProxyEndToEndWithModernApp()
     });
 
     const auto win = waitForVisibleWindow(app.processId(), QStringLiteral("browser-e2e"));
-    QVERIFY2(!win.id.isEmpty(), "Real KeeCraft window did not appear for browser E2E.");
+    QVERIFY2(!win.id.isEmpty(), "Real KeeWarden window did not appear for browser E2E.");
 
     // Wait for the real keepassxc browser Unix socket to be created inside the isolated XDG_RUNTIME_DIR.
     const QString expectedSocket =
@@ -1088,7 +1088,7 @@ void TestModernRealApp::testBrowserProxyEndToEndWithModernApp()
         QCOMPARE(resp.value(QStringLiteral("errorCode")).toString(), QStringLiteral("1"));
     }
 
-    // 3. Unlock the real KeeCraft Modern GUI via keyboard input.
+    // 3. Unlock the real KeeWarden Modern GUI via keyboard input.
     QVERIFY(focusWindow(win.id));
     QVERIFY(typeText(MASTER_PASSWORD));
     QVERIFY(sendKey(QStringLiteral("Return")));
@@ -1110,7 +1110,7 @@ void TestModernRealApp::testBrowserProxyEndToEndWithModernApp()
                      return false;
                  },
                  10000),
-             "get-databasehash did not succeed after unlocking the real KeeCraft window.");
+             "get-databasehash did not succeed after unlocking the real KeeWarden window.");
 
     // 5. Verify pre-seeded synthetic browser association via test-associate.
     {

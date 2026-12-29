@@ -990,7 +990,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
             kpxcApp->applyTheme();
         }
     }
-    setWindowTitle(tr("KeeCraft"));
+    setWindowTitle(tr("KeeWarden"));
     setWindowIcon(icons()->applicationIcon());
     resize(1140, 720);
     applyInterfaceFont();
@@ -1009,7 +1009,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     WindowFrame::install(this);
     WindowFrame::installDragArea(this, 60);
 
-    m_fileLabel = new FittingLabel(tr("KeeCraft"), m_body);
+    m_fileLabel = new FittingLabel(tr("KeeWarden"), m_body);
     m_fileLabel->setObjectName(QStringLiteral("vaultNameLabel"));
     m_fileLabel->setTextFormat(Qt::PlainText);
     m_fileLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -1471,7 +1471,7 @@ void ModernWindow::buildVaultMenu()
 #endif
 
     m_vaultMenu->addSeparator();
-    m_aboutAction = m_vaultMenu->addAction(tr("About KeeCraft…"), this, &ModernWindow::openAboutDialog);
+    m_aboutAction = m_vaultMenu->addAction(tr("About KeeWarden…"), this, &ModernWindow::openAboutDialog);
     m_aboutAction->setObjectName(QStringLiteral("actionAbout"));
     m_updateAction = m_vaultMenu->addAction(tr("Check for Updates…"), this, &ModernWindow::openUpdateDialog);
     m_updateAction->setObjectName(QStringLiteral("actionCheckForUpdates"));
@@ -2646,7 +2646,7 @@ void ModernWindow::rebuildTrayMenu()
     }
 
     auto* toggle =
-        m_trayMenu->addAction(shown ? tr("Hide KeeCraft") : tr("Open KeeCraft"), this, &ModernWindow::toggleWindow);
+        m_trayMenu->addAction(shown ? tr("Hide KeeWarden") : tr("Open KeeWarden"), this, &ModernWindow::toggleWindow);
     toggle->setObjectName(QStringLiteral("actionTrayToggle"));
 
     if (!favorites.isEmpty()) {
@@ -2667,7 +2667,7 @@ void ModernWindow::rebuildTrayMenu()
                 addCopy(tr("Copy One-Time Code"), QStringLiteral("totp"));
             }
             menu->addSeparator();
-            menu->addAction(tr("Show in KeeCraft"), this, [this, id = entry.id] { openEntryFromBar(id); });
+            menu->addAction(tr("Show in KeeWarden"), this, [this, id = entry.id] { openEntryFromBar(id); });
         }
     }
 
@@ -2685,7 +2685,7 @@ void ModernWindow::rebuildTrayMenu()
     lockAction->setObjectName(unlocked ? QStringLiteral("actionTrayLock") : QStringLiteral("actionTrayUnlock"));
     m_trayMenu->addSeparator();
 #ifdef Q_OS_MACOS
-    m_trayMenu->addAction(tr("Quit KeeCraft"), this, &ModernWindow::quitApplication);
+    m_trayMenu->addAction(tr("Quit KeeWarden"), this, &ModernWindow::quitApplication);
 #else
     m_trayMenu->addAction(m_quitAction);
 #endif
@@ -5185,7 +5185,7 @@ bool ModernWindow::saveAs()
         syncFdoSecretsBridge();
 #endif
         const auto labelText = ModernTheme::vaultName(m_path);
-        setWindowTitle(tr("%1[*] — KeeCraft").arg(labelText));
+        setWindowTitle(tr("%1[*] — KeeWarden").arg(labelText));
         m_fileLabel->setText(labelText);
         setProperty("vaultPath", m_path);
         updateVaultSwitch();
@@ -6982,9 +6982,9 @@ void ModernWindow::updateSession(bool unlocked)
     showDetailPane();
     const auto selected = !m_path.isEmpty();
     const auto dbTitle = selected ? ModernTheme::vaultName(m_path) : tr("New vault");
-    setWindowTitle(unlocked ? tr("%1[*] — KeeCraft").arg(dbTitle)
-                            : (selected ? tr("%1[*] — KeeCraft").arg(dbTitle) : tr("KeeCraft")));
-    m_fileLabel->setText((unlocked || selected) ? dbTitle : tr("KeeCraft"));
+    setWindowTitle(unlocked ? tr("%1[*] — KeeWarden").arg(dbTitle)
+                            : (selected ? tr("%1[*] — KeeWarden").arg(dbTitle) : tr("KeeWarden")));
+    m_fileLabel->setText((unlocked || selected) ? dbTitle : tr("KeeWarden"));
     m_lockButton->setEnabled(unlocked);
     const bool canEdit = unlocked && m_session->canEdit() && !m_session->isBusy();
     m_syncButton->setEnabled(canEdit && !m_syncing);
@@ -12703,7 +12703,7 @@ void ModernWindow::initFdoSecretsBridge()
             this,
             [this](const QString& msg, const QString& title, int msTimeoutHint) {
                 if (m_trayIcon && m_trayIcon->isVisible()) {
-                    m_trayIcon->showMessage(title.isEmpty() ? QStringLiteral("KeeCraft") : title,
+                    m_trayIcon->showMessage(title.isEmpty() ? QStringLiteral("KeeWarden") : title,
                                             msg,
                                             QSystemTrayIcon::Information,
                                             msTimeoutHint > 0 ? msTimeoutHint : 5000);

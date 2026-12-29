@@ -52,7 +52,7 @@ namespace
             }
             // KeePassXC-Browser is the upstream browser extension
             static const QRegularExpression appName(QStringLiteral("KeePassXC(?!-Browser)"));
-            return text.replace(appName, QStringLiteral("KeeCraft"));
+            return text.replace(appName, QStringLiteral("KeeWarden"));
         }
     };
 } // namespace

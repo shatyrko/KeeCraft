@@ -49,7 +49,7 @@ if(UNIX AND NOT APPLE AND NOT HAIKU)
                     RENAME ${icon_name})
         endforeach()
     else()
-        set(APP_ICON_NAME "keecraft")
+        set(APP_ICON_NAME "keewarden")
         set(MIME_ICON "application-x-keepassxc")
         configure_file(linux/keepassxc.xml.in ${CMAKE_CURRENT_BINARY_DIR}/linux/keepassxc.xml @ONLY)
         install(FILES ${CMAKE_CURRENT_BINARY_DIR}/linux/keepassxc.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages)
@@ -58,9 +58,9 @@ if(UNIX AND NOT APPLE AND NOT HAIKU)
                 FILES_MATCHING PATTERN "keepassx*.png" PATTERN "keepassx*.svg"
                 PATTERN "status" EXCLUDE PATTERN "actions" EXCLUDE PATTERN "categories" EXCLUDE)
         install(FILES icons/application/scalable/apps/keepassxc.svg
-                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME keecraft.svg)
+                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME keewarden.svg)
         install(FILES icons/application/256x256/apps/keepassxc.png
-                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps RENAME keecraft.png)
+                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps RENAME keewarden.png)
         install(DIRECTORY icons/application/ DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor
                 FILES_MATCHING PATTERN "application-x-keepassxc.svg" PATTERN "status"
                 EXCLUDE PATTERN "actions" EXCLUDE PATTERN "categories" EXCLUDE)

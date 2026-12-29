@@ -31,7 +31,7 @@ Modes:
   smoke  Launch KeePassXC cleanly under Xvfb across default_classic, config_modern,
          and env_override_classic configs and verify clean SIGTERM shutdown.
   e2e    Run black-box real-app E2E tests (testguimodernrealapp) against the compiled
-         keecraft, keepassxc-cli, and keepassxc-proxy binaries under Xvfb.
+         keewarden, keepassxc-cli, and keepassxc-proxy binaries under Xvfb.
   all    Run unit + gui + smoke + e2e.
 EOF
         exit 0
@@ -98,9 +98,9 @@ run_gui() {
 }
 
 run_smoke() {
-    local bin="$BUILD_DIR/src/keecraft"
+    local bin="$BUILD_DIR/src/keewarden"
     if [[ ! -x "$bin" ]]; then
-        cmake --build "$BUILD_DIR" --target keecraft -j"$(nproc)"
+        cmake --build "$BUILD_DIR" --target keewarden -j"$(nproc)"
     fi
 
     run_xvfb python3 - "$bin" <<'PY'
@@ -119,7 +119,7 @@ cases = [
     ("invalid_app_id_sanitized", "modern", ["--app-id", "bad/id;rm -rf"], "[GUI]\nInterface=modern\n", True),
     ("oversized_app_id_sanitized", "modern", ["--app-id", "org.keepassxc." + ("a" * 90)], "[GUI]\nInterface=modern\n", True),
     ("dotdot_app_id_sanitized", "modern", ["--app-id", ".."], "[GUI]\nInterface=modern\n", True),
-    ("valid_custom_app_id_ipc", "modern", ["--app-id", "io.github.shatyrko.KeeCraft"], "[GUI]\nInterface=modern\n", True),
+    ("valid_custom_app_id_ipc", "modern", ["--app-id", "io.github.shatyrko.KeeWarden"], "[GUI]\nInterface=modern\n", True),
 ]
 
 for name, env_override, extra_args, ini_content, verify_lock_ipc in cases:
@@ -203,7 +203,7 @@ PY
 }
 
 run_e2e() {
-    local targets=(keecraft keepassxc-cli testguimodernrealapp)
+    local targets=(keewarden keepassxc-cli testguimodernrealapp)
     if target_exists keepassxc-proxy; then
         targets+=(keepassxc-proxy)
     fi

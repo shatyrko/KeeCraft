@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_SYNCSERVICE_H
-#define KEECRAFT_SYNCSERVICE_H
+#ifndef KEEWARDEN_SYNCSERVICE_H
+#define KEEWARDEN_SYNCSERVICE_H
 
 #include "SyncStore.h"
 
@@ -184,4 +184,4 @@ private:
     qint64 m_pairingBlockedUntil = 0;
 };
 
-#endif // KEECRAFT_SYNCSERVICE_H
+#endif // KEEWARDEN_SYNCSERVICE_H

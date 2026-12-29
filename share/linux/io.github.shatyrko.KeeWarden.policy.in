@@ -8,8 +8,8 @@
   <icon_name>@APP_ICON_NAME@</icon_name>
   
   <action id="org.keepassxc.KeePassXC.unlockDatabase">
-    <description>Quick Unlock for a KeeCraft Vault</description>
-    <message>Authentication is required to unlock a KeeCraft Vault</message>
+    <description>Quick Unlock for a KeeWarden Vault</description>
+    <message>Authentication is required to unlock a KeeWarden Vault</message>
     <defaults>
       <allow_inactive>no</allow_inactive>
       <allow_active>auth_self</allow_active>

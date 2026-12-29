@@ -2738,10 +2738,10 @@ void TestGui::testGuiFrontendRegistryAndThemeSettings()
 
     // SEC-001 (#13): --app-id / KEEPASSXC_APP_ID reverse-DNS format & 64-byte bound validation
     const QString defaultId = GuiFrontendRegistry::defaultAppId();
-    QCOMPARE(defaultId, QStringLiteral("io.github.shatyrko.KeeCraft"));
+    QCOMPARE(defaultId, QStringLiteral("io.github.shatyrko.KeeWarden"));
     QCOMPARE(GuiFrontendRegistry::sanitizeAppId(QString()), defaultId);
     QCOMPARE(GuiFrontendRegistry::sanitizeAppId(QStringLiteral("   ")), defaultId);
-    QCOMPARE(GuiFrontendRegistry::sanitizeAppId(QStringLiteral("io.github.shatyrko.KeeCraft")), defaultId);
+    QCOMPARE(GuiFrontendRegistry::sanitizeAppId(QStringLiteral("io.github.shatyrko.KeeWarden")), defaultId);
     QCOMPARE(GuiFrontendRegistry::sanitizeAppId(QStringLiteral(" org.example.Other ")),
              QStringLiteral("org.example.Other"));
     QCOMPARE(GuiFrontendRegistry::sanitizeAppId(QStringLiteral("org.example.other_app-dev1")),

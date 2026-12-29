@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_SYNCCHANNEL_H
-#define KEECRAFT_SYNCCHANNEL_H
+#ifndef KEEWARDEN_SYNCCHANNEL_H
+#define KEEWARDEN_SYNCCHANNEL_H
 
 #include <QByteArray>
 #include <QJsonObject>
@@ -75,4 +75,4 @@ private:
     bool m_reading = false; // A message is being answered, and that may run an event loop
 };
 
-#endif // KEECRAFT_SYNCCHANNEL_H
+#endif // KEEWARDEN_SYNCCHANNEL_H

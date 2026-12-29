@@ -72,9 +72,7 @@ namespace
         if (clean.isEmpty()) {
             return false;
         }
-        struct stat st
-        {
-        };
+        struct stat st{};
         if (::lstat(QFile::encodeName(clean).constData(), &st) != 0) {
             return false;
         }
@@ -93,9 +91,7 @@ namespace
         }
 
         const QByteArray encoded = QFile::encodeName(clean);
-        struct stat st
-        {
-        };
+        struct stat st{};
         if (::lstat(encoded.constData(), &st) != 0) {
             if (errno != ENOENT) {
                 errorOut = ManagedSSHAgent::tr("Could not inspect socket directory %1: %2")
@@ -141,9 +137,7 @@ namespace
             return;
         }
         const QByteArray encoded = QFile::encodeName(clean);
-        struct stat st
-        {
-        };
+        struct stat st{};
         if (::lstat(encoded.constData(), &st) == 0 && S_ISSOCK(st.st_mode) && st.st_uid == ::geteuid()) {
             ::unlink(encoded.constData());
         }
@@ -170,9 +164,7 @@ namespace
             return false;
         }
 
-        struct stat st
-        {
-        };
+        struct stat st{};
         if (::lstat(encoded.constData(), &st) != 0) {
             if (errno == ENOENT) {
                 cleanPathOut = clean;
@@ -320,8 +312,8 @@ QString ManagedSSHAgent::socketFileNameForCurrentApp()
     const QString appId = QCoreApplication::instance()
                               ? QCoreApplication::instance()->property("KPXC_QUALIFIED_APPNAME").toString().trimmed()
                               : QString();
-    if (appId == QLatin1String("io.github.shatyrko.KeeCraft")) {
-        return QStringLiteral("keecraft-ssh-agent.sock");
+    if (appId == QLatin1String("io.github.shatyrko.KeeWarden")) {
+        return QStringLiteral("keewarden-ssh-agent.sock");
     }
     const QString suffix = sanitizedAppSocketSuffix(appId);
     if (suffix.isEmpty()) {

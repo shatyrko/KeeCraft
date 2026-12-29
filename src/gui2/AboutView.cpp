@@ -64,7 +64,7 @@ AboutView::AboutView(QWidget* parent)
     : QDialog(parent)
 {
     setObjectName(QStringLiteral("aboutView"));
-    setWindowTitle(tr("About KeeCraft"));
+    setWindowTitle(tr("About KeeWarden"));
     resize(520, 600);
 
     // The names and the technical details stay in one place
@@ -83,7 +83,7 @@ AboutView::AboutView(QWidget* parent)
     icon->setAlignment(Qt::AlignCenter);
     root->addWidget(icon);
     root->addSpacing(6);
-    auto* name = textLabel(QStringLiteral("KeeCraft"), this, QStringLiteral("entryTitle"));
+    auto* name = textLabel(QStringLiteral("KeeWarden"), this, QStringLiteral("entryTitle"));
     name->setAlignment(Qt::AlignCenter);
     root->addWidget(name);
     auto* version =

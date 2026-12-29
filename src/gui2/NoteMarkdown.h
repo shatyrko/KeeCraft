@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_NOTEMARKDOWN_H
-#define KEECRAFT_NOTEMARKDOWN_H
+#ifndef KEEWARDEN_NOTEMARKDOWN_H
+#define KEEWARDEN_NOTEMARKDOWN_H
 
 #include <QList>
 #include <QString>
@@ -85,4 +85,4 @@ namespace NoteMarkdown
     bool isSafeLink(const QString& link);
 } // namespace NoteMarkdown
 
-#endif // KEECRAFT_NOTEMARKDOWN_H
+#endif // KEEWARDEN_NOTEMARKDOWN_H

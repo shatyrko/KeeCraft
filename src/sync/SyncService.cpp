@@ -160,7 +160,7 @@ QJsonObject SyncService::hello() const
 {
     return {{QStringLiteral("type"), QStringLiteral("hello")},
             {QStringLiteral("versions"), QJsonArray{1}},
-            {QStringLiteral("app"), QStringLiteral("KeeCraft")},
+            {QStringLiteral("app"), QStringLiteral("KeeWarden")},
             {QStringLiteral("name"), m_store->deviceName()},
             {QStringLiteral("icon"), m_store->deviceIcon()},
             {QStringLiteral("port"), port()}};

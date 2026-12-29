@@ -36,7 +36,7 @@
 
 namespace
 {
-    const QString ServiceName = QStringLiteral("org.keecraft.Bar");
+    const QString ServiceName = QStringLiteral("org.keewarden.Bar");
     const QString ObjectPath = QStringLiteral("/Bar");
 } // namespace
 
@@ -70,13 +70,13 @@ bool BarService::isSupported()
 QString BarService::stateFile()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericStateLocation)
-           + QStringLiteral("/keecraft-bar.json");
+           + QStringLiteral("/keewarden-bar.json");
 }
 
 bool BarService::isWidgetInstalled()
 {
     return QFileInfo::exists(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-                             + QStringLiteral("/noctalia/plugins/keecraft/plugin.toml"));
+                             + QStringLiteral("/noctalia/plugins/keewarden/plugin.toml"));
 }
 
 bool BarService::isRunning() const

@@ -254,7 +254,7 @@ namespace
         github->setUsername(QStringLiteral("dev@example.com"));
         github->setPassword(QStringLiteral("v9!K2#mQ7@pL4$xR8zT1wB5^yH3&cJ6*pD0(fG9)sA2_xE7+nM4=uK8/rV5?bC3~"));
         github->setUrl(QStringLiteral("https://github.com/example/demo"));
-        github->setNotes(QStringLiteral("Disposable demo entry for KeeCraft."));
+        github->setNotes(QStringLiteral("Disposable demo entry for KeeWarden."));
         github->setTags(QStringLiteral("Favorite, work, dev, 2fa"));
         github->setTotp(Totp::createSettings(QStringLiteral("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ")));
         github->attributes()->set(QStringLiteral("Recovery PIN"), QStringLiteral("482910"), true);
@@ -272,7 +272,7 @@ namespace
 
         // Record one clean history revision on GitHub (Demo)
         github->beginUpdate();
-        github->setNotes(QStringLiteral("Disposable demo entry for KeeCraft (updated)."));
+        github->setNotes(QStringLiteral("Disposable demo entry for KeeWarden (updated)."));
         github->endUpdate();
 
         auto* cloud = new Entry();

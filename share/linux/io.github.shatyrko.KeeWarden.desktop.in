@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=KeeCraft
+Name=KeeWarden
 GenericName=Password Manager
 Comment=Password manager for KeePass vaults
 GenericName[ar]=مدير كلمات المرور
@@ -32,10 +32,10 @@ GenericName[tr]=Parola yöneticisi
 GenericName[uk]=Розпорядник паролів
 GenericName[zh_CN]=密码管理器
 GenericName[zh_TW]=密碼管理員
-Exec=keecraft %f
-TryExec=keecraft
+Exec=keewarden %f
+TryExec=keewarden
 Icon=@APP_ICON_NAME@
-StartupWMClass=io.github.shatyrko.KeeCraft
+StartupWMClass=io.github.shatyrko.KeeWarden
 StartupNotify=true
 Terminal=false
 Type=Application

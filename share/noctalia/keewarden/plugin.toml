@@ -1,14 +1,14 @@
-id           = "shatyrko/keecraft"
-name         = "KeeCraft"
+id           = "shatyrko/keewarden"
+name         = "KeeWarden"
 version      = "1.0.0"
 plugin_api   = 61          # ui.input focus
 author       = "shatyrko"
 license      = "GPL-3.0-or-later"
 icon         = "key"
-description  = "KeeCraft in the bar: search the open vault and copy a username, password or one-time code without opening the window. Switched on in KeeCraft under Appearance > Widget. The app does the copying, so no password goes through the widget."
+description  = "KeeWarden in the bar: search the open vault and copy a username, password or one-time code without opening the window. Switched on in KeeWarden under Appearance > Widget. The app does the copying, so no password goes through the widget."
 dependencies = ["busctl"]
 
-# bar icon: hidden while the widget is switched off in KeeCraft
+# bar icon: hidden while the widget is switched off in KeeWarden
 [[widget]]
 id    = "button"
 entry = "widget.luau"

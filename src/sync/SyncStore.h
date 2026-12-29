@@ -15,8 +15,8 @@
  *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#ifndef KEECRAFT_SYNCSTORE_H
-#define KEECRAFT_SYNCSTORE_H
+#ifndef KEEWARDEN_SYNCSTORE_H
+#define KEEWARDEN_SYNCSTORE_H
 
 #include <QByteArray>
 #include <QHash>
@@ -114,4 +114,4 @@ private:
     QHash<QString, QStringList> m_history;
 };
 
-#endif // KEECRAFT_SYNCSTORE_H
+#endif // KEEWARDEN_SYNCSTORE_H

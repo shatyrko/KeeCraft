@@ -115,22 +115,25 @@ AboutDialog::AboutDialog(QWidget* parent)
     nameLabelFont.setPointSize(nameLabelFont.pointSize() + 4);
     m_ui->nameLabel->setFont(nameLabelFont);
 
-    m_ui->label_2->setText(tr("KeeCraft is made by Oleksiy Shatyrko. It has its own interface and is built on "
-                              "<a href=\"https://keepassxc.org/\">KeePassXC</a> by the KeePassXC team. Much of the "
-                              "code behind the interface comes from "
-                              "<a href=\"https://github.com/wmdanor/keepasswm-desktop\">KeePassWM</a> by wmdanor. "
-                              "KeeCraft is not made or endorsed by them or by KeePass."));
+    m_ui->label_2->setText(tr("Works with KeePass databases. Not connected to Bitwarden or KeePass.")
+                           + QStringLiteral("<br><br>")
+                           + tr("KeeWarden is made by Oleksiy Shatyrko. It has its own interface and is built on "
+                                "<a href=\"https://keepassxc.org/\">KeePassXC</a> by the KeePassXC team. Much of the "
+                                "code behind the interface comes from "
+                                "<a href=\"https://github.com/wmdanor/keepasswm-desktop\">KeePassWM</a> by wmdanor. "
+                                "KeeWarden is not made or endorsed by them."));
     m_ui->label_2->setWordWrap(true);
     // Not translatable: the translation changes the name of the app, and these names must stay
     m_ui->label_3->setText(m_ui->label_3->text() + QLatin1Char(' ') + tr("It comes with absolutely no warranty.")
-                           + QStringLiteral("<br><br>Copyright © 2026 Oleksiy Shatyrko (KeeCraft)"
+                           + QStringLiteral("<br><br>Copyright © 2026 Oleksiy Shatyrko (KeeWarden)"
                                             "<br>Copyright © 2016–2026 KeePassXC Team"
                                             "<br>Copyright © 2010–2012 Felix Geyer (KeePassX)"
                                             "<br>Copyright © 2026 wmdanor (KeePassWM)"));
     // The fork's bugs are not for the upstream issue tracker. Keep the translated text and change only the link.
-    m_ui->label_5->setText(m_ui->label_5->text().replace(QLatin1String("keepassxreboot/keepassxc"),
-                                                         QLatin1String("shatyrko/KeeCraft-linux"))
-                               .replace(QLatin1String(">https://github.com<"), QLatin1String(">GitHub<")));
+    m_ui->label_5->setText(
+        m_ui->label_5->text()
+            .replace(QLatin1String("keepassxreboot/keepassxc"), QLatin1String("shatyrko/KeeWarden-linux"))
+            .replace(QLatin1String(">https://github.com<"), QLatin1String(">GitHub<")));
 
     m_ui->iconLabel->setPixmap(icons()->applicationIcon().pixmap(48));
 

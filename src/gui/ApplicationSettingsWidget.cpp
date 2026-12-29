@@ -499,7 +499,7 @@ void ApplicationSettingsWidget::loadSettings()
                 m_generalUi->autoTypeShortcutConfigureLabel->setText(tr("None"));
             }
             const QString appId = QGuiApplication::desktopFileName().isEmpty()
-                                      ? QStringLiteral("io.github.shatyrko.KeeCraft")
+                                      ? QStringLiteral("io.github.shatyrko.KeeWarden")
                                       : QGuiApplication::desktopFileName();
             const QString appIdTip = tr("Managed by desktop portal (App ID: %1)").arg(appId);
             m_generalUi->autoTypeShortcutConfigureLabel->setToolTip(appIdTip);
