@@ -26,6 +26,7 @@
 #include "sync/SyncChannel.h"
 #include "sync/SyncDiscovery.h"
 #include "sync/SyncFile.h"
+#include "sync/SyncName.h"
 #include "sync/SyncService.h"
 
 #include <QBuffer>
@@ -196,6 +197,7 @@ private slots:
     void testFileOfAnotherVault();
     void testConnectionLostWhileOpening();
     void testStrangersCannotBlock();
+    void testDeviceNames();
     void testWrongAddressIsOnlyAHint();
     void testDiscovery();
 
@@ -248,6 +250,8 @@ void TestSync::pairThem()
     QTRY_COMPARE(codeA.count(), 1);
     QTRY_COMPARE(codeB.count(), 1);
     QCOMPARE(codeA.at(0).at(0).toString(), codeB.at(0).at(0).toString());
+    QCOMPARE(codeA.at(0).at(2).toString(), m_b->store.deviceIcon());
+    QCOMPARE(codeB.at(0).at(2).toString(), m_a->store.deviceIcon());
     QCOMPARE(codeA.at(0).at(1).toString(), QStringLiteral("Mac"));
     QCOMPARE(codeB.at(0).at(1).toString(), QStringLiteral("Laptop"));
     m_a->service.confirmPairing(true);
@@ -809,6 +813,43 @@ void TestSync::testStrangersCannotBlock()
     QTRY_COMPARE(code.count(), 1);
 }
 
+void TestSync::testDeviceNames()
+{
+    // A new device gets a funny name, and keeps it
+    QTemporaryDir dir;
+    QString name;
+    {
+        SyncStore store(dir.filePath(QStringLiteral("sync")));
+        QVERIFY(store.prepareIdentity(nullptr));
+        name = store.deviceName();
+        QVERIFY(name.contains(QLatin1Char(' ')) && !name.contains(QSysInfo::machineHostName()));
+        QVERIFY(SyncName::icons().contains(store.deviceIcon()));
+    }
+    SyncStore again(dir.filePath(QStringLiteral("sync")));
+    QVERIFY(again.prepareIdentity(nullptr));
+    QCOMPARE(again.deviceName(), name);
+    QVERIFY(SyncName::icons().contains(again.deviceIcon()));
+    for (const auto& icon : SyncName::icons()) {
+        QVERIFY2(QFile::exists(QStringLiteral(SOURCE_ICONS "/%1.svg").arg(SyncName::picture(icon))), qPrintable(icon));
+    }
+    QCOMPARE(SyncName::picture(QStringLiteral("../x")), QStringLiteral("device-unknown"));
+    for (int i = 0; i < 200; ++i) {
+        QVERIFY(SyncName::random(name).name != name);
+    }
+
+    // Paired devices take over a new one when they talk, whoever starts
+    pairThem();
+    m_b->store.setDeviceName(QStringLiteral("Sleepy Banana"), QStringLiteral("banana"));
+    m_a->store.setDeviceName(QStringLiteral("Own\nName"), QStringLiteral("rocket"));
+    QSignalSpy answered(&m_a->service, &SyncService::peerAnswered);
+    m_a->service.refresh(m_b->store.fingerprint());
+    QTRY_COMPARE(answered.count(), 1);
+    QCOMPARE(m_a->store.peers().constFirst().name, QStringLiteral("Sleepy Banana"));
+    QCOMPARE(m_a->store.peers().constFirst().icon, QStringLiteral("banana"));
+    QCOMPARE(m_b->store.peers().constFirst().name, QStringLiteral("OwnName"));
+    QCOMPARE(m_b->store.peers().constFirst().icon, QStringLiteral("rocket"));
+}
+
 void TestSync::testWrongAddressIsOnlyAHint()
 {
     pairThem();
@@ -832,7 +873,7 @@ void TestSync::testDiscovery()
     const auto idTwo = m_b->store.fingerprint();
     // The same name twice, as with two computers called "laptop"
     QVERIFY(one.announce(QStringLiteral("KeeCraft Test"), idOne, m_a->service.port()));
-    QVERIFY(two.announce(QStringLiteral("KeeCraft Test"), idTwo, m_b->service.port()));
+    QVERIFY(two.announce(QStringLiteral("KeeCraft Test"), idTwo, m_b->service.port(), QStringLiteral("panda")));
     const auto find = [&one](const QString& id) {
         for (const auto& device : one.devices()) {
             if (id.startsWith(device.idStart)) {
@@ -847,6 +888,7 @@ void TestSync::testDiscovery()
     // It can be reached at the address that was found
     m_b->service.setPairingAllowed(true);
     QSignalSpy code(&m_b->service, &SyncService::pairingCodeReady);
+    QCOMPARE(find(idTwo).icon, QStringLiteral("panda"));
     m_a->service.pair(find(idTwo).address, find(idTwo).port);
     QTRY_COMPARE(code.count(), 1);
 

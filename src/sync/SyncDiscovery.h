@@ -37,6 +37,7 @@ public:
         QString idStart; // The first characters of the fingerprint
         QString address;
         quint16 port = 0;
+        QString icon;
     };
 
     explicit SyncDiscovery(QObject* parent = nullptr);
@@ -45,7 +46,7 @@ public:
     // False without Avahi: devices can still be added by address
     bool start();
     void stop();
-    bool announce(const QString& name, const QString& fingerprint, quint16 port);
+    bool announce(const QString& name, const QString& fingerprint, quint16 port, const QString& icon = {});
     void stopAnnouncing();
     QList<Device> devices() const;
 

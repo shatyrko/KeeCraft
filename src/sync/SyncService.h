@@ -123,7 +123,7 @@ public:
 
 signals:
     // The person compares the code with the other screen
-    void pairingCodeReady(const QString& code, const QString& deviceName);
+    void pairingCodeReady(const QString& code, const QString& deviceName, const QString& deviceIcon);
     void pairingFinished(const QString& peerId, const QString& error);
     void peerAnswered(const QString& peerId, const QList<SyncService::RemoteVault>& vaults);
     void peerFailed(const QString& peerId, const QString& error);

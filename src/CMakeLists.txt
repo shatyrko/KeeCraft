@@ -411,6 +411,7 @@ if(KPXC_FEATURE_NETWORK)
             sync/SyncDiscovery.cpp
             sync/SyncFile.cpp
             sync/SyncService.cpp
+            sync/SyncName.cpp
             sync/SyncStore.cpp)
     target_link_libraries(keepassxc_sync PUBLIC keepassxc_core Qt6::Core Qt6::Network)
     if(UNIX AND NOT APPLE)

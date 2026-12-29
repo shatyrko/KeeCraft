@@ -40,6 +40,7 @@ public:
         QString name;
         QString address; // Where it was last reached; only a hint
         quint16 port = 0;
+        QString icon;
     };
 
     struct Vault
@@ -61,15 +62,19 @@ public:
     static QString fingerprintOf(const QByteArray& certificateDer);
 
     QString deviceName() const;
-    void setDeviceName(const QString& name);
+    QString deviceIcon() const;
+    void setDeviceName(const QString& name, const QString& icon = {});
 
     QList<Peer> peers() const;
     const Peer* peer(const QString& id) const;
     void savePeer(const Peer& peer);
+    // It may have a new name since the last time
+    void renamePeer(const QString& id, const QString& name, const QString& icon);
     // False if that could not be written down: after a restart the device would be trusted again
     bool removePeer(const QString& id);
     // A name from the network, fit for the screen
     static QString cleanName(const QString& name);
+    static QString cleanIcon(const QString& icon);
 
     QList<Vault> vaults() const;
     Vault vaultAt(const QString& path) const;
@@ -102,6 +107,7 @@ private:
     QByteArray m_certificate;
     QByteArray m_privateKey;
     QString m_deviceName;
+    QString m_deviceIcon;
     QList<Peer> m_peers;
     QList<Vault> m_vaults;
     QHash<QString, QString> m_bases;

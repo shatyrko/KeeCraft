@@ -123,7 +123,7 @@ void SyncDiscovery::stop()
     m_devices.clear();
 }
 
-bool SyncDiscovery::announce(const QString& name, const QString& fingerprint, quint16 port)
+bool SyncDiscovery::announce(const QString& name, const QString& fingerprint, quint16 port, const QString& icon)
 {
     stopAnnouncing();
     const auto created = call(QStringLiteral("/"), ServerInterface, QStringLiteral("EntryGroupNew"), {});
@@ -134,6 +134,9 @@ bool SyncDiscovery::announce(const QString& name, const QString& fingerprint, qu
     QDBusArgument text;
     text.beginArray(QMetaType(QMetaType::QByteArray));
     text << QByteArrayLiteral("v=1") << "id=" + fingerprint.left(IdStartLength).toLatin1();
+    if (!icon.isEmpty()) {
+        text << "icon=" + icon.toLatin1();
+    }
     text.endArray();
     // Two devices may have the same name; the second one gets a number
     auto unique = name.toUtf8().left(60);
@@ -205,6 +208,8 @@ void SyncDiscovery::resolved(const QDBusMessage& reply)
     for (const auto& text : qdbus_cast<QList<QByteArray>>(values.at(9))) {
         if (text.startsWith("id=")) {
             device.idStart = QString::fromLatin1(text.mid(3));
+        } else if (text.startsWith("icon=")) {
+            device.icon = SyncStore::cleanIcon(QString::fromLatin1(text.mid(5)));
         }
     }
     if (device.idStart.size() != IdStartLength || device.address.isEmpty() || device.port == 0) {
@@ -267,7 +272,7 @@ bool SyncDiscovery::start()
 void SyncDiscovery::stop()
 {
 }
-bool SyncDiscovery::announce(const QString&, const QString&, quint16)
+bool SyncDiscovery::announce(const QString&, const QString&, quint16, const QString&)
 {
     return false;
 }

@@ -49,6 +49,9 @@ public:
     void setCursorPosition(int position);
     void wipe();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 signals:
     void changed();
     void ticked(const QString& markdown);
@@ -64,6 +67,7 @@ private:
     void showSource(bool source);
     void showNote();
     void updateTools();
+    void fitTools();
     void openFind();
     void find(bool backwards, bool fromHere = false);
     void openLink();
@@ -85,6 +89,7 @@ private:
     QHash<int, QPushButton*> m_styles;
     QHash<int, QPushButton*> m_kinds;
     QList<QWidget*> m_formatTools;
+    QList<QWidget*> m_spareTools; // The first ones make room in a narrow window
     QWidget* m_findBar;
     QLineEdit* m_findText;
     QLabel* m_findCount;

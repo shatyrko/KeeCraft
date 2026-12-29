@@ -200,6 +200,7 @@ endif()
 
 if(KPXC_FEATURE_NETWORK)
     add_unit_test(NAME testsync SOURCES TestSync.cpp LIBS keepassxc_sync ${TEST_LIBRARIES})
+    target_compile_definitions(testsync PRIVATE SOURCE_ICONS="${CMAKE_SOURCE_DIR}/share/icons/application/scalable/actions")
     add_unit_test(NAME testupdatecheck SOURCES TestUpdateCheck.cpp
         LIBS ${TEST_LIBRARIES})
 

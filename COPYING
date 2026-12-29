@@ -243,6 +243,54 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/database-merge.svg
        share/icons/application/scalable/actions/database-search.svg
        share/icons/application/scalable/actions/database-settings.svg
+       share/icons/application/scalable/actions/device-anchor.svg
+       share/icons/application/scalable/actions/device-apple.svg
+       share/icons/application/scalable/actions/device-banana.svg
+       share/icons/application/scalable/actions/device-bird.svg
+       share/icons/application/scalable/actions/device-bot.svg
+       share/icons/application/scalable/actions/device-bug.svg
+       share/icons/application/scalable/actions/device-cake.svg
+       share/icons/application/scalable/actions/device-candy.svg
+       share/icons/application/scalable/actions/device-carrot.svg
+       share/icons/application/scalable/actions/device-cat.svg
+       share/icons/application/scalable/actions/device-cherry.svg
+       share/icons/application/scalable/actions/device-citrus.svg
+       share/icons/application/scalable/actions/device-clover.svg
+       share/icons/application/scalable/actions/device-cookie.svg
+       share/icons/application/scalable/actions/device-croissant.svg
+       share/icons/application/scalable/actions/device-crown.svg
+       share/icons/application/scalable/actions/device-dog.svg
+       share/icons/application/scalable/actions/device-donut.svg
+       share/icons/application/scalable/actions/device-drum.svg
+       share/icons/application/scalable/actions/device-egg.svg
+       share/icons/application/scalable/actions/device-feather.svg
+       share/icons/application/scalable/actions/device-fish.svg
+       share/icons/application/scalable/actions/device-flame.svg
+       share/icons/application/scalable/actions/device-gem.svg
+       share/icons/application/scalable/actions/device-ghost.svg
+       share/icons/application/scalable/actions/device-grape.svg
+       share/icons/application/scalable/actions/device-guitar.svg
+       share/icons/application/scalable/actions/device-ice-cream-cone.svg
+       share/icons/application/scalable/actions/device-moon.svg
+       share/icons/application/scalable/actions/device-nut.svg
+       share/icons/application/scalable/actions/device-panda.svg
+       share/icons/application/scalable/actions/device-pizza.svg
+       share/icons/application/scalable/actions/device-popcorn.svg
+       share/icons/application/scalable/actions/device-rabbit.svg
+       share/icons/application/scalable/actions/device-rat.svg
+       share/icons/application/scalable/actions/device-rocket.svg
+       share/icons/application/scalable/actions/device-sailboat.svg
+       share/icons/application/scalable/actions/device-sandwich.svg
+       share/icons/application/scalable/actions/device-shell.svg
+       share/icons/application/scalable/actions/device-snail.svg
+       share/icons/application/scalable/actions/device-snowflake.svg
+       share/icons/application/scalable/actions/device-sprout.svg
+       share/icons/application/scalable/actions/device-squirrel.svg
+       share/icons/application/scalable/actions/device-sun.svg
+       share/icons/application/scalable/actions/device-turtle.svg
+       share/icons/application/scalable/actions/device-umbrella.svg
+       share/icons/application/scalable/actions/device-unknown.svg
+       share/icons/application/scalable/actions/device-worm.svg
        share/icons/application/scalable/actions/dialog-close.svg
        share/icons/application/scalable/actions/dialog-ok.svg
        share/icons/application/scalable/actions/document-close.svg
@@ -308,19 +356,59 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/totp.svg
        share/icons/application/scalable/actions/trash.svg
        share/icons/application/scalable/actions/ui-appearance.svg
+       share/icons/application/scalable/actions/ui-apps.svg
        share/icons/application/scalable/actions/ui-bank.svg
+       share/icons/application/scalable/actions/ui-bold.svg
+       share/icons/application/scalable/actions/ui-bullets.svg
+       share/icons/application/scalable/actions/ui-burger.svg
+       share/icons/application/scalable/actions/ui-capture.svg
        share/icons/application/scalable/actions/ui-card.svg
+       share/icons/application/scalable/actions/ui-caution.svg
+       share/icons/application/scalable/actions/ui-checklist.svg
+       share/icons/application/scalable/actions/ui-close.svg
+       share/icons/application/scalable/actions/ui-code.svg
+       share/icons/application/scalable/actions/ui-compact.svg
+       share/icons/application/scalable/actions/ui-dice.svg
+       share/icons/application/scalable/actions/ui-expand.svg
+       share/icons/application/scalable/actions/ui-find.svg
        share/icons/application/scalable/actions/ui-folder.svg
+       share/icons/application/scalable/actions/ui-fullscreen.svg
+       share/icons/application/scalable/actions/ui-globe.svg
        share/icons/application/scalable/actions/ui-identity.svg
+       share/icons/application/scalable/actions/ui-image.svg
+       share/icons/application/scalable/actions/ui-interface-classic.svg
+       share/icons/application/scalable/actions/ui-interface-modern.svg
+       share/icons/application/scalable/actions/ui-italic.svg
        share/icons/application/scalable/actions/ui-key.svg
+       share/icons/application/scalable/actions/ui-link.svg
+       share/icons/application/scalable/actions/ui-markdown.svg
        share/icons/application/scalable/actions/ui-menu.svg
+       share/icons/application/scalable/actions/ui-minimize.svg
        share/icons/application/scalable/actions/ui-note.svg
+       share/icons/application/scalable/actions/ui-numbers.svg
+       share/icons/application/scalable/actions/ui-one-line.svg
+       share/icons/application/scalable/actions/ui-pin.svg
+       share/icons/application/scalable/actions/ui-rename.svg
+       share/icons/application/scalable/actions/ui-scale.svg
+       share/icons/application/scalable/actions/ui-share.svg
+       share/icons/application/scalable/actions/ui-shield.svg
        share/icons/application/scalable/actions/ui-star-filled.svg
        share/icons/application/scalable/actions/ui-star.svg
+       share/icons/application/scalable/actions/ui-strikethrough.svg
+       share/icons/application/scalable/actions/ui-table.svg
        share/icons/application/scalable/actions/ui-template.svg
        share/icons/application/scalable/actions/ui-terminal.svg
+       share/icons/application/scalable/actions/ui-theme-auto.svg
+       share/icons/application/scalable/actions/ui-theme-classic.svg
+       share/icons/application/scalable/actions/ui-theme-dark.svg
+       share/icons/application/scalable/actions/ui-theme-light.svg
+       share/icons/application/scalable/actions/ui-tray-only.svg
+       share/icons/application/scalable/actions/ui-tray.svg
+       share/icons/application/scalable/actions/ui-underline.svg
+       share/icons/application/scalable/actions/ui-update.svg
        share/icons/application/scalable/actions/ui-vault.svg
        share/icons/application/scalable/actions/ui-warning.svg
+       share/icons/application/scalable/actions/ui-widget.svg
        share/icons/application/scalable/actions/ui-wifi.svg
        share/icons/application/scalable/actions/url-copy.svg
        share/icons/application/scalable/actions/user-guide.svg
@@ -330,33 +418,6 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/yubikey-refresh.svg
        src/gui2/icons/chevron-right-dark.svg
        src/gui2/icons/chevron-right-light.svg
-       share/icons/application/scalable/actions/ui-burger.svg
-       share/icons/application/scalable/actions/ui-capture.svg
-       share/icons/application/scalable/actions/ui-close.svg
-       share/icons/application/scalable/actions/ui-compact.svg
-       share/icons/application/scalable/actions/ui-expand.svg
-       share/icons/application/scalable/actions/ui-apps.svg
-       share/icons/application/scalable/actions/ui-fullscreen.svg
-       share/icons/application/scalable/actions/ui-globe.svg
-       share/icons/application/scalable/actions/ui-image.svg
-       share/icons/application/scalable/actions/ui-interface-classic.svg
-       share/icons/application/scalable/actions/ui-interface-modern.svg
-       share/icons/application/scalable/actions/ui-minimize.svg
-       share/icons/application/scalable/actions/ui-one-line.svg
-       share/icons/application/scalable/actions/ui-pin.svg
-       share/icons/application/scalable/actions/ui-rename.svg
-       share/icons/application/scalable/actions/ui-scale.svg
-       share/icons/application/scalable/actions/ui-share.svg
-       share/icons/application/scalable/actions/ui-shield.svg
-       share/icons/application/scalable/actions/ui-theme-auto.svg
-       share/icons/application/scalable/actions/ui-tray.svg
-       share/icons/application/scalable/actions/ui-tray-only.svg
-       share/icons/application/scalable/actions/ui-update.svg
-       share/icons/application/scalable/actions/ui-widget.svg
-       share/icons/application/scalable/actions/ui-caution.svg
-       share/icons/application/scalable/actions/ui-theme-classic.svg
-       share/icons/application/scalable/actions/ui-theme-dark.svg
-       share/icons/application/scalable/actions/ui-theme-light.svg
 Copyright: Lucide Icons and Contributors
 License: ISC
 Comment: from https://lucide.dev, full text in src/gui2/icons/LUCIDE-LICENSE.txt

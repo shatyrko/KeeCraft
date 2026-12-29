@@ -149,7 +149,6 @@ void NotePanel::buildEditTools(QHBoxLayout* row)
     m_kind->setObjectName(QStringLiteral("noteKind"));
     m_kind->setProperty("role", QStringLiteral("subtleAction"));
     m_kind->setFocusPolicy(Qt::TabFocus);
-    m_kind->setMinimumWidth(118);
     m_kind->setAccessibleName(tr("Style of the line"));
     auto* menu = new QMenu(m_kind);
     const auto addKind = [this, menu](const QString& name, Kind kind, int level, const QString& keys) {
@@ -174,6 +173,17 @@ void NotePanel::buildEditTools(QHBoxLayout* row)
     addKind(tr("Bulleted list"), Kind::Bullet, 0, QStringLiteral("Ctrl+Shift+7"));
     addKind(tr("Numbered list"), Kind::Numbered, 0, QStringLiteral("Ctrl+Shift+9"));
     addKind(tr("Checklist"), Kind::Check, 0, QStringLiteral("Ctrl+Shift+L"));
+    menu->addSeparator();
+    // The buttons for these may have no room
+    const auto addStyleAction = [this, menu](const QString& name, int style) {
+        menu->addAction(name, this, [this, style] {
+            m_note->setFocus();
+            m_note->toggleStyle(style);
+        });
+    };
+    addStyleAction(tr("Underline"), NoteMarkdown::Underline);
+    addStyleAction(tr("Strikethrough"), NoteMarkdown::Strike);
+    addStyleAction(tr("Code"), NoteMarkdown::Code);
     m_kind->setMenu(menu);
     row->addWidget(m_kind);
     row->addSpacing(6);
@@ -249,6 +259,37 @@ void NotePanel::buildEditTools(QHBoxLayout* row)
     m_sourceButton->setCheckable(true);
     connect(m_sourceButton, &QPushButton::clicked, this, &NotePanel::showSource);
     row->addWidget(m_sourceButton);
+
+    m_spareTools = {m_kinds.value(static_cast<int>(Kind::Numbered)),
+                    m_kinds.value(static_cast<int>(Kind::Bullet)),
+                    m_styles.value(NoteMarkdown::Strike),
+                    m_styles.value(NoteMarkdown::Underline),
+                    m_styles.value(NoteMarkdown::Code)};
+    m_toolbar->setMinimumWidth(1);
+    m_toolbar->installEventFilter(this);
+}
+
+bool NotePanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_toolbar && event->type() == QEvent::Resize) {
+        fitTools();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void NotePanel::fitTools()
+{
+    // The menu has them too
+    for (auto* button : std::as_const(m_spareTools)) {
+        button->setVisible(true);
+    }
+    for (auto* button : std::as_const(m_spareTools)) {
+        m_toolbar->layout()->invalidate();
+        if (m_toolbar->layout()->sizeHint().width() <= m_toolbar->width()) {
+            break;
+        }
+        button->setVisible(false);
+    }
 }
 
 void NotePanel::buildViewTools(QHBoxLayout* row)
@@ -285,6 +326,7 @@ void NotePanel::buildFindBar()
     m_findText->setAccessibleName(tr("Find in the note"));
     row->addWidget(m_findText, 1);
     m_findCount = new QLabel(m_findBar);
+    m_findCount->setTextFormat(Qt::PlainText);
     m_findCount->setObjectName(QStringLiteral("noteFindCount"));
     m_findCount->setProperty("role", QStringLiteral("infoText"));
     row->addWidget(m_findCount);
@@ -469,6 +511,9 @@ void NotePanel::setMarkdown(const QString& markdown)
 
 QString NotePanel::markdown() const
 {
+    if (m_concealed) {
+        return m_secret(); // The text itself is not here while it is hidden
+    }
     return m_source->isVisibleTo(this) ? m_source->toPlainText() : m_note->markdown();
 }
 
@@ -479,6 +524,7 @@ void NotePanel::setConcealed(const std::function<QString()>& text)
     if (!m_concealBar) {
         m_concealBar = bar(QStringLiteral("noteConcealBar"), this);
         m_mask = new QLabel(m_concealBar);
+        m_mask->setTextFormat(Qt::PlainText);
         m_mask->setProperty("role", QStringLiteral("infoText"));
         m_reveal = new QPushButton(m_concealBar);
         m_reveal->setObjectName(QStringLiteral("noteReveal"));
@@ -558,7 +604,10 @@ void NotePanel::updateTools()
             name = action->text();
         }
     }
-    m_kind->setText(name);
+    if (m_kind->text() != name) {
+        m_kind->setText(name);
+        fitTools();
+    }
 }
 
 QByteArray NotePanel::pdf(const QString& title, const QString& markdown)

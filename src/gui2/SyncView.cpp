@@ -18,6 +18,8 @@
 #include "SyncView.h"
 
 #include "ModernTheme.h"
+#include "gui/Icons.h"
+#include "sync/SyncName.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -58,6 +60,24 @@ namespace
         return result;
     }
 
+    void setDeviceIcon(QLabel* label, const QString& icon)
+    {
+        const int size = label->width() * 5 / 9;
+        label->setPixmap(icons()->icon(SyncName::picture(icon)).pixmap(QSize(size, size), label->devicePixelRatioF()));
+        label->setProperty("icon", icon);
+    }
+
+    QLabel* deviceIcon(const QString& icon, QWidget* parent, int size = 36)
+    {
+        auto* label = new QLabel(parent);
+        label->setTextFormat(Qt::PlainText);
+        label->setObjectName(size > 40 ? QStringLiteral("syncBigIcon") : QStringLiteral("syncIcon"));
+        label->setFixedSize(size, size);
+        label->setAlignment(Qt::AlignCenter);
+        setDeviceIcon(label, icon);
+        return label;
+    }
+
     QFrame* card(QWidget* parent)
     {
         auto* frame = new QFrame(parent);
@@ -78,6 +98,8 @@ namespace
             QScrollArea#syncScroll, QWidget#syncPage, QStackedWidget { background: transparent; border: none; }
             QPushButton#syncMode { padding: 5px 14px; }
             QPushButton#syncMode:checked { background: %5; color: %6; border-color: %7; }
+            QLabel#syncIcon { background: %5; border-radius: 18px; }
+            QLabel#syncBigIcon { background: %5; border-radius: 36px; }
             QLabel#syncCode { color: %6; font-size: 34px; font-weight: 600; }
             QLabel#syncMessage[error="true"] { color: %8; }
         )")
@@ -126,6 +148,7 @@ SyncView::SyncView(VaultSync* sync, const QString& vaultPath, QWidget* parent)
     auto* part = new QVBoxLayout(m_devicesPart);
     part->setContentsMargins(0, 0, 0, 0);
     part->setSpacing(8);
+    buildOwnName(part);
     auto* header = new QHBoxLayout;
     header->addWidget(text(tr("Devices"), QStringLiteral("sectionHeader"), m_devicesPart), 1);
     auto* again = button(tr("Check Again"), QStringLiteral("syncRefresh"), m_devicesPart, "linkAction");
@@ -167,15 +190,20 @@ SyncView::SyncView(VaultSync* sync, const QString& vaultPath, QWidget* parent)
     root->addWidget(m_message);
 
     auto& service = m_sync->service();
-    connect(&service, &SyncService::pairingCodeReady, this, [this](const QString& code, const QString& name) {
-        m_pairTitle->setText(tr("Does “%1” show the same code?").arg(name));
-        m_pairCode->setText(code);
-        m_pairText->setText(tr("Confirm on both devices. If the codes differ, someone else may be in between."));
-        m_pairSame->show();
-        m_pairSame->setEnabled(true);
-        say({});
-        m_pages->setCurrentIndex(1);
-    });
+    connect(&service,
+            &SyncService::pairingCodeReady,
+            this,
+            [this](const QString& code, const QString& name, const QString& icon) {
+                setDeviceIcon(m_pairIcon, icon);
+                m_pairTitle->setText(tr("Does “%1” show the same code?").arg(name));
+                m_pairCode->setText(code);
+                m_pairText->setText(
+                    tr("Confirm on both devices. If the codes differ, someone else may be in between."));
+                m_pairSame->show();
+                m_pairSame->setEnabled(true);
+                say({});
+                m_pages->setCurrentIndex(1);
+            });
     connect(&service, &SyncService::pairingFinished, this, [this](const QString& peerId, const QString& error) {
         m_pages->setCurrentIndex(0);
         if (peerId.isEmpty()) {
@@ -229,6 +257,7 @@ SyncView::SyncView(VaultSync* sync, const QString& vaultPath, QWidget* parent)
     });
 
     m_sync->setPageOpen(true);
+    showOwnName(); // It gets one the first time
     for (const auto& peer : m_sync->store().peers()) {
         m_waiting.append(peer.id);
     }
@@ -279,6 +308,71 @@ void SyncView::buildVaultCard(QVBoxLayout* layout)
     });
 }
 
+void SyncView::buildOwnName(QVBoxLayout* layout)
+{
+    layout->addWidget(text(tr("This device"), QStringLiteral("sectionHeader"), m_devicesPart));
+    auto* frame = card(m_devicesPart);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(10);
+    m_ownIcon = deviceIcon({}, frame);
+    row->addWidget(m_ownIcon);
+    auto* names = new QVBoxLayout;
+    names->setSpacing(1);
+    m_ownName = text({}, QStringLiteral("fieldValue"), frame);
+    m_ownName->setObjectName(QStringLiteral("syncOwnName"));
+    names->addWidget(m_ownName);
+    m_ownEdit = new QLineEdit(frame);
+    m_ownEdit->setObjectName(QStringLiteral("syncOwnEdit"));
+    m_ownEdit->setMaxLength(40);
+    m_ownEdit->setAccessibleName(tr("Name of this device"));
+    names->addWidget(m_ownEdit);
+    names->addWidget(text(tr("Other devices see this name"), QStringLiteral("infoText"), frame));
+    row->addLayout(names, 1);
+    auto* roll = button({}, QStringLiteral("syncOwnRandom"), frame, "iconAction");
+    roll->setIcon(icons()->icon(QStringLiteral("ui-dice")));
+    roll->setIconSize(QSize(18, 18));
+    roll->setFixedSize(30, 30);
+    roll->setToolTip(ModernTheme::plainToolTip(tr("Another random name")));
+    roll->setAccessibleName(tr("Another random name"));
+    connect(roll, &QPushButton::clicked, this, [this] {
+        m_sync->renameDevice();
+        showOwnName();
+    });
+    row->addWidget(roll, 0, Qt::AlignVCenter);
+    m_ownRename = button({}, QStringLiteral("syncOwnRename"), frame);
+    const auto save = [this] {
+        if (m_ownEdit->isHidden()) {
+            showOwnName(true);
+            return;
+        }
+        if (const auto name = m_ownEdit->text().trimmed(); !name.isEmpty() && name != m_ownName->text()) {
+            m_sync->renameDevice(name);
+        }
+        showOwnName();
+    };
+    connect(m_ownRename, &QPushButton::clicked, this, save);
+    connect(m_ownEdit, &QLineEdit::returnPressed, this, save);
+    row->addWidget(m_ownRename, 0, Qt::AlignVCenter);
+    static_cast<QVBoxLayout*>(frame->layout())->addLayout(row);
+    layout->addWidget(frame);
+    showOwnName();
+}
+
+void SyncView::showOwnName(bool editing)
+{
+    const auto& store = m_sync->store();
+    setDeviceIcon(m_ownIcon, store.deviceIcon());
+    m_ownName->setText(store.deviceName());
+    m_ownName->setVisible(!editing);
+    m_ownEdit->setVisible(editing);
+    m_ownRename->setText(editing ? tr("Save") : tr("Rename"));
+    if (editing) {
+        m_ownEdit->setText(store.deviceName());
+        m_ownEdit->selectAll();
+        m_ownEdit->setFocus();
+    }
+}
+
 void SyncView::buildPairing()
 {
     auto* page = new QWidget(m_pages);
@@ -286,6 +380,8 @@ void SyncView::buildPairing()
     auto* layout = new QVBoxLayout(page);
     layout->setSpacing(12);
     layout->addStretch();
+    m_pairIcon = deviceIcon({}, page, 72);
+    layout->addWidget(m_pairIcon, 0, Qt::AlignHCenter);
     m_pairTitle = text({}, QStringLiteral("entryTitle"), page);
     m_pairCode = text({}, QStringLiteral("infoText"), page);
     m_pairCode->setObjectName(QStringLiteral("syncCode"));
@@ -405,6 +501,8 @@ void SyncView::addPeer(const SyncStore::Peer& peer)
     frame->setProperty("peer", peer.id);
     auto* inside = static_cast<QVBoxLayout*>(frame->layout());
     auto* top = new QHBoxLayout;
+    top->setSpacing(10);
+    top->addWidget(deviceIcon(peer.icon, frame));
     top->addWidget(text(peer.name, QStringLiteral("fieldValue"), frame), 1);
     auto* remove = button(tr("Remove"), QStringLiteral("syncRemove"), frame, "linkAction");
     remove->setEnabled(m_busyPeer != peer.id);
@@ -505,12 +603,14 @@ void SyncView::addNearby()
         auto* row = new QHBoxLayout;
         auto* names = new QVBoxLayout;
         names->setSpacing(1);
+        row->setSpacing(10);
+        row->addWidget(deviceIcon(device.icon, frame));
         names->addWidget(text(device.name, QStringLiteral("fieldValue"), frame));
         names->addWidget(text(tr("Found nearby, not paired"), QStringLiteral("infoText"), frame));
         row->addLayout(names, 1);
         auto* pair = button(tr("Pair"), QStringLiteral("syncPair"), frame);
         connect(pair, &QPushButton::clicked, this, [this, device] {
-            startPairing(device.address, device.port, device.name);
+            startPairing(device.address, device.port, device.name, device.icon);
         });
         row->addWidget(pair, 0, Qt::AlignVCenter);
         static_cast<QVBoxLayout*>(frame->layout())->addLayout(row);
@@ -518,11 +618,12 @@ void SyncView::addNearby()
     }
 }
 
-void SyncView::startPairing(const QString& address, quint16 port, const QString& name)
+void SyncView::startPairing(const QString& address, quint16 port, const QString& name, const QString& icon)
 {
     if (m_sync->service().isPairing()) {
         return;
     }
+    setDeviceIcon(m_pairIcon, icon);
     m_pairTitle->setText(tr("Connecting to “%1”…").arg(name));
     m_pairCode->clear();
     m_pairText->setText(tr("The Sync page must be open on the other device."));

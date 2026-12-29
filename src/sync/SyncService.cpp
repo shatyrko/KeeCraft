@@ -67,6 +67,11 @@ namespace
     {
         return SyncStore::cleanName(text(hello, "name"));
     }
+
+    QString shownIcon(const QJsonObject& hello)
+    {
+        return SyncStore::cleanIcon(text(hello, "icon"));
+    }
 } // namespace
 
 struct SyncService::Pairing
@@ -74,6 +79,7 @@ struct SyncService::Pairing
     QPointer<SyncChannel> channel;
     bool initiator = false;
     QString name;
+    QString icon;
     QByteArray ownNonce;
     QByteArray otherNonce;
     QString commit;
@@ -156,6 +162,7 @@ QJsonObject SyncService::hello() const
             {QStringLiteral("versions"), QJsonArray{1}},
             {QStringLiteral("app"), QStringLiteral("KeeCraft")},
             {QStringLiteral("name"), m_store->deviceName()},
+            {QStringLiteral("icon"), m_store->deviceIcon()},
             {QStringLiteral("port"), port()}};
 }
 
@@ -214,6 +221,8 @@ void SyncService::serve(SyncChannel* channel, const QJsonObject& message, const 
         }
         m_greeted.insert(channel, true);
         channel->setProperty("name", shownName(message));
+        channel->setProperty("icon", shownIcon(message));
+        m_store->renamePeer(channel->peerFingerprint(), shownName(message), shownIcon(message));
         channel->setProperty("port", message.value(QLatin1String("port")).toInt());
         channel->send(hello());
         return;
@@ -229,6 +238,7 @@ void SyncService::serve(SyncChannel* channel, const QJsonObject& message, const 
         m_pairing->channel = channel;
         channel->setDeadline(RevealMs);
         m_pairing->name = channel->property("name").toString();
+        m_pairing->icon = channel->property("icon").toString();
         m_pairing->port = static_cast<quint16>(channel->property("port").toInt());
         m_pairing->commit = text(message, "commit");
         m_pairing->ownNonce = randomGen()->randomArray(NonceSize);
@@ -486,6 +496,7 @@ void SyncService::pairingMessage(const QJsonObject& message)
             return;
         }
         pairing.name = shownName(message);
+        pairing.icon = shownIcon(message);
         auto start = typed(QStringLiteral("pair"));
         start.insert(QStringLiteral("commit"), pairingCommit(pairing.ownNonce));
         pairing.channel->send(start);
@@ -526,7 +537,7 @@ void SyncService::showPairingCode()
     pairing.codeShown = true;
     pairing.channel->setWaitingForUser(true);
     pairing.channel->setDeadline(ConfirmMs);
-    emit pairingCodeReady(code, pairing.name);
+    emit pairingCodeReady(code, pairing.name, pairing.icon);
 }
 
 void SyncService::confirmPairing(bool same)
@@ -555,7 +566,7 @@ void SyncService::completePairing()
     }
     const auto pairing = std::move(m_pairing);
     const SyncStore::Peer peer{
-        pairing->channel->peerFingerprint(), pairing->name, pairing->channel->address(), pairing->port};
+        pairing->channel->peerFingerprint(), pairing->name, pairing->channel->address(), pairing->port, pairing->icon};
     m_store->savePeer(peer);
     m_failedPairings = 0;
     pairing->channel->close();
@@ -688,6 +699,7 @@ void SyncService::connectJob()
                 endJob(Outcome::Failed, tr("The other device uses a different version of sync."));
                 return;
             }
+            m_store->renamePeer(m_job->peerId, shownName(answer), shownIcon(answer));
             askForList();
         });
     });

@@ -17,6 +17,8 @@
 
 #include "SyncStore.h"
 
+#include "SyncName.h"
+
 #include "crypto/Random.h"
 
 #include <QCryptographicHash>
@@ -29,7 +31,6 @@
 #include <QSaveFile>
 #include <QSslCertificate>
 #include <QStandardPaths>
-#include <QSysInfo>
 
 #include <botan/data_src.h>
 #include <botan/ec_group.h>
@@ -109,12 +110,14 @@ void SyncStore::load()
     }
     const auto root = QJsonDocument::fromJson(file.readAll()).object();
     m_deviceName = root.value(QLatin1String("name")).toString();
+    m_deviceIcon = root.value(QLatin1String("icon")).toString();
     for (const auto& value : root.value(QLatin1String("peers")).toArray()) {
         const auto object = value.toObject();
         const Peer peer{object.value(QLatin1String("id")).toString(),
                         object.value(QLatin1String("name")).toString(),
                         object.value(QLatin1String("address")).toString(),
-                        static_cast<quint16>(object.value(QLatin1String("port")).toInt())};
+                        static_cast<quint16>(object.value(QLatin1String("port")).toInt()),
+                        cleanIcon(object.value(QLatin1String("icon")).toString())};
         if (peer.id.size() == 64) {
             m_peers.append(peer);
         }
@@ -145,7 +148,8 @@ bool SyncStore::store() const
         peers.append(QJsonObject{{QStringLiteral("id"), peer.id},
                                  {QStringLiteral("name"), peer.name},
                                  {QStringLiteral("address"), peer.address},
-                                 {QStringLiteral("port"), peer.port}});
+                                 {QStringLiteral("port"), peer.port},
+                                 {QStringLiteral("icon"), peer.icon}});
     }
     QJsonArray vaults;
     for (const auto& vault : m_vaults) {
@@ -163,6 +167,7 @@ bool SyncStore::store() const
         history.insert(it.key(), QJsonArray::fromStringList(it.value()));
     }
     const QJsonObject root{{QStringLiteral("name"), m_deviceName},
+                           {QStringLiteral("icon"), m_deviceIcon},
                            {QStringLiteral("peers"), peers},
                            {QStringLiteral("vaults"), vaults},
                            {QStringLiteral("bases"), bases},
@@ -179,6 +184,10 @@ bool SyncStore::makePrivateDirectory(const QString& path)
 
 bool SyncStore::prepareIdentity(QString* error)
 {
+    if (m_deviceName.isEmpty()) {
+        const auto chosen = SyncName::random();
+        setDeviceName(chosen.name, chosen.icon);
+    }
     if (!m_certificate.isEmpty()) {
         return true;
     }
@@ -233,12 +242,22 @@ QString SyncStore::fingerprintOf(const QByteArray& certificateDer)
 
 QString SyncStore::deviceName() const
 {
-    return m_deviceName.isEmpty() ? QSysInfo::machineHostName() : m_deviceName;
+    return m_deviceName.isEmpty() ? QStringLiteral("KeeCraft") : m_deviceName;
 }
 
-void SyncStore::setDeviceName(const QString& name)
+QString SyncStore::deviceIcon() const
 {
-    m_deviceName = name.trimmed().left(60);
+    return m_deviceIcon;
+}
+
+void SyncStore::setDeviceName(const QString& name, const QString& icon)
+{
+    if (!name.trimmed().isEmpty()) {
+        m_deviceName = cleanName(name);
+    }
+    if (!icon.isEmpty()) {
+        m_deviceIcon = cleanIcon(icon);
+    }
     store();
 }
 
@@ -270,6 +289,17 @@ void SyncStore::savePeer(const Peer& peer)
     store();
 }
 
+void SyncStore::renamePeer(const QString& id, const QString& name, const QString& icon)
+{
+    for (auto& known : m_peers) {
+        if (known.id == id && (known.name != name || known.icon != icon)) {
+            known.name = name;
+            known.icon = icon;
+            store();
+        }
+    }
+}
+
 bool SyncStore::removePeer(const QString& id)
 {
     m_peers.removeIf([&id](const Peer& peer) { return peer.id == id; });
@@ -286,6 +316,11 @@ QString SyncStore::cleanName(const QString& name)
         }
     }
     return result.trimmed().isEmpty() ? QObject::tr("Unnamed device") : result.trimmed();
+}
+
+QString SyncStore::cleanIcon(const QString& icon)
+{
+    return SyncName::icons().contains(icon) ? icon : QString();
 }
 
 QList<SyncStore::Vault> SyncStore::vaults() const

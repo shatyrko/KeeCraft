@@ -192,6 +192,7 @@ private:
 #endif
     void updateLoginFieldsVisibility();
     void updateNotePage();
+    void takeNote() const;
     QPlainTextEdit* notesText() const;
     void updatePasswordStrengthDisplay();
     void updateTotpState();
@@ -237,6 +238,8 @@ private:
     QScrollArea* m_scroll = nullptr;
     NotePanel* m_note = nullptr;
     QWidget* m_noteBar = nullptr;
+    QTimer* m_noteTimer = nullptr;
+    mutable bool m_noteChanged = false; // Not taken over into the plain field yet
     QFormLayout* m_notesForm = nullptr;
     int m_notesFormRow = 0;
     bool m_showsNotePage = false;

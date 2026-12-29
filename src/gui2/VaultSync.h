@@ -53,6 +53,8 @@ public:
     // Others can reach this device while a vault uses internal sync or the page is open
     void setPageOpen(bool open);
     QString networkError() const;
+    // Without a name it gets a new funny one
+    void renameDevice(const QString& name = {});
 
     // Takes the address where the device was found last
     void refresh(const QString& peerId);
@@ -68,6 +70,7 @@ private:
     bool canOpen(const SyncStore::Vault& vault, const QByteArray& file) const override;
     MergeResult merge(const SyncStore::Vault& vault, const QByteArray& file, QString* error) override;
     void updateNetwork();
+    void announce();
     void updateAddress(const QString& peerId);
 
     Window m_window;

@@ -63,7 +63,9 @@ private:
     void updateDevices();
     void addPeer(const SyncStore::Peer& peer);
     void addNearby();
-    void startPairing(const QString& address, quint16 port, const QString& name);
+    void buildOwnName(QVBoxLayout* layout);
+    void showOwnName(bool editing = false);
+    void startPairing(const QString& address, quint16 port, const QString& name, const QString& icon = {});
     void pairByAddress();
     void next();
     void startSync();
@@ -80,6 +82,11 @@ private:
     QVBoxLayout* m_devices = nullptr;
     QLineEdit* m_address = nullptr;
     QLabel* m_message = nullptr;
+    QLabel* m_ownIcon = nullptr;
+    QLabel* m_ownName = nullptr;
+    QLineEdit* m_ownEdit = nullptr;
+    QPushButton* m_ownRename = nullptr;
+    QLabel* m_pairIcon = nullptr;
     QLabel* m_pairTitle = nullptr;
     QLabel* m_pairCode = nullptr;
     QLabel* m_pairText = nullptr;

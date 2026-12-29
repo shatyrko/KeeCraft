@@ -2,6 +2,8 @@
 
 ## 2.8.1
 
+- **Secure notes are pages of formatted text**: titles, lists, checklists, tables, quotes, code and links. Edit them in place, tick a checklist without opening the editor, search in a note, and export it as Markdown or PDF. An exported file is not encrypted. The note itself is stored as plain Markdown, so other KeePass apps can still read it.
+- **Devices have a funny name and a picture**, such as Clever Panda, instead of the name of the computer. Get another one with a click, or type your own, on the Sync page.
 - Versions are plain numbers from now on.
 - **Sync works only while the vault is unlocked on both devices.** So every file that arrives is checked before it replaces anything: the right vault, the same password, and not damaged.
 - Sync has been reviewed for security. A paired device that misbehaves can no longer push out the good backups, bring back an old version, replace a vault with another one, or send a file that uses up the memory. A stranger in the network can no longer block sync or pairing.

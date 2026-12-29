@@ -5,6 +5,7 @@
 
         <file>application/256x256/apps/keepassxc.png</file>
 
+        <file>application/scalable/actions/device-unknown.svg</file>
         <file>application/scalable/actions/ui-bold.svg</file>
         <file>application/scalable/actions/ui-italic.svg</file>
         <file>application/scalable/actions/ui-underline.svg</file>
@@ -13,7 +14,6 @@
         <file>application/scalable/actions/ui-checklist.svg</file>
         <file>application/scalable/actions/ui-bullets.svg</file>
         <file>application/scalable/actions/ui-numbers.svg</file>
-        <file>application/scalable/actions/ui-quote.svg</file>
         <file>application/scalable/actions/ui-table.svg</file>
         <file>application/scalable/actions/ui-link.svg</file>
         <file>application/scalable/actions/ui-markdown.svg</file>
@@ -60,7 +60,6 @@
         <file>application/scalable/actions/device-cake.svg</file>
         <file>application/scalable/actions/device-drum.svg</file>
         <file>application/scalable/actions/device-feather.svg</file>
-        <file>application/scalable/actions/device-origami.svg</file>
         <file>application/scalable/actions/device-shell.svg</file>
         <file>application/scalable/actions/device-worm.svg</file>
         <file>application/scalable/actions/device-candy.svg</file>

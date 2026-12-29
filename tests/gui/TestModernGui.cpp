@@ -7985,9 +7985,11 @@ void TestModernGui::testNotePage()
     QCOMPARE(edit->textCursor().block().text(), QStringLiteral("Alfama"));
     QVERIFY(!editor->isDirty());
     QVERIFY(!editor->findChild<QPlainTextEdit*>(QStringLiteral("editorNotes"))->isVisible());
+    QVERIFY(!editor->findChild<QLineEdit*>(QStringLiteral("editorPassword"))->isVisible());
     shoot(m_window.get(), QStringLiteral("note-edit"));
     QTest::keyClick(edit, Qt::Key_End);
     QTest::keyClicks(edit, QStringLiteral(" and Belem"));
+    QTest::qWait(500); // The editor takes it over after a pause
     QVERIFY(editor->isDirty());
     editor->findChild<QPushButton*>(QStringLiteral("editorSave"))->click();
     auto changed = ticked;
@@ -8214,6 +8216,9 @@ void TestModernGui::testNoteProtected()
     QTest::keyClicks(edit, QStringLiteral(" beta"));
     reveal->click();
     QVERIFY(!edit->isVisible());
+    // What was typed right before is taken over a moment later, and must not be taken from the hidden page
+    QTRY_COMPARE(editor->findChild<QPlainTextEdit*>(QStringLiteral("editorNotes"))->toPlainText(),
+                 QStringLiteral("# Seed\n- [ ] alpha beta"));
     editor->findChild<QPushButton*>(QStringLiteral("editorSave"))->click();
     QTRY_COMPARE(savedNote(session), QStringLiteral("# Seed\n- [ ] alpha beta"));
     QVERIFY(session->legacyDatabase()->rootGroup()->entries().constFirst()->attributes()->isProtected(
@@ -8271,7 +8276,7 @@ void TestModernGui::testSyncWithDevices()
     const auto vaultId = session->legacyDatabase()->rootGroup()->uuid().toString(QUuid::WithoutBraces);
 
     SyncStore store(m_dir.filePath(QStringLiteral("other-device")));
-    store.setDeviceName(QStringLiteral("Other Device"));
+    store.setDeviceName(QStringLiteral("Clever Panda"), QStringLiteral("panda"));
     store.saveVault({there, vaultId, QStringLiteral("device-sync"), SyncStore::Mode::Internal});
     Host host;
     SyncService other(&store, &host);
@@ -8310,6 +8315,19 @@ void TestModernGui::testSyncWithDevices()
 
     QVERIFY(!button(QStringLiteral("syncPair"))); // Nothing from the real network
 
+    // This device has a funny name, another one with a click, or one of its own
+    auto* ownName = dialog->findChild<QLabel*>(QStringLiteral("syncOwnName"));
+    const auto first = ownName->text();
+    QVERIFY(first.contains(QLatin1Char(' ')) && first != QSysInfo::machineHostName());
+    button(QStringLiteral("syncOwnRandom"))->click();
+    QVERIFY(ownName->text() != first);
+    button(QStringLiteral("syncOwnRename"))->click();
+    auto* ownEdit = dialog->findChild<QLineEdit*>(QStringLiteral("syncOwnEdit"));
+    QVERIFY(ownEdit->isVisible() && !ownName->isVisible());
+    ownEdit->setText(QStringLiteral("Lucky Rocket"));
+    button(QStringLiteral("syncOwnRename"))->click();
+    QCOMPARE(ownName->text(), QStringLiteral("Lucky Rocket"));
+
     // Both have to confirm the same code
     dialog->findChild<QLineEdit*>(QStringLiteral("syncAddress"))
         ->setText(QStringLiteral("127.0.0.1:%1").arg(other.port()));
@@ -8317,6 +8335,8 @@ void TestModernGui::testSyncWithDevices()
     button(QStringLiteral("syncAddressPair"))->click();
     QTRY_COMPARE(code.count(), 1);
     QTRY_COMPARE(dialog->findChild<QLabel*>(QStringLiteral("syncCode"))->text(), code.at(0).at(0).toString());
+    QCOMPARE(code.at(0).at(1).toString(), QStringLiteral("Lucky Rocket"));
+    shoot(m_window.get(), QStringLiteral("sync-pair"));
     button(QStringLiteral("syncPairSame"))->click();
     other.confirmPairing(true);
     QTRY_COMPARE(state(), QStringLiteral("Up to date"));
@@ -8324,6 +8344,7 @@ void TestModernGui::testSyncWithDevices()
         QVERIFY(!label->isVisible() || !label->text().startsWith(QStringLiteral("No devices found")));
     }
     QVERIFY(!button(QStringLiteral("syncNow"))->isEnabled());
+    shoot(m_window.get(), QStringLiteral("sync-devices"));
 
     // Only if it is unlocked there too
     edit(there, [&add](Database& db) { add(db, QStringLiteral("From There")); });

@@ -66,6 +66,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -243,7 +244,7 @@ EntryEditorWidget::EntryEditorWidget(const VaultSession::EntryDetails& details,
     if (initialTemplateId.isEmpty() && !details.isTemplateDefinition && !details.templateName.isEmpty()) {
         const QSignalBlocker blocker(m_templateCombo);
         m_templateCombo->setCurrentIndex(std::max(0, m_templateCombo->findText(details.templateName)));
-        updateNotePage();
+        updateLoginFieldsVisibility();
     }
 }
 
@@ -675,8 +676,15 @@ void EntryEditorWidget::initUi(const QString& heading,
     bottomForm->addRow(makeLabel(tr("Tags"), bottomFormHost, QStringLiteral("fieldLabel")), tagsContainer);
 
     auto* expiryContainer = new QWidget(bottomFormHost);
-    auto* expiryRow = new QHBoxLayout(expiryContainer);
-    expiryRow->setContentsMargins(0, 0, 0, 0);
+    // Two lines, so that it fits into the narrowest window
+    auto* expiryLines = new QVBoxLayout(expiryContainer);
+    expiryLines->setContentsMargins(0, 0, 0, 0);
+    expiryLines->setSpacing(6);
+    auto* expiryRow = new QHBoxLayout;
+    auto* presetRow = new QHBoxLayout;
+    expiryLines->addLayout(expiryRow);
+    expiryLines->addLayout(presetRow);
+    presetRow->setSpacing(6);
     expiryRow->setSpacing(6);
 
     m_expiresCheck = new QCheckBox(tr("Expires"), expiryContainer);
@@ -705,9 +713,10 @@ void EntryEditorWidget::initUi(const QString& heading,
 
     expiryRow->addWidget(m_expiresCheck);
     expiryRow->addWidget(m_expiryDateTime, 1);
-    expiryRow->addWidget(preset30);
-    expiryRow->addWidget(preset90);
-    expiryRow->addWidget(preset1y);
+    presetRow->addWidget(preset30);
+    presetRow->addWidget(preset90);
+    presetRow->addWidget(preset1y);
+    presetRow->addStretch(1);
     bottomForm->addRow(makeLabel(tr("Expiration"), bottomFormHost, QStringLiteral("fieldLabel")), expiryContainer);
 
     connect(m_expiresCheck, &QCheckBox::toggled, this, [this](bool checked) {
@@ -750,11 +759,15 @@ void EntryEditorWidget::initUi(const QString& heading,
     noteBarLayout->addWidget(m_note->toolbar());
     root->insertWidget(root->indexOf(m_scroll), noteBar);
     m_noteBar = noteBar;
+    // Not with every key: a long note takes a moment to write
+    m_noteTimer = new QTimer(this);
+    m_noteTimer->setSingleShot(true);
+    m_noteTimer->setInterval(300);
+    connect(m_noteTimer, &QTimer::timeout, this, [this] { takeNote(); });
     connect(m_note, &NotePanel::changed, this, [this] {
-        // The plain field stays what is saved
-        if (auto* text = notesText()) {
-            text->setPlainText(m_note->markdown());
-        }
+        markDirty();
+        m_noteChanged = true;
+        m_noteTimer->start();
     });
 
     fieldsCardLayout->addWidget(bottomFormHost);
@@ -1745,8 +1758,19 @@ QPlainTextEdit* EntryEditorWidget::notesText() const
     return nullptr;
 }
 
+void EntryEditorWidget::takeNote() const
+{
+    // The plain field stays what is saved
+    if (auto* text = notesText(); text && m_noteChanged) {
+        m_noteChanged = false;
+        m_noteTimer->stop();
+        text->setPlainText(m_note->markdown());
+    }
+}
+
 void EntryEditorWidget::updateNotePage()
 {
+    takeNote();
     auto* text = notesText();
     const bool isNote = text && NotePanel::isNoteType(m_templateCombo->currentText());
     if (isNote && !m_showsNotePage) {
@@ -1782,10 +1806,11 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
     const auto* active = findTemplateById(m_templates, m_selectedTemplateId);
     const bool hasSelectedTemplate = !m_selectedTemplateId.isEmpty();
     const bool isSshKey = isSshKeyTemplateActive();
-    const bool templateHasLogin = !hasSelectedTemplate || !active
-                                  || templateIncludesKey(active, EntryAttributes::UserNameKey)
-                                  || templateIncludesKey(active, EntryAttributes::PasswordKey)
-                                  || templateIncludesKey(active, EntryAttributes::URLKey);
+    const bool templateHasLogin =
+        !m_showsNotePage
+        && (!hasSelectedTemplate || !active || templateIncludesKey(active, EntryAttributes::UserNameKey)
+            || templateIncludesKey(active, EntryAttributes::PasswordKey)
+            || templateIncludesKey(active, EntryAttributes::URLKey));
     const bool hasUserName = m_userName && !m_userName->text().trimmed().isEmpty();
     const bool hasUrl = m_url && !m_url->text().trimmed().isEmpty();
     const bool hasTotpAction = (m_addTotp && m_addTotp->isChecked()) || (m_replaceTotp && m_replaceTotp->isChecked());
@@ -1832,7 +1857,8 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
         return;
     }
 
-    m_showLoginFields->setText(tr("Show login fields (Username, Password, URL, TOTP)"));
+    m_showLoginFields->setText(m_showsNotePage ? tr("Show login fields")
+                                               : tr("Show login fields (Username, Password, URL, TOTP)"));
     setLoginExtrasVisible(true);
     if (templateHasLogin || hasEnteredLogin) {
         m_showLoginFields->setVisible(false);
@@ -1981,6 +2007,7 @@ void EntryEditorWidget::rebuildAttachmentsUi()
 
 VaultSession::EntryEdit EntryEditorWidget::buildEdit() const
 {
+    takeNote();
     VaultSession::EntryEdit edit;
     if ((m_isNew && !m_selectedTemplateId.isEmpty()) || m_templateChanged) {
         edit.templateId = m_selectedTemplateId;
@@ -2160,6 +2187,8 @@ void EntryEditorWidget::clearSecrets()
 {
     m_strengthTimer.stop();
     if (m_note) {
+        m_noteTimer->stop();
+        m_noteChanged = false;
         m_note->wipe();
     }
     wipeSecretMap(m_initialSecrets);

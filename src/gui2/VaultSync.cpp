@@ -22,6 +22,7 @@
 #include "core/Group.h"
 #include "format/KeePass2Reader.h"
 #include "keeshare/KeeShare.h"
+#include "sync/SyncName.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -148,7 +149,25 @@ void VaultSync::updateNetwork()
     m_networkError.clear();
     m_finds = m_discovery.start();
     if (m_service.listen(SyncService::DefaultPort, &m_networkError) && m_finds) {
-        m_discovery.announce(m_store.deviceName(), m_store.fingerprint(), m_service.port());
+        announce();
+    }
+}
+
+void VaultSync::announce()
+{
+    m_discovery.announce(m_store.deviceName(), m_store.fingerprint(), m_service.port(), m_store.deviceIcon());
+}
+
+void VaultSync::renameDevice(const QString& name)
+{
+    if (name.trimmed().isEmpty()) {
+        const auto chosen = SyncName::random(m_store.deviceName());
+        m_store.setDeviceName(chosen.name, chosen.icon);
+    } else {
+        m_store.setDeviceName(name);
+    }
+    if (m_finds && m_service.port()) {
+        announce();
     }
 }
 
