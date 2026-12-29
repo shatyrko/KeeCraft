@@ -218,7 +218,15 @@ SyncView::SyncView(VaultSync* sync, const QString& vaultPath, QWidget* parent)
         updateDevices();
         next();
     });
-    connect(m_sync, &VaultSync::devicesChanged, this, &SyncView::updateDevices);
+    // Many of them at once are one change on the screen
+    m_devicesTimer.setSingleShot(true);
+    m_devicesTimer.setInterval(200);
+    connect(&m_devicesTimer, &QTimer::timeout, this, &SyncView::updateDevices);
+    connect(m_sync, &VaultSync::devicesChanged, this, [this] {
+        if (!m_devicesTimer.isActive()) {
+            m_devicesTimer.start();
+        }
+    });
 
     m_sync->setPageOpen(true);
     for (const auto& peer : m_sync->store().peers()) {
@@ -400,10 +408,17 @@ void SyncView::addPeer(const SyncStore::Peer& peer)
     auto* remove = button(tr("Remove"), QStringLiteral("syncRemove"), frame, "linkAction");
     remove->setEnabled(m_busyPeer != peer.id);
     connect(remove, &QPushButton::clicked, this, [this, peer] {
-        m_sync->store().removePeer(peer.id);
+        const bool saved = m_sync->store().removePeer(peer.id);
         m_peers.remove(peer.id);
         m_waiting.removeAll(peer.id);
-        say(tr("“%1” can no longer sync with this device.").arg(peer.name));
+        if (saved) {
+            say(tr("“%1” can no longer sync with this device.").arg(peer.name));
+        } else {
+            say(tr("“%1” is removed, but this could not be saved. It would be trusted again after a restart. Check the "
+                   "free space and try again.")
+                    .arg(peer.name),
+                true);
+        }
         // The button that was clicked is on this card
         QMetaObject::invokeMethod(this, &SyncView::updateDevices, Qt::QueuedConnection);
     });
@@ -539,7 +554,8 @@ void SyncView::startSync()
         m_waiting.append(m_asking); // It is interrupted, so later again
     }
     m_asking.clear();
-    m_sync->sync(m_busyPeer, m_busyVault);
+    // Copies: both are cleared when it ends
+    m_sync->sync(QString(m_busyPeer), QString(m_busyVault));
 }
 
 void SyncView::say(const QString& content, bool error)
@@ -584,10 +600,10 @@ SyncChangesView::SyncChangesView(const Merger::ChangeList& here, const Merger::C
         root->addWidget(text(title, QStringLiteral("sectionHeader"), this));
         QStringList lines;
         for (const auto& change : changes) {
-            if (change.type() == Merger::Change::Type::Metadata || change.type() == Merger::Change::Type::Unspecified) {
-                continue;
+            auto what = change.title().isEmpty() ? change.group() : change.title();
+            if (what.isEmpty()) {
+                what = change.details();
             }
-            const auto what = change.title().isEmpty() ? change.group() : change.title();
             const auto line = QStringLiteral("%1: %2").arg(change.typeString(), what);
             if (!lines.contains(line)) {
                 lines.append(line);

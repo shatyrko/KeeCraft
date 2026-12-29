@@ -22,6 +22,7 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslKey>
@@ -75,6 +76,11 @@ SyncChannel::SyncChannel(QSslSocket* socket, QObject* parent)
         Qt::QueuedConnection);
     connect(
         m_socket, &QSslSocket::errorOccurred, this, [this] { fail(m_socket->errorString()); }, Qt::QueuedConnection);
+    // One request at a time: the next one is read when the answer is on its way
+    connect(m_socket, &QSslSocket::bytesWritten, this, &SyncChannel::readMore, Qt::QueuedConnection);
+    connect(m_socket, &QSslSocket::encryptedBytesWritten, this, &SyncChannel::readMore, Qt::QueuedConnection);
+    m_deadline.setSingleShot(true);
+    connect(&m_deadline, &QTimer::timeout, this, [this] { fail(tr("The other device took too long.")); });
     rememberPeer();
     if (m_socket->isEncrypted()) {
         // The first message may be there already
@@ -132,6 +138,11 @@ void SyncChannel::setWaitingForUser(bool waiting)
     m_silence.start(waiting ? UserSilenceMs : SilenceMs);
 }
 
+void SyncChannel::setDeadline(int milliseconds)
+{
+    milliseconds > 0 && !m_closed ? m_deadline.start(milliseconds) : m_deadline.stop();
+}
+
 void SyncChannel::send(const QJsonObject& message, const QByteArray& file)
 {
     if (m_closed) {
@@ -164,6 +175,7 @@ void SyncChannel::close()
     }
     m_closed = true;
     m_silence.stop();
+    m_deadline.stop();
     m_socket->disconnectFromHost(); // Sends what is still waiting
     emit closed({});
 }
@@ -175,18 +187,35 @@ void SyncChannel::fail(const QString& reason)
     }
     m_closed = true;
     m_silence.stop();
+    m_deadline.stop();
     m_socket->abort();
     emit closed(reason);
 }
 
 void SyncChannel::readMore()
 {
+    if (m_reading) {
+        return;
+    }
+    m_reading = true;
     const QPointer<SyncChannel> alive(this);
-    while (alive && !m_closed) {
+    const auto done = qScopeGuard([alive] {
+        if (alive) {
+            alive->m_reading = false;
+        }
+    });
+    // Whole messages count as a sign of life, single bytes do not
+    const auto isAlive = [this] {
         if (m_silence.interval() == SilenceMs) {
             m_silence.start();
         }
+    };
+    while (alive && !m_closed) {
+        if (m_socket->bytesToWrite() + m_socket->encryptedBytesToWrite() > 0) {
+            return;
+        }
         if (m_fileSize >= 0) {
+            isAlive();
             if (m_fileSize > m_socket->readBufferSize()) {
                 m_socket->setReadBufferSize(m_fileSize);
             }
@@ -211,6 +240,7 @@ void SyncChannel::readMore()
         if (m_socket->bytesAvailable() < 4 + length) {
             return;
         }
+        isAlive();
         m_socket->skip(4);
         const auto document = QJsonDocument::fromJson(m_socket->read(length));
         const auto message = document.object();

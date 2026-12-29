@@ -188,6 +188,9 @@
 
 namespace
 {
+    // Tests announce nothing in the network of whoever runs them. Before the application, which already connects.
+    const bool NoSystemBus = qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
+
     struct ClockResetGuard
     {
         ~ClockResetGuard()
@@ -679,10 +682,9 @@ void TestModernGui::initTestCase()
     const auto configFile = TemporaryFile::createTempConfigFile();
     Config::createConfigFromFile(configFile, configFile);
     QLocale::setDefault(QLocale::c());
-    QVERIFY(m_dir.isValid());
-    // Neither the paired devices of whoever runs the tests, nor announcing anything in their network
+    QVERIFY(NoSystemBus && m_dir.isValid());
+    // Not the paired devices of whoever runs the tests
     qputenv("XDG_DATA_HOME", QFile::encodeName(m_dir.filePath(QStringLiteral("data"))));
-    qputenv("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent");
     Application::bootstrap();
     // Not the passwords of whoever runs the tests
     SystemKeyring::setConnections(QDBusConnection(QStringLiteral("none")), QDBusConnection(QStringLiteral("none")));
@@ -7942,6 +7944,8 @@ void TestModernGui::testSyncWithDevices()
     QVERIFY(!button(QStringLiteral("syncAddressPair")));
     modes.at(1)->click();
     QVERIFY(button(QStringLiteral("syncAddressPair")));
+
+    QVERIFY(!button(QStringLiteral("syncPair"))); // Nothing from the real network
 
     // Both have to confirm the same code
     dialog->findChild<QLineEdit*>(QStringLiteral("syncAddress"))

@@ -66,7 +66,10 @@ public:
     QList<Peer> peers() const;
     const Peer* peer(const QString& id) const;
     void savePeer(const Peer& peer);
-    void removePeer(const QString& id);
+    // False if that could not be written down: after a restart the device would be trusted again
+    bool removePeer(const QString& id);
+    // A name from the network, fit for the screen
+    static QString cleanName(const QString& name);
 
     QList<Vault> vaults() const;
     Vault vaultAt(const QString& path) const;
@@ -77,16 +80,23 @@ public:
     QString base(const QString& peerId, const QString& vaultId) const;
     void setBase(const QString& peerId, const QString& vaultId, const QString& sha256);
 
+    // Files that a vault had here before. If one of them comes back it is old, whatever the other device says.
+    void remember(const QString& vaultId, const QString& sha256);
+    bool wasHere(const QString& vaultId, const QString& sha256) const;
+    bool belongsToOther(const QString& vaultId, const QString& sha256) const;
+
     static QString sha256(const QByteArray& data);
     static bool readFile(const QString& path, QByteArray* data, QString* error);
     // Keeps a copy of the file, then replaces it in one step, unless it is no longer the expected one
     bool replaceFile(const Vault& vault, const QByteArray& data, const QString& expected, QString* error) const;
+    // The last ones stay, and the first one of each day, so that many in a row cannot push out a good file
     bool backUp(const Vault& vault, const QByteArray& data, QString* error) const;
     QString backupDirectory() const;
 
 private:
     void load();
     bool store() const;
+    static bool makePrivateDirectory(const QString& path);
 
     QString m_directory;
     QByteArray m_certificate;
@@ -95,6 +105,7 @@ private:
     QList<Peer> m_peers;
     QList<Vault> m_vaults;
     QHash<QString, QString> m_bases;
+    QHash<QString, QStringList> m_history;
 };
 
 #endif // KEECRAFT_SYNCSTORE_H

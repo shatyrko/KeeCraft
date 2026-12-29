@@ -409,6 +409,7 @@ if(KPXC_FEATURE_NETWORK)
     add_library(keepassxc_sync STATIC
             sync/SyncChannel.cpp
             sync/SyncDiscovery.cpp
+            sync/SyncFile.cpp
             sync/SyncService.cpp
             sync/SyncStore.cpp)
     target_link_libraries(keepassxc_sync PUBLIC keepassxc_core Qt6::Core Qt6::Network)

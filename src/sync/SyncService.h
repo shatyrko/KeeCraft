@@ -104,6 +104,10 @@ public:
 
     // Asks a paired device for its vaults; the answer is peerAnswered() or peerFailed()
     void refresh(const QString& peerId);
+    // Where a paired device seems to be right now. It is tried first and never replaces the known address: anyone in
+    // the network can claim it.
+    void setAddressHint(const QString& peerId, const QString& address, quint16 port);
+    void stopRefresh(); // Without ready()
     void sync(const QString& peerId, const QString& vaultId);
     bool isSyncing() const;
 
@@ -168,6 +172,8 @@ private:
     QHash<SyncChannel*, bool> m_greeted;
     std::unique_ptr<Pairing> m_pairing;
     std::unique_ptr<Job> m_job;
+    QHash<QString, QPair<QString, quint16>> m_hints;
+    bool m_receiving = false; // A file from another device is being checked
     bool m_pairingAllowed = false;
     int m_failedPairings = 0;
     qint64 m_pairingBlockedUntil = 0;

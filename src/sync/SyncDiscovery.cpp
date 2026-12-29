@@ -17,6 +17,8 @@
 
 #include "SyncDiscovery.h"
 
+#include "SyncStore.h"
+
 #include <QtGlobal>
 
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
@@ -39,6 +41,7 @@ namespace
     constexpr int AnyProtocol = -1;
     constexpr int IPv4 = 0;
     constexpr int CallTimeoutMs = 3000;
+    constexpr int MaxDevices = 50;
 
     QDBusMessage
     call(const QString& path, const QString& interface, const QString& method, const QVariantList& arguments)
@@ -207,6 +210,9 @@ void SyncDiscovery::resolved(const QDBusMessage& reply)
     if (device.idStart.size() != IdStartLength || device.address.isEmpty() || device.port == 0) {
         return;
     }
+    if (m_devices.size() >= MaxDevices) {
+        return;
+    }
     m_devices.insert(keyOf(values.at(0).toInt(), values.at(1).toInt(), device.name), device);
     emit changed();
 }
@@ -235,6 +241,9 @@ QList<SyncDiscovery::Device> SyncDiscovery::devices() const
             seen.insert(device.idStart);
             result.append(device);
         }
+    }
+    for (auto& device : result) {
+        device.name = SyncStore::cleanName(device.name);
     }
     std::sort(result.begin(), result.end(), [](const Device& a, const Device& b) {
         return a.name.localeAwareCompare(b.name) < 0;

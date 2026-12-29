@@ -24,6 +24,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QSet>
+#include <QTimer>
 
 class QButtonGroup;
 class QLabel;
@@ -84,6 +85,7 @@ private:
     QLabel* m_pairText = nullptr;
     QPushButton* m_pairSame = nullptr;
     QHash<QString, Peer> m_peers;
+    QTimer m_devicesTimer;
     QStringList m_waiting; // Devices to ask, one after the other
     QString m_asking;
     QString m_busyPeer;

@@ -40,6 +40,8 @@
 namespace
 {
     constexpr int KeptBackups = 10;
+    constexpr int KeptDays = 30;
+    constexpr int KeptHashes = 300;
     constexpr quint32 CertificateSeconds = 100U * 365 * 24 * 3600;
 
     void setError(QString* error, const QString& text)
@@ -86,6 +88,11 @@ namespace
 SyncStore::SyncStore(const QString& directory)
     : m_directory(directory)
 {
+    for (const auto& path : {m_directory, backupDirectory()}) {
+        if (QFile::exists(path)) {
+            makePrivateDirectory(path);
+        }
+    }
     load();
 }
 
@@ -123,6 +130,12 @@ void SyncStore::load()
     for (auto it = bases.begin(); it != bases.end(); ++it) {
         m_bases.insert(it.key(), it.value().toString());
     }
+    const auto history = root.value(QLatin1String("history")).toObject();
+    for (auto it = history.begin(); it != history.end(); ++it) {
+        for (const auto& value : it.value().toArray()) {
+            m_history[it.key()].append(value.toString());
+        }
+    }
 }
 
 bool SyncStore::store() const
@@ -145,12 +158,23 @@ bool SyncStore::store() const
     for (auto it = m_bases.begin(); it != m_bases.end(); ++it) {
         bases.insert(it.key(), it.value());
     }
+    QJsonObject history;
+    for (auto it = m_history.begin(); it != m_history.end(); ++it) {
+        history.insert(it.key(), QJsonArray::fromStringList(it.value()));
+    }
     const QJsonObject root{{QStringLiteral("name"), m_deviceName},
                            {QStringLiteral("peers"), peers},
                            {QStringLiteral("vaults"), vaults},
-                           {QStringLiteral("bases"), bases}};
-    return QDir().mkpath(m_directory)
+                           {QStringLiteral("bases"), bases},
+                           {QStringLiteral("history"), history}};
+    return makePrivateDirectory(m_directory)
            && writePrivate(m_directory + QStringLiteral("/sync.json"), QJsonDocument(root).toJson());
+}
+
+bool SyncStore::makePrivateDirectory(const QString& path)
+{
+    // Even the names of the backups are nobody else's business
+    return QDir().mkpath(path) && QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
 
 bool SyncStore::prepareIdentity(QString* error)
@@ -177,7 +201,7 @@ bool SyncStore::prepareIdentity(QString* error)
         setError(error, QString::fromUtf8(exception.what()));
         return false;
     }
-    if (!QDir().mkpath(m_directory) || !writePrivate(keyPath, m_privateKey)
+    if (!makePrivateDirectory(m_directory) || !writePrivate(keyPath, m_privateKey)
         || !writePrivate(certificatePath, m_certificate)) {
         m_certificate.clear();
         m_privateKey.clear();
@@ -246,11 +270,22 @@ void SyncStore::savePeer(const Peer& peer)
     store();
 }
 
-void SyncStore::removePeer(const QString& id)
+bool SyncStore::removePeer(const QString& id)
 {
     m_peers.removeIf([&id](const Peer& peer) { return peer.id == id; });
     m_bases.removeIf([&id](const auto& base) { return base.key().startsWith(id); });
-    store();
+    return store();
+}
+
+QString SyncStore::cleanName(const QString& name)
+{
+    QString result;
+    for (const auto& character : name.left(60)) {
+        if (character.isPrint()) {
+            result.append(character);
+        }
+    }
+    return result.trimmed().isEmpty() ? QObject::tr("Unnamed device") : result.trimmed();
 }
 
 QList<SyncStore::Vault> SyncStore::vaults() const
@@ -298,7 +333,36 @@ QString SyncStore::base(const QString& peerId, const QString& vaultId) const
 void SyncStore::setBase(const QString& peerId, const QString& vaultId, const QString& sha256)
 {
     m_bases.insert(peerId + QLatin1Char('/') + vaultId, sha256);
+    remember(vaultId, sha256);
     store();
+}
+
+void SyncStore::remember(const QString& vaultId, const QString& sha256)
+{
+    auto& known = m_history[vaultId];
+    if (known.contains(sha256)) {
+        return;
+    }
+    known.append(sha256);
+    while (known.size() > KeptHashes) {
+        known.removeFirst();
+    }
+    store();
+}
+
+bool SyncStore::wasHere(const QString& vaultId, const QString& sha256) const
+{
+    return m_history.value(vaultId).contains(sha256);
+}
+
+bool SyncStore::belongsToOther(const QString& vaultId, const QString& sha256) const
+{
+    for (auto it = m_history.begin(); it != m_history.end(); ++it) {
+        if (it.key() != vaultId && it.value().contains(sha256)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QString SyncStore::sha256(const QByteArray& data)
@@ -335,7 +399,7 @@ bool SyncStore::backUp(const Vault& vault, const QByteArray& data, QString* erro
     const auto path =
         directory.filePath(prefix + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))
                            + QStringLiteral(".kdbx"));
-    if (!directory.mkpath(QStringLiteral(".")) || !writePrivate(path, data)) {
+    if (!makePrivateDirectory(directory.path()) || !writePrivate(path, data)) {
         setError(error, QObject::tr("Could not make a backup in %1.").arg(directory.path()));
         return false;
     }
@@ -345,8 +409,22 @@ bool SyncStore::backUp(const Vault& vault, const QByteArray& data, QString* erro
             old.append(name);
         }
     }
-    for (const auto& name : old.mid(KeptBackups)) {
-        QFile::remove(directory.filePath(name));
+    QHash<QString, QString> firstOfDay;
+    for (const auto& name : std::as_const(old)) {
+        firstOfDay.insert(name.mid(prefix.size(), 8), name); // The newest ones come first
+    }
+    auto days = firstOfDay.keys();
+    std::sort(days.begin(), days.end(), std::greater<>());
+    QStringList kept = old.mid(0, KeptBackups);
+    for (const auto& day : days.mid(0, KeptDays)) {
+        kept.append(firstOfDay.value(day));
+    }
+    // Also if the clock was wrong
+    kept.append(QFileInfo(path).fileName());
+    for (const auto& name : std::as_const(old)) {
+        if (!kept.contains(name)) {
+            QFile::remove(directory.filePath(name));
+        }
     }
     return true;
 }

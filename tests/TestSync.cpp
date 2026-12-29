@@ -25,6 +25,7 @@
 #include "keys/PasswordKey.h"
 #include "sync/SyncChannel.h"
 #include "sync/SyncDiscovery.h"
+#include "sync/SyncFile.h"
 #include "sync/SyncService.h"
 
 #include <QBuffer>
@@ -34,6 +35,7 @@
 #include <QSslSocket>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QtEndian>
 
 using Outcome = SyncService::Outcome;
 
@@ -53,6 +55,7 @@ namespace
         bool busy = false;
         bool refuses = false;
         std::function<void()> whileMerging;
+        mutable std::function<void()> whileOpening;
 
         QSharedPointer<Database> read(const QByteArray& file) const
         {
@@ -69,6 +72,9 @@ namespace
         }
         bool canOpen(const SyncStore::Vault&, const QByteArray& file) const override
         {
+            if (whileOpening) {
+                std::exchange(whileOpening, {})();
+            }
             return !read(file).isNull();
         }
         MergeResult merge(const SyncStore::Vault& vault, const QByteArray& file, QString* error) override
@@ -90,6 +96,7 @@ namespace
             Merger merger(other.data(), &own);
             merger.setForcedMergeMode(Group::Synchronize);
             merger.merge();
+            own.markAsModified();
             return own.save(Database::Atomic, {}, error) ? MergeResult::Merged : MergeResult::Failed;
         }
     };
@@ -178,6 +185,12 @@ private slots:
     void testConnectionLostHalfway();
     void testRefusals();
     void testOldBackupsGo();
+    void testExpensiveFiles();
+    void testOldVersionIsNotNewer();
+    void testFileOfAnotherVault();
+    void testConnectionLostWhileOpening();
+    void testStrangersCannotBlock();
+    void testWrongAddressIsOnlyAHint();
     void testDiscovery();
 
 private:
@@ -550,15 +563,193 @@ void TestSync::testRefusals()
 void TestSync::testOldBackupsGo()
 {
     const SyncStore::Vault vault{m_a->vault, m_vaultId, QStringLiteral("Shared"), SyncStore::Mode::Internal};
-    for (int i = 0; i < 13; ++i) {
+    const auto kept = [this] {
+        QStringList result;
+        const QDir directory(m_a->store.backupDirectory());
+        for (const auto& name : directory.entryList(QDir::Files, QDir::Name)) {
+            QByteArray data;
+            SyncStore::readFile(directory.filePath(name), &data, nullptr);
+            result.append(QString::fromLatin1(data));
+        }
+        return result;
+    };
+    for (int i = 0; i < 25; ++i) {
         QVERIFY(m_a->store.backUp(vault, QByteArray::number(i), nullptr));
         QTest::qWait(3);
     }
-    QCOMPARE(m_a->backups(), 10);
+    // Many in a row do not push out the first one of the day
+    QVERIFY(kept().size() <= 12 && kept().contains(QStringLiteral("0")) && kept().contains(QStringLiteral("24")));
+    // Nobody else may even see the names
+    for (const auto& path : {m_a->store.backupDirectory(), m_a->dir.filePath(QStringLiteral("sync"))}) {
+        QCOMPARE(QFile::permissions(path) & (QFile::ReadGroup | QFile::ReadOther | QFile::ExeOther),
+                 QFile::Permissions());
+    }
     // Not the expected file: it stays as it is
     const auto before = m_a->hash();
     QVERIFY(!m_a->store.replaceFile(vault, QByteArrayLiteral("new"), QStringLiteral("something else"), nullptr));
     QCOMPARE(m_a->hash(), before);
+}
+
+void TestSync::testExpensiveFiles()
+{
+    QByteArray real;
+    QVERIFY(SyncStore::readFile(m_a->vault, &real, nullptr));
+    QVERIFY(SyncFile::isAcceptable(real, real));
+    const auto field = [](quint8 id, const QByteArray& data) {
+        QByteArray size(4, 0);
+        qToLittleEndian<quint32>(static_cast<quint32>(data.size()), size.data());
+        return QByteArray(1, static_cast<char>(id)) + size + data;
+    };
+    const auto value = [](quint8 type, const QByteArray& name, quint64 number) {
+        QByteArray sizes(4, 0);
+        qToLittleEndian<quint32>(static_cast<quint32>(name.size()), sizes.data());
+        QByteArray data(12, 0);
+        qToLittleEndian<quint32>(8, data.data());
+        qToLittleEndian<quint64>(number, data.data() + 4);
+        return QByteArray(1, static_cast<char>(type)) + sizes + name + data;
+    };
+    const auto vault = [&](const QByteArray& parameters) {
+        return QByteArray::fromHex("03d9a29a67fb4bb500000400")
+               + field(11, QByteArray::fromHex("0001") + parameters + QByteArray(1, 0)) + field(0, "\r\n\r\n");
+    };
+    constexpr quint64 MiB = 1024 * 1024;
+    QVERIFY(SyncFile::isAcceptable(vault(value(5, "M", 64 * MiB) + value(5, "I", 10)), real));
+    QVERIFY(!SyncFile::isAcceptable(vault(value(5, "M", 4096 * MiB) + value(5, "I", 1)), real));
+    QVERIFY(!SyncFile::isAcceptable(vault(value(5, "M", 64 * MiB) + value(5, "I", 1ULL << 31)), real));
+    QVERIFY(!SyncFile::isAcceptable(vault(value(5, "M", MiB) + value(5, "I", ~0ULL)), real));
+    QVERIFY(!SyncFile::isAcceptable(vault(value(5, "P", 100000)), real));
+    QVERIFY(!SyncFile::isAcceptable(vault(value(5, "R", 1ULL << 40)), real));
+    QVERIFY(!SyncFile::isAcceptable(vault(value(5, "M", 4096 * MiB) + value(5, "M", MiB)), real)); // Given twice
+    QVERIFY(!SyncFile::isAcceptable(vault(value(0x18, "M", MiB)), real)); // As text
+    // Whoever chose more for the own vault may have it
+    QVERIFY(SyncFile::isAcceptable(vault(value(5, "M", 4096 * MiB) + value(5, "I", 1)),
+                                   vault(value(5, "M", 4096 * MiB) + value(5, "I", 1))));
+    QVERIFY(!SyncFile::isAcceptable("anything", real));
+    for (int length = 0; length < 200; ++length) {
+        QVERIFY(!SyncFile::cost(real.left(length)) || length > 100); // Cut off anywhere: no crash
+    }
+    // The AES version of the format
+    const auto kdbx3 = [](quint64 rounds) {
+        QByteArray data(8, 0);
+        qToLittleEndian<quint64>(rounds, data.data());
+        return QByteArray::fromHex("03d9a29a67fb4bb501000300060800") + data + QByteArray::fromHex("000000");
+    };
+    QVERIFY(SyncFile::isAcceptable(kdbx3(60000), real));
+    QVERIFY(!SyncFile::isAcceptable(kdbx3(1ULL << 40), real));
+}
+
+void TestSync::testOldVersionIsNotNewer()
+{
+    pairThem();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    QByteArray old;
+    QVERIFY(SyncStore::readFile(m_b->vault, &old, nullptr));
+    m_a->change([](Database& db) { addEntry(db, QStringLiteral("New")); });
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Sent);
+
+    // The other device brings back the file from before, as an old backup or on purpose
+    const auto bringBack = [this, &old] {
+        QFile file(m_b->vault);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(old) == old.size());
+    };
+    const QStringList both{QStringLiteral("First"), QStringLiteral("New")};
+    bringBack();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Merged);
+    QCOMPARE(m_a->titles(), both);
+    QCOMPARE(m_b->titles(), both);
+
+    // The same when that device starts
+    bringBack();
+    QVERIFY(syncNow(*m_b, *m_a) != Outcome::Failed);
+    QCOMPARE(m_a->titles(), both);
+    QCOMPARE(m_a->hash(), m_b->hash());
+}
+
+void TestSync::testFileOfAnotherVault()
+{
+    pairThem();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    // Nobody has unlocked it there, so only the history can tell
+    const auto strange = QStringLiteral("11111111-1111-1111-1111-111111111111");
+    m_a->change([](Database& db) { addEntry(db, QStringLiteral("Other")); });
+    m_b->store.remember(strange, m_a->hash());
+    const auto before = m_b->hash();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Failed);
+    QCOMPARE(m_b->hash(), before);
+}
+
+void TestSync::testConnectionLostWhileOpening()
+{
+    pairThem();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    const auto before = m_b->hash();
+    // The answering side: opening the file takes long enough for the other one to disappear
+    m_a->change([](Database& db) { addEntry(db, QStringLiteral("Laptop")); });
+    m_b->host.whileOpening = [this] {
+        m_a->service.stopListening();
+        for (auto* socket : m_a->service.findChildren<QSslSocket*>()) {
+            socket->abort();
+        }
+        QTest::qWait(300);
+    };
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Failed);
+    QCOMPARE(m_b->hash(), before);
+
+    // The asking side
+    QVERIFY(m_a->service.listen(0, nullptr));
+    m_a->host.whileOpening = [this] {
+        for (auto* socket : m_b->service.findChildren<QSslSocket*>()) {
+            socket->abort();
+        }
+        QTest::qWait(300);
+    };
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Sent);
+    m_b->change([](Database& db) { addEntry(db, QStringLiteral("Mac")); });
+    const auto mine = m_a->hash();
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Failed);
+    QCOMPARE(m_a->hash(), mine);
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Received);
+
+    // Editing started while the file was being opened
+    m_a->change([](Database& db) { addEntry(db, QStringLiteral("Late")); });
+    const auto unchanged = m_b->hash();
+    m_b->host.whileOpening = [this] { m_b->host.busy = true; };
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::Failed);
+    QCOMPARE(m_b->hash(), unchanged);
+}
+
+void TestSync::testStrangersCannotBlock()
+{
+    pairThem();
+    // Each with an identity of its own, connected and silent
+    std::vector<std::unique_ptr<QSslSocket>> strangers;
+    SyncStore stranger(m_a->dir.filePath(QStringLiteral("stranger")));
+    QVERIFY(stranger.prepareIdentity(nullptr));
+    for (int i = 0; i < 12; ++i) {
+        strangers.push_back(std::make_unique<QSslSocket>());
+        strangers.back()->setSslConfiguration(
+            SyncChannel::configuration(stranger.certificate(), stranger.privateKey()));
+        strangers.back()->connectToHostEncrypted(QStringLiteral("127.0.0.1"), m_b->service.port());
+        QTRY_VERIFY(strangers.back()->isEncrypted());
+        strangers.back()->write(QByteArray::fromHex("00003000"));
+    }
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    // Attempts that never show a code do not stop anyone else
+    m_b->service.setPairingAllowed(true);
+    QSignalSpy code(&m_b->service, &SyncService::pairingCodeReady);
+    m_a->service.pair(QStringLiteral("127.0.0.1"), m_b->service.port());
+    QTRY_COMPARE(code.count(), 1);
+}
+
+void TestSync::testWrongAddressIsOnlyAHint()
+{
+    pairThem();
+    Device other(QStringLiteral("Other"));
+    QVERIFY(other.service.listen(0, nullptr));
+    const auto known = m_a->store.peer(m_b->store.fingerprint())->port;
+    m_a->service.setAddressHint(m_b->store.fingerprint(), QStringLiteral("127.0.0.1"), other.service.port());
+    QCOMPARE(syncNow(*m_a, *m_b), Outcome::AlreadyEqual);
+    QCOMPARE(m_a->store.peer(m_b->store.fingerprint())->port, known);
 }
 
 void TestSync::testDiscovery()

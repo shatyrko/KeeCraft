@@ -27,6 +27,7 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QScopeGuard>
+#include <thread>
 
 namespace
 {
@@ -47,6 +48,12 @@ namespace
         }
         db->markAsTemporaryDatabase();
         return db;
+    }
+
+    bool isSameVault(const Database& db, const SyncStore::Vault& vault)
+    {
+        // Two vaults may have the same password
+        return db.rootGroup() && db.rootGroup()->uuid().toString(QUuid::WithoutBraces) == vault.id;
     }
 } // namespace
 
@@ -147,17 +154,9 @@ void VaultSync::updateNetwork()
 
 void VaultSync::updateAddress(const QString& peerId)
 {
-    const auto* known = m_store.peer(peerId);
-    if (!known) {
-        return;
-    }
-    // Only where to ask: the certificate decides whether it is the same device
     for (const auto& device : m_discovery.devices()) {
-        if (peerId.startsWith(device.idStart) && (device.address != known->address || device.port != known->port)) {
-            auto peer = *known;
-            peer.address = device.address;
-            peer.port = device.port;
-            m_store.savePeer(peer);
+        if (peerId.startsWith(device.idStart)) {
+            m_service.setAddressHint(peerId, device.address, device.port);
             return;
         }
     }
@@ -172,6 +171,8 @@ void VaultSync::refresh(const QString& peerId)
 void VaultSync::sync(const QString& peerId, const QString& vaultId)
 {
     updateAddress(peerId);
+    // Saving runs an event loop, and a refresh must not end in there
+    m_service.stopRefresh();
     const auto vault = m_store.internalVault(vaultId);
     auto* session = m_window.session(vault.path);
     if (session && session->hasChanges() && !m_window.isEditing(vault.path)) {
@@ -191,7 +192,16 @@ bool VaultSync::canOpen(const SyncStore::Vault& vault, const QByteArray& file) c
 {
     const auto* session = m_window.session(vault.path);
     const auto db = session ? session->legacyDatabase() : QSharedPointer<Database>();
-    return !db || !read(file, db->key(), nullptr).isNull();
+    if (!db) {
+        return true;
+    }
+    // In a thread of its own, because opening runs an event loop: here nothing else may happen until it is done
+    bool opens = false;
+    std::thread([&, key = db->key()] {
+        const auto other = read(file, key, nullptr);
+        opens = other && isSameVault(*other, vault);
+    }).join();
+    return opens;
 }
 
 SyncHost::MergeResult VaultSync::merge(const SyncStore::Vault& vault, const QByteArray& file, QString* error)
@@ -202,12 +212,25 @@ SyncHost::MergeResult VaultSync::merge(const SyncStore::Vault& vault, const QByt
         *error = tr("The vault was changed on both devices. Open and unlock it here to merge the changes.");
         return MergeResult::Failed;
     }
+    // First, because opening the files already lets other things happen
+    m_window.merging(vault.path, true);
+    const auto done = qScopeGuard([this, &vault] { m_window.merging(vault.path, false); });
+    const auto isStillOpen = [this, &vault, &db] {
+        const auto* now = m_window.session(vault.path);
+        return now && now->legacyDatabase() == db;
+    };
     const auto other = read(file, db->key(), error);
     if (!other) {
         return MergeResult::DifferentKey;
     }
-    m_window.merging(vault.path, true);
-    const auto done = qScopeGuard([this, &vault] { m_window.merging(vault.path, false); });
+    if (!isSameVault(*other, vault)) {
+        *error = tr("The other device sent a different vault.");
+        return MergeResult::Failed;
+    }
+    if (!isStillOpen()) {
+        *error = tr("The vault was locked meanwhile.");
+        return MergeResult::Failed;
+    }
 
     Merger toHere(other.data(), db.data());
     // Otherwise entries that one side deleted for good come back from the other
@@ -217,12 +240,6 @@ SyncHost::MergeResult VaultSync::merge(const SyncStore::Vault& vault, const QByt
     const auto here = toHere.merge(true);
     if (!m_window.confirmChanges(here, toThere.merge(true))) {
         return MergeResult::Canceled;
-    }
-    // The vault may have been locked while the changes were on the screen
-    session = m_window.session(vault.path);
-    if (!session || session->legacyDatabase() != db) {
-        *error = tr("The vault was locked meanwhile.");
-        return MergeResult::Failed;
     }
     // A vault that is open in the background may not have loaded the last change of its file
     QByteArray own;
@@ -236,15 +253,21 @@ SyncHost::MergeResult VaultSync::merge(const SyncStore::Vault& vault, const QByt
             return MergeResult::Failed;
         }
     }
+    // It may have been locked while the changes were on the screen
+    if (!isStillOpen()) {
+        *error = tr("The vault was locked meanwhile.");
+        return MergeResult::Failed;
+    }
     const bool sharingPaused = KeeShare::instance()->setSharingEnabled(db, false);
     if (onDisk) {
         Merger fromDisk(onDisk.data(), db.data());
         fromDisk.setForcedMergeMode(Group::Synchronize);
         fromDisk.merge();
-        db->markAsModified();
         db->setIgnoreFileChangesUntilSaved(true);
     }
     toHere.merge();
+    // Always a new file: the other device refuses one that it had before
+    db->markAsModified();
     const bool saved = m_window.session(vault.path)->save(error);
     if (sharingPaused) {
         KeeShare::instance()->setSharingEnabled(db, true);

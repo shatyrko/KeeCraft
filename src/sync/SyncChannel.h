@@ -48,6 +48,8 @@ public:
     void setTrusted(bool trusted);
     // While a person has to do something the other side is silent for longer
     void setWaitingForUser(bool waiting);
+    // However much it talks, a device that is not paired does not get more time than this. 0: no limit
+    void setDeadline(int milliseconds);
     void close();
 
 signals:
@@ -63,12 +65,14 @@ private:
 
     QSslSocket* m_socket;
     QTimer m_silence;
+    QTimer m_deadline;
     QString m_fingerprint; // Also known after the connection has ended
     QString m_address;
     QJsonObject m_message; // Its file is still on the way
     qint64 m_fileSize = -1;
     bool m_trusted = false;
     bool m_closed = false;
+    bool m_reading = false; // A message is being answered, and that may run an event loop
 };
 
 #endif // KEECRAFT_SYNCCHANNEL_H
