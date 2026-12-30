@@ -9,8 +9,6 @@
         <file alias="chevron-up-dark.svg">icons/chevron-up-dark.svg</file>
         <file alias="chevron-up-light.svg">icons/chevron-up-light.svg</file>
         <file alias="checkmark-light.svg">icons/checkmark-light.svg</file>
-        <file alias="switch-knob-left.svg">icons/switch-knob-left.svg</file>
-        <file alias="switch-knob-right.svg">icons/switch-knob-right.svg</file>
         <file alias="star-filled.svg">icons/star-filled.svg</file>
         <file alias="star-outline-dark.svg">icons/star-outline-dark.svg</file>
         <file alias="star-outline-light.svg">icons/star-outline-light.svg</file>

@@ -174,6 +174,9 @@ NotePanel::NotePanel(bool editable, QWidget* parent)
     });
     connect(m_note, &NoteEdit::linkRequested, this, &NotePanel::openLink);
     connect(m_note, &NoteEdit::stateChanged, this, &NotePanel::updateTools);
+    if (!editable) {
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed); // A short note stays together
+    }
     showNote();
     updateTools();
 }

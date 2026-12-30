@@ -3188,7 +3188,8 @@ QPixmap ModernWindow::resolveIcon(int iconNumber, const QUuid& iconUuid, bool ex
         }
     }
     if (resolved.isNull()) {
-        const auto builtin = databaseIcons()->icon(iconNumber, size);
+        const auto builtin = ModernTheme::fitIcon(
+            databaseIcons()->icon(iconNumber, size), databaseIcons()->iconSize(size), qApp->devicePixelRatio());
         resolved = expired ? databaseIcons()->applyBadge(builtin, DatabaseIcons::Badges::Expired) : builtin;
     }
     m_resolvedIconCache.insert(cacheKey, resolved);
@@ -7491,11 +7492,16 @@ void ModernWindow::updateDetail()
         entryIcon->setIcon(resolveIcon(details.iconNumber, details.iconUuid, details.expired, IconSize::Large));
         entryIcon->setEnabled(editable && !details.recycled && !details.isTemplateDefinition);
         connect(entryIcon, &QPushButton::clicked, this, [this, id] { changeEntryIcon(id); });
-        header->addWidget(entryIcon, 0, Qt::AlignTop);
+        // At the far left, where the menu and the ones that open from it have room
+        auto* rail = new QVBoxLayout;
+        rail->setSpacing(0);
+        header->addLayout(rail);
+        header->addWidget(entryIcon, 0, Qt::AlignVCenter);
         header->addSpacing(8);
 
         auto* titleBlock = new QVBoxLayout;
         titleBlock->setSpacing(2);
+        titleBlock->addStretch();
         auto* titleLabel = wrapLabel(entryDisplayTitle(details), panel, QStringLiteral("entryTitle"));
         titleLabel->setObjectName(QStringLiteral("viewEntryTitle"));
         titleBlock->addWidget(titleLabel);
@@ -7510,6 +7516,7 @@ void ModernWindow::updateDetail()
         if (!metaParts.isEmpty()) {
             titleBlock->addWidget(wrapLabel(metaParts.join(QStringLiteral(", ")), panel, QStringLiteral("infoText")));
         }
+        titleBlock->addStretch();
         header->addLayout(titleBlock, 1);
 
         if (details.isTemplateDefinition) {
@@ -7517,7 +7524,7 @@ void ModernWindow::updateDetail()
             useButton->setObjectName(QStringLiteral("viewUseTemplateButton"));
             useButton->setProperty("role", QStringLiteral("primaryAction"));
             useButton->setEnabled(editable);
-            header->addWidget(useButton, 0, Qt::AlignTop);
+            header->addWidget(useButton, 0, Qt::AlignVCenter);
             connect(useButton, &QPushButton::clicked, this, [this, id] {
                 startNewEntryWithTemplate(Tools::uuidToHex(id).toUpper());
             });
@@ -7526,7 +7533,7 @@ void ModernWindow::updateDetail()
             restoreButton->setObjectName(QStringLiteral("viewRestoreButton"));
             restoreButton->setProperty("role", QStringLiteral("subtleAction"));
             restoreButton->setEnabled(editable);
-            header->addWidget(restoreButton, 0, Qt::AlignTop);
+            header->addWidget(restoreButton, 0, Qt::AlignVCenter);
             connect(restoreButton, &QPushButton::clicked, this, [this, id] { restoreEntry(id); });
         }
 
@@ -7540,7 +7547,8 @@ void ModernWindow::updateDetail()
             favButton->setIcon(details.isFavorite ? QIcon(QStringLiteral(":/modern/icons/star-filled.svg"))
                                                   : icons()->icon(QStringLiteral("ui-star")));
             favButton->setEnabled(editable);
-            header->addWidget(favButton, 0, Qt::AlignTop);
+            favButton->setFixedHeight(26);
+            rail->addWidget(favButton);
             connect(favButton, &QPushButton::clicked, this, [this, id, fav = details.isFavorite] {
                 setEntriesFavorite({id}, !fav);
             });
@@ -7558,7 +7566,7 @@ void ModernWindow::updateDetail()
             autoTypeMenu->setObjectName(QStringLiteral("detailAutoTypeMenu"));
             populateAutoTypeMenu(autoTypeMenu, id, details);
             autoTypeButton->setMenu(autoTypeMenu);
-            header->addWidget(autoTypeButton, 0, Qt::AlignTop);
+            header->addWidget(autoTypeButton, 0, Qt::AlignVCenter);
         }
 
         auto* editButton = new QPushButton(details.isTemplateDefinition ? tr("Edit type") : tr("Edit"), panel);
@@ -7645,9 +7653,10 @@ void ModernWindow::updateDetail()
                                 permanent ? tr("Delete permanently…") : tr("Move to Recycle Bin"));
         connect(deleteAction, &QAction::triggered, this, [this, id] { deleteOrRecycleEntry(id); });
         moreButton->setMenu(moreMenu);
-        header->addWidget(moreButton, 0, Qt::AlignTop);
+        moreButton->setFixedHeight(26);
+        rail->addWidget(moreButton);
         header->addSpacing(4);
-        header->addWidget(editButton, 0, Qt::AlignTop);
+        header->addWidget(editButton, 0, Qt::AlignVCenter);
         layout->addLayout(header);
 
         if (details.isTemplateDefinition || details.passkey.present || details.expired
@@ -8519,7 +8528,7 @@ void ModernWindow::updateDetail()
         }
         layout->addWidget(emptyCard);
     }
-    layout->addStretch();
+    layout->addStretch(1); // Nothing above takes more room than it needs
     m_detail->setUpdatesEnabled(false);
     const auto restoreDetailUpdates = qScopeGuard([this] { m_detail->setUpdatesEnabled(true); });
     m_detail->setWidget(panel);

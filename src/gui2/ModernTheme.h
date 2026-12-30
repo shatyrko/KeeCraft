@@ -131,7 +131,7 @@ namespace ModernTheme
     void setCompactView(bool compact);
     // Fits an icon into a square of size x size on screens with any scale. QPixmap::scaled() counts physical pixels, so
     // on its own it makes icons too small there.
-    QPixmap fitIcon(const QPixmap& icon, int size, qreal devicePixelRatio);
+    QPixmap fitIcon(const QPixmap& whole, int size, qreal devicePixelRatio);
     // Draws an icon in the middle of the tile behind it
     void drawTileIcon(QPainter* painter, const QRect& tile, const QPixmap& icon, int size);
     // Draws an icon sharply on screens with any scale. Single-color icons get the given color.

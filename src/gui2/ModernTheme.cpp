@@ -19,20 +19,26 @@
 
 #include "ModernTheme.h"
 #include "Glass.h"
+#include "gui/KMessageWidget.h"
 
 #include "gui/Icons.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QBoxLayout>
+#include <QCheckBox>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QFormLayout>
+#include <QFrame>
 #include <QGridLayout>
+#include <QHash>
 #include <QIcon>
 #include <QIconEngine>
+#include <QImage>
 #include <QLabel>
+#include <QLinearGradient>
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
@@ -40,6 +46,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
+#include <QStyleOptionButton>
 #include <QTextDocument>
 
 #include <algorithm>
@@ -180,6 +187,104 @@ namespace
         }
     }
 
+    // Off is the same grey for all of them and on is green, also while it cannot be changed
+    void paintSwitch(const QCheckBox* box)
+    {
+        const auto c = ModernTheme::colors(QApplication::palette());
+        const bool glass = Glass::on();
+        const bool checked = box->isChecked();
+        QStyleOptionButton option;
+        option.initFrom(box);
+        const auto place = box->style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, box);
+        QRectF track(0, 0, 36, 22);
+        track.moveCenter(QRectF(place).center());
+
+        QPainter painter(const_cast<QCheckBox*>(box));
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (box->hasFocus()) {
+            painter.setPen(QPen(c.linkText, 1.5));
+            painter.drawRoundedRect(track.adjusted(0.75, 0.75, -0.75, -0.75), 10.25, 10.25);
+            track.adjust(2.5, 2.5, -2.5, -2.5);
+        }
+        painter.setOpacity(box->isEnabled() ? 1.0 : 0.5);
+        const qreal radius = track.height() / 2;
+        QColor fill = c.dark ? QColor(0x4d, 0x4d, 0x57) : QColor(0xcf, 0xcf, 0xd8);
+        if (checked) {
+            fill = QColor(c.dark ? QStringLiteral("#2fb457") : QStringLiteral("#34c759"));
+        } else if (glass) {
+            fill = QColor(255, 255, 255, 34);
+        }
+        painter.setPen(Qt::NoPen);
+        if (glass) {
+            QLinearGradient body(track.topLeft(), track.bottomLeft());
+            auto low = fill;
+            low.setAlphaF(fill.alphaF() * (checked ? 0.72F : 0.55F));
+            body.setColorAt(0, low);
+            body.setColorAt(1, fill);
+            painter.setBrush(body);
+            painter.drawRoundedRect(track, radius, radius);
+            QLinearGradient edge(track.topLeft(), track.bottomLeft());
+            edge.setColorAt(0, QColor(255, 255, 255, checked ? 130 : 90));
+            edge.setColorAt(0.5, QColor(255, 255, 255, 30));
+            edge.setColorAt(1, QColor(255, 255, 255, checked ? 80 : 55));
+            painter.setPen(QPen(edge, 1));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+        } else {
+            painter.setBrush(fill);
+            painter.drawRoundedRect(track, radius, radius);
+        }
+        // A drop of glass is a little wider than high
+        const qreal height = track.height() - 5;
+        QRectF knob(0, track.top() + 2.5, glass ? height + 4 : height, height);
+        knob.moveLeft(checked ? track.right() - 2.5 - knob.width() : track.left() + 2.5);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0, 0, 0, 40));
+        painter.drawRoundedRect(knob.translated(0, 0.8), height / 2, height / 2);
+        painter.setBrush(checked || !glass ? QColor(255, 255, 255) : QColor(226, 226, 234));
+        painter.drawRoundedRect(knob, height / 2, height / 2);
+    }
+
+    QString rgbaCss(const QColor& color, qreal alpha)
+    {
+        return QStringLiteral("rgba(%1, %2, %3, %4)")
+            .arg(color.red())
+            .arg(color.green())
+            .arg(color.blue())
+            .arg(QString::number(std::clamp(alpha, 0.0, 1.0), 'f', 3));
+    }
+
+    // The messages of the engine bring loud boxes of their own. Here they look like WidgetNotice.
+    void restyleNotice(QFrame* content, KMessageWidget* notice)
+    {
+        const auto c = ModernTheme::colors(QApplication::palette());
+        QColor tint = c.accent;
+        QColor sign;
+        switch (notice->messageType()) {
+        case KMessageWidget::Positive:
+            tint = QColor(QStringLiteral("#6fcf97"));
+            break;
+        case KMessageWidget::Warning:
+            tint = QColor(QStringLiteral("#f2c94c"));
+            sign = c.dark ? tint : QColor(QStringLiteral("#a87400"));
+            break;
+        case KMessageWidget::Error:
+            tint = sign = c.dangerText;
+            break;
+        default:
+            break;
+        }
+        const auto look =
+            QStringLiteral(".QFrame { background: %1; border: 1px solid %2; border-radius: 10px;"
+                           " margin: 0; padding: 6px 8px; }"
+                           ".QLabel { color: %3; background: transparent; }")
+                .arg(rgbaCss(tint, c.dark ? 0.12 : 0.18), rgbaCss(tint, c.dark ? 0.35 : 0.7), c.primaryText.name());
+        if (content->styleSheet() != look) {
+            notice->setIcon(sign.isValid() ? icons()->icon(QStringLiteral("ui-caution"), true, sign) : QIcon());
+            content->setStyleSheet(look);
+        }
+    }
+
     class MenuPolish : public QObject
     {
     public:
@@ -187,6 +292,18 @@ namespace
 
         bool eventFilter(QObject* object, QEvent* event) override
         {
+            if (event->type() == QEvent::Paint && object->property("role") == QLatin1String("switch")) {
+                if (const auto* box = qobject_cast<QCheckBox*>(object)) {
+                    paintSwitch(box);
+                    return true;
+                }
+            }
+            if (event->type() == QEvent::Show || event->type() == QEvent::StyleChange) {
+                auto* notice = object->isWidgetType() ? qobject_cast<KMessageWidget*>(object->parent()) : nullptr;
+                if (auto* content = notice ? qobject_cast<QFrame*>(object) : nullptr) {
+                    restyleNotice(content, notice);
+                }
+            }
             if (event->type() == QEvent::Paint) {
                 if (!object->isWidgetType() || !Glass::on()) {
                     return false;
@@ -271,14 +388,6 @@ namespace
         return color.name(QColor::HexArgb);
     }
 
-    QString rgbaCss(const QColor& color, qreal alpha)
-    {
-        return QStringLiteral("rgba(%1, %2, %3, %4)")
-            .arg(color.red())
-            .arg(color.green())
-            .arg(color.blue())
-            .arg(QString::number(std::clamp(alpha, 0.0, 1.0), 'f', 3));
-    }
 } // namespace
 
 namespace ModernTheme
@@ -439,11 +548,44 @@ namespace ModernTheme
         }
     }
 
-    QPixmap fitIcon(const QPixmap& icon, int size, qreal devicePixelRatio)
+    // Without the empty border. Pictures have borders of different widths, not even the same on all sides, and would
+    // look small or out of line next to others.
+    static QPixmap withoutBorder(const QPixmap& icon)
     {
-        if (icon.isNull()) {
+        static QHash<qint64, QRect> known;
+        auto found = known.constFind(icon.cacheKey());
+        if (found == known.cend()) {
+            const auto image = icon.toImage().convertToFormat(QImage::Format_ARGB32);
+            int left = image.width();
+            int right = -1;
+            int top = image.height();
+            int bottom = -1;
+            for (int y = 0; y < image.height(); ++y) {
+                const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+                for (int x = 0; x < image.width(); ++x) {
+                    if (qAlpha(line[x]) > 25) {
+                        left = std::min(left, x);
+                        right = std::max(right, x);
+                        top = std::min(top, y);
+                        bottom = std::max(bottom, y);
+                    }
+                }
+            }
+            if (known.size() > 4000) {
+                known.clear();
+            }
+            const auto seen = right < 0 ? image.rect() : QRect(QPoint(left, top), QPoint(right, bottom));
+            found = known.insert(icon.cacheKey(), seen);
+        }
+        return *found == QRect(QPoint(0, 0), icon.size()) ? icon : icon.copy(*found);
+    }
+
+    QPixmap fitIcon(const QPixmap& whole, int size, qreal devicePixelRatio)
+    {
+        if (whole.isNull()) {
             return {};
         }
+        const auto icon = withoutBorder(whole);
         const auto fitted = icon.size().scaled(QSize(size, size) * devicePixelRatio, Qt::KeepAspectRatio);
         auto result =
             fitted == icon.size() ? icon : icon.scaled(fitted, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);

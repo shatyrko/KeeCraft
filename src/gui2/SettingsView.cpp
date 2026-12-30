@@ -1527,31 +1527,23 @@ void SettingsView::updateStyle()
             QWidget#settingsRow { background: transparent; }
             QWidget#settingsRow QLabel:disabled { color: %4; }
             QCheckBox[role="switch"] { spacing: 0; background: transparent; }
-            QCheckBox[role="switch"]::indicator {
-                width: 36px; height: 22px; border: none; border-radius: 11px;
-                background: %5; image: url(:/modern/icons/switch-knob-left.svg);
-            }
-            QCheckBox[role="switch"]::indicator:checked {
-                background: %6; image: url(:/modern/icons/switch-knob-right.svg);
-            }
-            QCheckBox[role="switch"]::indicator:focus { border: 2px solid %7; border-radius: 11px; }
-            QCheckBox[role="switch"]::indicator:disabled { background: %3; }
+            QCheckBox[role="switch"]::indicator { width: 36px; height: 22px; } /* Painted by ModernTheme */
             QDialogButtonBox { button-layout: 3; }
             QTableView, QTreeView, QListView#customIconsView, QListWidget#settingsListWidget {
-                background: transparent; border: none; color: %8; gridline-color: %9; outline: 0;
+                background: transparent; border: none; color: %6; gridline-color: %7; outline: 0;
             }
             QListWidget#settingsListWidget::item { padding: 6px 10px; border-radius: 6px; }
-            QListWidget#settingsListWidget::item:selected { background: %10; color: %8; }
+            QListWidget#settingsListWidget::item:selected { background: %8; color: %6; }
             QFrame#settingsCard QGroupBox { background: transparent; border: none; margin: 0; padding: 0; }
             QFrame#settingsCard QStackedWidget, QFrame#settingsCard QStackedWidget > QWidget { background: transparent; }
             QFrame#settingsCard QPushButton, QFrame#settingsCard QToolButton#transformBenchmarkButton {
-                background: %11; border: 1px solid transparent; border-radius: 6px; padding: 4px 10px;
+                background: %9; border: 1px solid transparent; border-radius: 6px; padding: 4px 10px;
             }
             QFrame#settingsCard QPushButton:hover, QFrame#settingsCard QToolButton#transformBenchmarkButton:hover {
-                background: %12;
+                background: %10;
             }
             QFrame#settingsCard QPushButton:focus, QFrame#settingsCard QToolButton#transformBenchmarkButton:focus {
-                border-color: %7;
+                border-color: %5;
             }
             QFrame#settingsCard QPushButton:disabled { background: transparent; }
             QHeaderView::section { background: transparent; color: %4; border: none; padding: 4px 18px 4px 8px; }
@@ -1561,8 +1553,6 @@ void SettingsView::updateStyle()
                           ModernTheme::cardBackground(c),
                           c.divider.name(QColor::HexArgb),
                           c.infoText.name(),
-                          c.dark ? QStringLiteral("#4d4d57") : QStringLiteral("#cfcfd8"),
-                          c.dark ? c.accent.darker(125).name() : c.accent.name(),
                           c.linkText.name(),
                           c.primaryText.name(),
                           c.divider.name(QColor::HexArgb),
