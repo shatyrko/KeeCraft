@@ -252,7 +252,7 @@ void TagManagerDialog::applyStyle()
     const auto c = ModernTheme::colors(QApplication::palette());
     setStyleSheet(ModernTheme::buildStylesheet(c)
                   + QStringLiteral("QListWidget#tagManagerList { background: transparent; border: none; }"));
-    m_new->setIcon(icons()->icon(QStringLiteral("entry-new"), true, c.accentText));
+    m_new->setIcon(icons()->icon(QStringLiteral("entry-new"), true, ModernTheme::onAccent(c)));
 }
 
 void TagManagerDialog::changeEvent(QEvent* event)

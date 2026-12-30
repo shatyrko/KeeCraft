@@ -18,6 +18,7 @@
 
 #include "Curtain.h"
 
+#include "Glass.h"
 #include "ModernTheme.h"
 
 #include <QApplication>
@@ -78,7 +79,8 @@ namespace
 
 bool Curtain::isWanted(const QWidget* content)
 {
-    return content->isVisible() && !content->window()->isMinimized() && !content->size().isEmpty()
+    // Its doors are pictures, which cannot be seen through
+    return !Glass::on() && content->isVisible() && !content->window()->isMinimized() && !content->size().isEmpty()
            && content->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, content);
 }
 

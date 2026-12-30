@@ -109,6 +109,7 @@ public:
         GUI_Interface,
         GUI_CompactMode,
         GUI_ModernCompactView,
+        GUI_ModernLook,
         GUI_AccentColor,
         GUI_ScalePercent,
         GUI_CheckForUpdates,

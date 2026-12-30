@@ -42,6 +42,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
 
 private:
     void updateTitle();
@@ -52,6 +53,7 @@ private:
     QPointer<QSplitter> m_columns;
     QPoint m_pressed;
     bool m_dragging = false;
+    bool m_moving = false; // A dialog inside of the main window
 };
 
 namespace WindowFrame

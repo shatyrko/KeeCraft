@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **A second look: Glass.** The window becomes a dark pane of glass, and the desktop shines through. Choose it under Appearance in the main menu. It needs the dark theme and a Wayland desktop that can blur behind windows. The look so far is called Simple.
+- On the Umbriel desktop, a shader and a few lines of configuration also bend the picture along the edge: see `share/umbriel`.
+- **Dialogs can be moved over the main window.** Before, dragging the title of the settings moved all of KeeWarden.
+- The lines between the columns are thinner.
+- The choice between the classic and the modern interface is now in Settings > Appearance > Classic interface.
 - About lists the people who wrote and translated KeePassXC, but no longer its donors.
 - **The app is now called KeeWarden** (before: KeeCraft). The program is `keewarden`, the app ID `io.github.shatyrko.KeeWarden` and the settings folder `~/.config/keewarden`. The first start of the AppImage copies the settings, paired devices and recovery copies from the folders of KeeCraft, which stay as they were.
 - The project moved to github.com/shatyrko/KeeWarden-linux. The old addresses still work.

@@ -18,6 +18,7 @@
  */
 
 #include "ModernWindow.h"
+#include "Glass.h"
 
 #include "AutoTypeQuickDialog.h"
 #include "BarService.h"
@@ -803,6 +804,27 @@ namespace
         }
 
     protected:
+        void paintEvent(QPaintEvent* event) override
+        {
+            QListWidget::paintEvent(event);
+            if (!Glass::on()) {
+                return;
+            }
+            if (!m_drop) {
+                m_drop = new GlassDrop(this, 10, [this](QPainter* painter, const QModelIndex& index) {
+                    QStyleOptionViewItem option;
+                    initViewItemOption(&option);
+                    option.rect = visualRect(index);
+                    option.state.setFlag(QStyle::State_Selected, selectionModel()->isSelected(index));
+                    option.state.setFlag(QStyle::State_MouseOver, false);
+                    itemDelegateForIndex(index)->paint(painter, option, index);
+                });
+                viewport()->update();
+                return;
+            }
+            m_drop->paint();
+        }
+
         QStringList mimeTypes() const override
         {
             return {QLatin1String(EntryUuidMimeType)};
@@ -821,6 +843,9 @@ namespace
             data->setData(QLatin1String(EntryUuidMimeType), id.toString(QUuid::WithoutBraces).toUtf8());
             return data;
         }
+
+    private:
+        GlassDrop* m_drop = nullptr;
     };
 
     enum class SidebarDropTarget
@@ -849,6 +874,29 @@ namespace
         }
 
     protected:
+        void paintEvent(QPaintEvent* event) override
+        {
+            QTreeWidget::paintEvent(event);
+            if (!Glass::on()) {
+                return;
+            }
+            if (!m_drop) {
+                m_drop = new GlassDrop(this, 10, [this](QPainter* painter, const QModelIndex& index) {
+                    QStyleOptionViewItem option;
+                    initViewItemOption(&option);
+                    option.rect = visualRect(index);
+                    option.state.setFlag(QStyle::State_Selected, selectionModel()->isSelected(index));
+                    option.state.setFlag(QStyle::State_MouseOver, false);
+                    itemDelegateForIndex(index)->paint(painter, option, index);
+                    const auto rect = visualRect(index);
+                    drawBranches(painter, QRect(0, rect.top(), rect.left(), rect.height()), index);
+                });
+                viewport()->update();
+                return;
+            }
+            m_drop->paint();
+        }
+
         void drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const override
         {
             if (!index.model()->hasChildren(index)) {
@@ -960,6 +1008,7 @@ namespace
         }
 
         DropCallback m_onDrop;
+        GlassDrop* m_drop = nullptr;
     };
 
     // The foldable parts of the sidebar
@@ -995,6 +1044,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     resize(1140, 720);
     applyInterfaceFont();
 
+    Glass::setWanted(config()->get(Config::GUI_ModernLook).toString() == QLatin1String("glass"));
     m_body = new QWidget(this);
     m_body->setObjectName(QStringLiteral("modernBody"));
     auto* layout = new QVBoxLayout(m_body);
@@ -1007,6 +1057,9 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     m_menuControls->hide();
 
     WindowFrame::install(this);
+    // Has to be known before the window opens, and the look can be changed later
+    setAttribute(Qt::WA_TranslucentBackground, Glass::available());
+    m_body->installEventFilter(this);
     WindowFrame::installDragArea(this, 60);
 
     m_fileLabel = new FittingLabel(tr("KeeWarden"), m_body);
@@ -1845,29 +1898,22 @@ void ModernWindow::buildThemeMenu()
         action->setIcon(icons()->icon(name));
     };
 
-    auto* interfaceHeader = m_themeMenu->addAction(tr("Interface"));
-    interfaceHeader->setEnabled(false);
+    auto* lookHeader = m_themeMenu->addAction(tr("Look"));
+    lookHeader->setEnabled(false);
 
-    m_interfaceActions = new QActionGroup(m_themeMenu);
-    m_interfaceActions->setExclusive(true);
-    const auto activeInterface = kpxcApp ? kpxcApp->activeGuiInterface() : QStringLiteral("modern");
-    const auto frontends = GuiFrontendRegistry::frontends();
-    for (const auto& frontend : frontends) {
-        const auto title = frontend.id == activeInterface ? frontend.displayName
-                                                          : tr("%1 (requires restart)").arg(frontend.displayName);
+    m_lookActions = new QActionGroup(m_themeMenu);
+    m_lookActions->setExclusive(true);
+    const auto addLook = [&](const QString& title, const QString& id, const QString& iconName) {
         auto* action = m_themeMenu->addAction(title);
-        action->setObjectName(QStringLiteral("actionInterface_%1").arg(frontend.id));
+        action->setObjectName(QStringLiteral("actionLook_%1").arg(id));
         action->setCheckable(true);
-        action->setData(frontend.id);
-        setIconName(action,
-                    frontend.id == QLatin1String("classic") ? QStringLiteral("ui-interface-classic")
-                                                            : QStringLiteral("ui-interface-modern"));
-        if (config()->isManaged(Config::GUI_Interface)) {
-            action->setEnabled(false);
-        }
-        m_interfaceActions->addAction(action);
-        connect(action, &QAction::triggered, this, [this, id = frontend.id] { switchInterface(id); });
-    }
+        action->setData(id);
+        setIconName(action, iconName);
+        m_lookActions->addAction(action);
+        connect(action, &QAction::triggered, this, [this, id] { switchLook(id); });
+    };
+    addLook(tr("Simple"), QStringLiteral("simple"), QStringLiteral("ui-interface-classic"));
+    addLook(tr("Glass"), QStringLiteral("glass"), QStringLiteral("ui-interface-modern"));
 
     m_themeMenu->addSeparator();
 
@@ -1993,18 +2039,24 @@ void ModernWindow::buildThemeMenu()
 void ModernWindow::applyThemeStyles()
 {
     const auto stylesheet = ModernTheme::buildStylesheet(ModernTheme::colors(palette()));
+    if (m_body) {
+        // The bent rim of the glass stays free
+        m_body->layout()->setContentsMargins(Glass::on() ? QMargins(4, 10, 10, 10) : QMargins());
+        Glass::attach(this, 0);
+    }
     if (stylesheet != m_lastAppliedStylesheet) {
         m_lastAppliedStylesheet = stylesheet;
         if (m_body) {
             m_body->setStyleSheet(stylesheet);
         }
         if (m_newTemplateButton) {
-            m_newTemplateButton->setIcon(ModernTheme::chevronOnAccent(ModernTheme::colors(palette())));
+            m_newTemplateButton->setIcon(Glass::on() ? ModernTheme::chevron(false)
+                                                     : ModernTheme::chevronOnAccent(ModernTheme::colors(palette())));
             m_newTemplateButton->setIconSize(QSize(10, 10));
         }
         if (m_newEntryButton) {
-            m_newEntryButton->setIcon(
-                icons()->icon(QStringLiteral("entry-new"), true, ModernTheme::colors(palette()).accentText));
+            m_newEntryButton->setIcon(icons()->icon(
+                QStringLiteral("entry-new"), true, ModernTheme::onAccent(ModernTheme::colors(palette()))));
         }
         m_resolvedIconCache.clear();
         updateActionIcons();
@@ -3068,14 +3120,18 @@ void ModernWindow::updateThemeMenu()
             action->setChecked(action->data().toString() == current);
         }
     }
-    if (m_interfaceActions) {
-        const QSignalBlocker blocker(m_interfaceActions);
-        const auto active = kpxcApp ? kpxcApp->activeGuiInterface() : QStringLiteral("modern");
-        const auto configured = config()->get(Config::GUI_Interface).toString().trimmed().toLower();
-        const auto selected = GuiFrontendRegistry::isOverriddenByEnv() ? active : configured;
-        for (auto* action : m_interfaceActions->actions()) {
-            const QSignalBlocker actionBlocker(action);
-            action->setChecked(action->data().toString() == selected);
+    if (m_lookActions) {
+        const bool dark = ModernTheme::colors(QApplication::palette()).dark;
+        for (auto* action : m_lookActions->actions()) {
+            const bool glass = action->data().toString() == QLatin1String("glass");
+            const bool possible = !glass || (Glass::available() && dark);
+            if (glass) {
+                action->setText(possible             ? tr("Glass")
+                                : Glass::available() ? tr("Glass (dark theme only)")
+                                                     : tr("Glass (not on this desktop)"));
+            }
+            action->setEnabled(possible && !config()->isManaged(Config::GUI_ModernLook));
+            action->setChecked(glass == Glass::on());
         }
     }
     if (m_alwaysOnTopAction) {
@@ -3771,6 +3827,11 @@ QWidget* ModernWindow::createVaultPage()
     m_splitter->setStretchFactor(1, 0);
     m_splitter->setStretchFactor(2, 1);
     m_splitter->setChildrenCollapsible(false);
+    m_splitter->handle(1)->installEventFilter(this);
+    m_splitter->handle(2)->installEventFilter(this);
+    m_listStack->installEventFilter(this);
+    // The glass has its edges there
+    connect(m_splitter, &QSplitter::splitterMoved, m_body, qOverload<>(&QWidget::update));
     const auto savedSplitter = config()->get(Config::GUI_ModernSplitterState).toByteArray();
     if (!savedSplitter.isEmpty()) {
         m_splitter->restoreState(savedSplitter);
@@ -4117,6 +4178,7 @@ void ModernWindow::updateVaultSwitch()
     m_vaultSwitch->setAttribute(Qt::WA_Hover, others);
     m_vaultSwitch->setProperty("active", others && (m_vaultSwitch->underMouse() || m_vaultSwitchMenu));
     m_vaultSwitch->style()->polish(m_vaultSwitch);
+    m_vaultSwitch->parentWidget()->update();
 }
 
 // An open padlock for what needs no password now
@@ -5986,18 +6048,16 @@ void ModernWindow::switchAccent(const QString& accent)
     }
 }
 
-void ModernWindow::switchInterface(const QString& interfaceName)
+void ModernWindow::switchLook(const QString& id)
 {
-    const auto active = kpxcApp ? kpxcApp->activeGuiInterface() : QStringLiteral("modern");
-    GuiFrontendRegistry::persistId(interfaceName);
+    config()->set(Config::GUI_ModernLook, id);
+    Glass::setWanted(id == QLatin1String("glass"));
+    applyThemeStyles();
     updateThemeMenu();
-    const auto* desc = GuiFrontendRegistry::find(interfaceName);
-    const auto label = desc ? desc->displayName : interfaceName;
-    if (interfaceName != active) {
-        restartApp(tr("You must restart the application to switch to the %1 interface. Would you like to restart now?")
-                       .arg(label));
-    } else {
-        statusBar()->showMessage(tr("%1 interface saved as default.").arg(label), 3000);
+    // Dialogs that are kept for the next time draw their colors anew when the palette changes
+    for (auto* dialog : findChildren<QDialog*>()) {
+        QEvent changed(QEvent::PaletteChange);
+        QApplication::sendEvent(dialog, &changed);
     }
 }
 
@@ -12518,8 +12578,47 @@ void ModernWindow::changeEvent(QEvent* event)
     }
 }
 
+// The left line is a groove: its dark side is the last thing of the sidebar, its lit side the first of the list. The
+// other one is a plain line. Both are as thin as the screen can show.
+void ModernWindow::paintDivider(QWidget* widget)
+{
+    const auto c = ModernTheme::colors(palette());
+    QPainter painter(widget);
+    const auto edge = painter.deviceTransform().mapRect(QRectF(widget->contentsRect()));
+    const auto line = [&](int x, const QColor& color) {
+        painter.save();
+        painter.resetTransform();
+        const auto back = painter.deviceTransform().inverted();
+        painter.fillRect(back.mapRect(QRectF(x, edge.top(), 1, edge.height())), color);
+        painter.restore();
+    };
+    if (widget == m_listStack) {
+        line(qRound(edge.left()), c.dark ? QColor(255, 255, 255, 22) : QColor(255, 255, 255));
+    } else if (widget == m_splitter->handle(1)) {
+        painter.fillRect(widget->contentsRect(), c.windowBg);
+        line(qRound(edge.right()) - 1, c.dark ? QColor(0, 0, 0, 150) : QColor(0, 0, 0, 40));
+    } else {
+        painter.fillRect(widget->contentsRect(), c.paneBg);
+        line(qRound(edge.left()), c.divider);
+    }
+}
+
 bool ModernWindow::eventFilter(QObject* obj, QEvent* event)
 {
+    if (event && event->type() == QEvent::Paint && m_splitter) {
+        if (Glass::on()) {
+            if (obj == m_body) {
+                Glass::paintBody(m_body, m_listStack, m_detailStack);
+                return true;
+            }
+        } else if (obj == m_listStack || obj == m_splitter->handle(1) || obj == m_splitter->handle(2)) {
+            paintDivider(static_cast<QWidget*>(obj));
+            return obj != m_listStack;
+        }
+    }
+    if (obj == m_body && event && event->type() == QEvent::Show) {
+        Glass::attach(this, 0);
+    }
     if (m_vaultSwitch && obj == m_vaultSwitch && event) {
         switch (event->type()) {
         case QEvent::Enter:

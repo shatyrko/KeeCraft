@@ -18,6 +18,7 @@
  */
 
 #include "ModernTheme.h"
+#include "Glass.h"
 
 #include "gui/Icons.h"
 
@@ -37,6 +38,7 @@
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStyle>
 #include <QTextDocument>
 
@@ -185,6 +187,40 @@ namespace
 
         bool eventFilter(QObject* object, QEvent* event) override
         {
+            if (event->type() == QEvent::Paint) {
+                if (!object->isWidgetType() || !Glass::on()) {
+                    return false;
+                }
+                auto* menu = qobject_cast<QMenu*>(object);
+                if (menu || object->objectName() == QLatin1String("vaultBar")) {
+                    const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+                    auto* widget = static_cast<QWidget*>(object);
+                    if (menu) {
+                        Glass::pane(widget,
+                                    12,
+                                    menu->property("dropDown").toBool() ? 4 : 0,
+                                    dark ? QColor(24, 24, 32, 165) : QColor(255, 255, 255, 178),
+                                    dark ? QColor(255, 255, 255, 62) : QColor(0, 0, 0, 42));
+                    } else {
+                        // With the pointer on the name the edge lights up, nothing appears inside
+                        const auto* name = widget->findChild<QWidget*>(QStringLiteral("vaultSwitch"));
+                        const bool active = name && name->property("active").toBool();
+                        auto edge = QApplication::palette().color(QPalette::Highlight);
+                        edge.setAlpha(dark ? 190 : 230);
+                        Glass::pane(widget,
+                                    widget->height() / 2.0,
+                                    0,
+                                    dark ? QColor(0, 0, 0, active ? 96 : 72)
+                                         : QColor(255, 255, 255, active ? 190 : 140),
+                                    active ? edge
+                                    : dark ? QColor(255, 255, 255, 62)
+                                           : QColor(0, 0, 0, 42));
+                    }
+                } else if (static_cast<QWidget*>(object)->style()->inherits("QStyleSheetStyle")) {
+                    Glass::control(static_cast<QWidget*>(object));
+                }
+                return false;
+            }
             if (event->type() != QEvent::Polish && event->type() != QEvent::Show) {
                 return false;
             }
@@ -204,6 +240,7 @@ namespace
                 return false;
             }
 
+            Glass::attach(menu, 12, menu->property("dropDown").toBool() ? 4 : 0);
             for (auto* action : menu->actions()) {
                 const auto icon = action->icon();
                 // Only single-color icons take the color of the text
@@ -228,6 +265,11 @@ namespace
                                 a.greenF() * t + b.greenF() * (1.0 - t),
                                 a.blueF() * t + b.blueF() * (1.0 - t),
                                 a.alphaF() * t + b.alphaF() * (1.0 - t));
+    }
+
+    QString css(const QColor& color)
+    {
+        return color.name(QColor::HexArgb);
     }
 
     QString rgbaCss(const QColor& color, qreal alpha)
@@ -285,6 +327,21 @@ namespace ModernTheme
         c.accentText = highlightedText;
         c.selectionBg = blend(c.accent, c.paneBg, c.dark ? 0.22 : 0.20);
         c.sidebarSelectionBg = pick("#36363d", "#e3e3e9");
+        if (c.dark && Glass::on()) {
+            // Glass: everything that lies on a pane is a little light or shade, not a color of its own
+            const auto veil = [&c](qreal dark, qreal light) {
+                return c.dark ? QColor::fromRgbF(1, 1, 1, float(dark)) : QColor::fromRgbF(0, 0, 0, float(light));
+            };
+            c.cardBorder = veil(0.17, 0.14);
+            c.divider = veil(0.09, 0.08);
+            c.pillBg = veil(0.10, 0.07);
+            c.hoverBg = veil(0.08, 0.06);
+            c.sidebarSelectionBg = veil(0.16, 0.12);
+            c.selectionBg = c.accent;
+            c.selectionBg.setAlphaF(0.30f);
+            c.labelText = pick("#c3c3cd", "#4a4a54");
+            c.infoText = pick("#b0b0bb", "#5a5a65");
+        }
 
         c.strengthBad = c.dark ? QColor(QStringLiteral("#f27474")) : QColor(QStringLiteral("#c93737"));
         c.strengthWeak = c.dark ? QColor(QStringLiteral("#f0a44b")) : QColor(QStringLiteral("#b86614"));
@@ -337,7 +394,7 @@ namespace ModernTheme
     {
         return QStringLiteral("background: %1; color: %2; border: 1px solid %3; border-radius: %4px; "
                               "padding: 2px 8px; font-size: 8.5pt; font-weight: 600;")
-            .arg(c.pillBg.name(), strengthColor(c, quality).name(), c.cardBorder.name())
+            .arg(c.pillBg.name(QColor::HexArgb), strengthColor(c, quality).name(), c.cardBorder.name(QColor::HexArgb))
             .arg(RadiusControl);
     }
 
@@ -345,7 +402,7 @@ namespace ModernTheme
     {
         return QStringLiteral("QProgressBar { background: %1; border: none; border-radius: %3px; }"
                               "QProgressBar::chunk { background: %2; border-radius: %3px; }")
-            .arg(c.divider.name(), strengthColor(c, quality).name())
+            .arg(c.divider.name(QColor::HexArgb), strengthColor(c, quality).name())
             .arg(RadiusTrack);
     }
 
@@ -433,6 +490,51 @@ namespace ModernTheme
         ensureModernResources();
         return QIcon(c.accentText.lightnessF() < 0.5 ? QStringLiteral(":/modern/icons/chevron-down-black.svg")
                                                      : QStringLiteral(":/modern/icons/chevron-down-white.svg"));
+    }
+
+    QColor onAccent(const ModernColors& c)
+    {
+        return Glass::on() ? c.primaryText : c.accentText;
+    }
+
+    QString dialogBackground(const ModernColors& c)
+    {
+        return Glass::on() ? QStringLiteral("transparent") : css(c.paneBg);
+    }
+
+    QString cardBackground(const ModernColors& c)
+    {
+        return Glass::on() ? QStringLiteral("rgba(0,0,0,0.20)") : css(c.windowBg);
+    }
+
+    // Buttons and fields are painted by Glass::control, so their own background and border go
+    QString withoutPlates(const QString& css)
+    {
+        if (!Glass::on()) {
+            return css;
+        }
+        static const QRegularExpression rule(QStringLiteral("([^{}]*)\\{([^{}]*)\\}"));
+        static const QRegularExpression ours(
+            QStringLiteral("\\b(QPushButton|QLineEdit|QPlainTextEdit|QComboBox|QSpinBox|QDateTimeEdit)\\b"));
+        static const QRegularExpression back(QStringLiteral("background(-color)?:[^;]*;"));
+        static const QRegularExpression edge(QStringLiteral("(border(?:-\\w+)?: ?[\\d.]+px solid )[^;]*;"));
+        static const QRegularExpression edgeColor(QStringLiteral("border-color:[^;]*;"));
+        QString result;
+        result.reserve(css.size());
+        auto it = rule.globalMatch(css);
+        while (it.hasNext()) {
+            const auto match = it.next();
+            const auto who = match.captured(1);
+            auto what = match.captured(2);
+            if (who.contains(ours) && !who.contains(QLatin1String("::"))
+                && !who.contains(QLatin1String("QAbstractItemView")) && !who.contains(QLatin1String("#windowClose"))) {
+                what.replace(back, QStringLiteral("background: transparent;"));
+                what.replace(edge, QStringLiteral("\\1transparent;"));
+                what.replace(edgeColor, QStringLiteral("border-color: transparent;"));
+            }
+            result += who + QLatin1Char('{') + what + QLatin1Char('}');
+        }
+        return result;
     }
 
     QString buildStylesheet(const ModernColors& c)
@@ -874,14 +976,14 @@ namespace ModernTheme
                                       c.infoText.name(),
                                       c.linkText.name(),
                                       c.paneBg.name(),
-                                      c.cardBorder.name(),
+                                      c.cardBorder.name(QColor::HexArgb),
                                       c.cardBg.name(),
-                                      c.divider.name(),
-                                      c.pillBg.name(),
+                                      c.divider.name(QColor::HexArgb),
+                                      c.pillBg.name(QColor::HexArgb),
                                       c.dangerText.name(),
                                       c.accent.name(),
                                       rgbaCss(c.dangerText, c.dark ? 0.18 : 0.10),
-                                      c.hoverBg.name(),
+                                      c.hoverBg.name(QColor::HexArgb),
                                       c.accentText.name(),
                                       (c.dark ? c.accent.lighter(114) : c.accent.darker(108)).name(),
                                       rgbaCss(QColor(QStringLiteral("#f59e0b")), c.dark ? 0.18 : 0.14),
@@ -1072,7 +1174,7 @@ namespace ModernTheme
                      (c.dark ? blend(c.primaryText, c.cardBg, 0.38) : blend(c.primaryText, c.cardBg, 0.34)).name(),
                      c.paneBg.name(),
                      c.accent.name(),
-                     c.hoverBg.name(),
+                     c.hoverBg.name(QColor::HexArgb),
                      (c.dark ? blend(c.primaryText, c.cardBg, 0.58) : blend(c.primaryText, c.cardBg, 0.50)).name(),
                      c.accentText.name(),
                      c.cardBg.name());
@@ -1128,8 +1230,8 @@ namespace ModernTheme
                 background: %7;
             }
         )")
-                                     .arg(c.pillBg.name(),
-                                          c.cardBorder.name(),
+                                     .arg(c.pillBg.name(QColor::HexArgb),
+                                          c.cardBorder.name(QColor::HexArgb),
                                           c.infoText.name(),
                                           c.strengthBad.name(),
                                           c.strengthWeak.name(),
@@ -1161,10 +1263,10 @@ namespace ModernTheme
                 border-radius: 10px;
             }
         )")
-                                   .arg(c.pillBg.name(),
-                                        c.cardBorder.name(),
+                                   .arg(c.pillBg.name(QColor::HexArgb),
+                                        c.cardBorder.name(QColor::HexArgb),
                                         c.labelText.name(),
-                                        c.hoverBg.name(),
+                                        c.hoverBg.name(QColor::HexArgb),
                                         c.primaryText.name(),
                                         c.accent.name(),
                                         c.accentText.name(),
@@ -1280,12 +1382,12 @@ namespace ModernTheme
         )")
                                      .arg(c.windowBg.name(),
                                           c.cardBg.name(),
-                                          c.cardBorder.name(),
+                                          c.cardBorder.name(QColor::HexArgb),
                                           c.infoText.name(),
                                           c.paneBg.name(),
                                           c.primaryText.name(),
                                           c.accent.name(),
-                                          c.pillBg.name(),
+                                          c.pillBg.name(QColor::HexArgb),
                                           c.labelText.name(),
                                           c.accentText.name(),
                                           (c.dark ? c.accent.lighter(114) : c.accent.darker(108)).name());
@@ -1319,11 +1421,11 @@ namespace ModernTheme
             }
         )")
                                 .arg(c.cardBg.name(),
-                                     c.cardBorder.name(),
-                                     c.pillBg.name(),
+                                     c.cardBorder.name(QColor::HexArgb),
+                                     c.pillBg.name(QColor::HexArgb),
                                      c.labelText.name(),
                                      c.primaryText.name(),
-                                     c.hoverBg.name());
+                                     c.hoverBg.name(QColor::HexArgb));
 
         const auto clipboardCss = QStringLiteral(R"(
             QWidget#clipboardCountdownWidget {
@@ -1358,11 +1460,11 @@ namespace ModernTheme
                 color: %6;
             }
         )")
-                                      .arg(c.cardBorder.name(),
+                                      .arg(c.cardBorder.name(QColor::HexArgb),
                                            c.infoText.name(),
                                            c.accent.name(),
                                            c.labelText.name(),
-                                           c.hoverBg.name(),
+                                           c.hoverBg.name(QColor::HexArgb),
                                            c.primaryText.name());
 
         const auto syncCss = QStringLiteral(R"(
@@ -1524,11 +1626,11 @@ namespace ModernTheme
             }
         )")
                                  .arg(c.cardBg.name(),
-                                      c.cardBorder.name(),
+                                      c.cardBorder.name(QColor::HexArgb),
                                       c.primaryText.name(),
                                       c.labelText.name(),
                                       c.infoText.name(),
-                                      c.pillBg.name(),
+                                      c.pillBg.name(QColor::HexArgb),
                                       c.accent.name(),
                                       c.strengthGood.name(),
                                       c.strengthWeak.name(),
@@ -1542,8 +1644,8 @@ namespace ModernTheme
                                       rgbaCss(c.accent, c.dark ? 0.22 : 0.13),
                                       rgbaCss(c.dangerText, c.dark ? 0.20 : 0.11),
                                       rgbaCss(c.dangerText, c.dark ? 0.28 : 0.18),
-                                      c.hoverBg.name(),
-                                      c.divider.name(),
+                                      c.hoverBg.name(QColor::HexArgb),
+                                      c.divider.name(QColor::HexArgb),
                                       blend(c.accent, c.cardBg, c.dark ? 0.24 : 0.13).name(),
                                       blend(c.strengthGood, c.cardBg, c.dark ? 0.22 : 0.12).name(),
                                       blend(c.strengthGood, c.cardBorder, 0.72).name(),
@@ -1669,14 +1771,14 @@ namespace ModernTheme
                 color: %4;
             }
         )")
-                .arg(c.pillBg.name(),
+                .arg(c.pillBg.name(QColor::HexArgb),
                      (c.dark ? QColor(QStringLiteral("#36363d")) : QColor(QStringLiteral("#e6e6ec"))).name(),
                      c.labelText.name(),
                      c.primaryText.name(),
                      c.accent.name(),
                      c.dangerText.name(),
                      c.cardBg.name(),
-                     c.cardBorder.name(),
+                     c.cardBorder.name(QColor::HexArgb),
                      c.dark ? QStringLiteral("dark") : QStringLiteral("light"))
                 .arg(blend(c.dangerText, c.cardBg, c.dark ? 0.20 : 0.12).name(),
                      blend(c.dangerText, c.cardBg, c.dark ? 0.36 : 0.24).name(),
@@ -1692,9 +1794,9 @@ namespace ModernTheme
                 "QToolButton[role=\"templateRowIconBtn\"]:disabled { color: %5; }"
                 "QListWidget#templateManagerList { background: %6; border: none; outline: 0; }")
                 .arg(c.paneBg.name(),
-                     c.cardBorder.name(),
+                     c.cardBorder.name(QColor::HexArgb),
                      c.primaryText.name(),
-                     c.hoverBg.name(),
+                     c.hoverBg.name(QColor::HexArgb),
                      c.infoText.name(),
                      c.cardBg.name());
 
@@ -1819,17 +1921,17 @@ namespace ModernTheme
             }
         )")
                                       .arg(c.cardBg.name(),
-                                           c.cardBorder.name(),
+                                           c.cardBorder.name(QColor::HexArgb),
                                            c.primaryText.name(),
                                            c.labelText.name(),
-                                           c.pillBg.name(),
+                                           c.pillBg.name(QColor::HexArgb),
                                            c.accent.name(),
                                            c.strengthGood.name(),
                                            c.strengthWeak.name(),
                                            c.dangerText.name(),
-                                           c.divider.name(),
+                                           c.divider.name(QColor::HexArgb),
                                            c.paneBg.name(),
-                                           c.hoverBg.name(),
+                                           c.hoverBg.name(QColor::HexArgb),
                                            rgbaCss(c.accent, c.dark ? 0.22 : 0.12),
                                            rgbaCss(c.strengthGood, c.dark ? 0.20 : 0.12),
                                            rgbaCss(c.strengthWeak, c.dark ? 0.20 : 0.12),
@@ -1849,8 +1951,37 @@ namespace ModernTheme
             QMenu::separator { margin: 3px 8px; }
         )");
 
-        return baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + clipboardCss + syncCss
-               + templateCss + updateCss + layoutCss + compactCss;
+        const auto glassCss =
+            !Glass::on()
+                ? QString()
+                : QStringLiteral(R"(
+            QWidget#modernBody, QWidget#sidebarPane, QSplitter::handle { background: transparent; }
+            QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateTimeEdit, QPushButton {
+                background: transparent;
+                border-color: transparent;
+            }
+            QPushButton[role="primaryAction"], QPushButton:default, QPushButton:checked,
+            QPushButton[role="filterChip"]:checked, QPushButton[role="subtleAction"]:checked {
+                color: %1;
+            }
+            QFrame#vaultSwitch[active="true"] { background: transparent; }
+            QDialog[onGlass="true"], QDialog#modernDialog[onGlass="true"] { background: transparent; }
+            QMenu { background: transparent; border: 1px solid transparent; border-radius: 12px; }
+            QMenu::item { border-radius: 7px; }
+            QMenu::item:selected { background: %4; }
+            QFrame#toast { background: %5; }
+            QFrame#vaultBar { background: transparent; border: 1px solid transparent; }
+            QFrame#recentDatabasesFrame { background: %2; border: 1px solid %3; }
+            QLineEdit#searchLineEdit { padding: 5px 10px; }
+        )")
+                      .arg(c.primaryText.name(),
+                           c.dark ? QStringLiteral("rgba(0,0,0,0.26)") : QStringLiteral("rgba(255,255,255,0.55)"),
+                           c.dark ? QStringLiteral("rgba(255,255,255,0.24)") : QStringLiteral("rgba(0,0,0,0.16)"),
+                           c.dark ? QStringLiteral("rgba(255,255,255,0.10)") : QStringLiteral("rgba(0,0,0,0.07)"),
+                           c.dark ? QStringLiteral("rgba(30,30,38,0.94)") : QStringLiteral("rgba(255,255,255,0.94)"));
+
+        return withoutPlates(baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + clipboardCss
+                             + syncCss + templateCss + updateCss + layoutCss + compactCss + glassCss);
     }
 } // namespace ModernTheme
 
@@ -1863,6 +1994,8 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
 {
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
+    const auto* drop = GlassDrop::of(option.widget);
+    const bool dropped = drop && !drop->prepare(painter, index);
     if (index.data(ModernTheme::LiftedRole).toBool()) {
         painter->setOpacity(0.3); // It is being dragged, this is where it came from
     }
@@ -1898,7 +2031,9 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     }
 
     const auto rowRect = option.rect.adjusted(0, 1, 0, -1);
-    if (selected || hovered) {
+    if (hovered && !selected && Glass::on()) {
+        Glass::hover(painter, rowRect, 10);
+    } else if ((selected && !dropped) || (hovered && !selected)) {
         painter->setPen(Qt::NoPen);
         auto fill = c.sidebarSelectionBg;
         if (!selected) {
@@ -1981,12 +2116,16 @@ void EntryListDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
 {
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
+    const auto* drop = GlassDrop::of(option.widget);
+    const bool dropped = drop && !drop->prepare(painter, index);
 
     // The palette of a styled list carries its transparent background, so ask the application
     const auto c = ModernTheme::colors(QApplication::palette());
     const bool selected = option.state.testFlag(QStyle::State_Selected);
     const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
-    if (selected || hovered) {
+    if (hovered && !selected && Glass::on()) {
+        Glass::hover(painter, option.rect.adjusted(0, 1, 0, -1), 10);
+    } else if ((selected && !dropped) || (hovered && !selected)) {
         painter->setPen(Qt::NoPen);
         painter->setBrush(selected ? c.selectionBg : c.hoverBg);
         painter->drawRoundedRect(option.rect.adjusted(0, 1, 0, -1), 8, 8);

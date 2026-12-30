@@ -91,8 +91,8 @@ namespace
     QString dialogStyle(const QString& name)
     {
         const auto c = ModernTheme::colors(QApplication::palette());
-        return ModernTheme::buildStylesheet(c)
-               + QStringLiteral(R"(
+        const auto css = ModernTheme::buildStylesheet(c)
+                         + QStringLiteral(R"(
             QDialog#%1 { background: %2; }
             QFrame#syncCard { background: %3; border: 1px solid %4; border-radius: 10px; }
             QScrollArea#syncScroll, QWidget#syncPage, QStackedWidget { background: transparent; border: none; }
@@ -103,14 +103,15 @@ namespace
             QLabel#syncCode { color: %6; font-size: 34px; font-weight: 600; }
             QLabel#syncMessage[error="true"] { color: %8; }
         )")
-                     .arg(name,
-                          c.paneBg.name(),
-                          c.windowBg.name(),
-                          c.divider.name(),
-                          c.sidebarSelectionBg.name(),
-                          c.primaryText.name(),
-                          c.accent.name(),
-                          c.dangerText.name());
+                               .arg(name,
+                                    ModernTheme::dialogBackground(c),
+                                    ModernTheme::cardBackground(c),
+                                    c.divider.name(QColor::HexArgb),
+                                    c.sidebarSelectionBg.name(QColor::HexArgb),
+                                    c.primaryText.name(),
+                                    c.accent.name(),
+                                    c.dangerText.name());
+        return ModernTheme::withoutPlates(css);
     }
 } // namespace
 

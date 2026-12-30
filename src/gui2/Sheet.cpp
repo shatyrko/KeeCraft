@@ -18,6 +18,7 @@
 
 #include "Sheet.h"
 
+#include "gui/DialogyWidget.h"
 #include "gui2/ModernTheme.h"
 #include "gui2/WindowFrame.h"
 
@@ -38,7 +39,10 @@
 
 namespace
 {
-    constexpr int Radius = 12;
+    int radius()
+    {
+        return Glass::on() ? 18 : 12;
+    }
     constexpr int Margin = 20; // At least this much of the main window stays around it
 
     // In the order they were opened
@@ -102,6 +106,10 @@ protected:
         } else if (event->region().intersects(corners())) {
             m_again.start();
         }
+        if (Glass::on()) {
+            return; // The pane has an edge of its own
+        }
+        const int Radius = radius();
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const auto frame = QRectF(rect()).adjusted(Beyond, Beyond, -Beyond, -Beyond);
@@ -121,7 +129,7 @@ protected:
 private:
     QRegion corners() const
     {
-        constexpr int size = Radius + Beyond;
+        const int size = radius() + Beyond;
         QRegion region;
         for (const int x : {0, width() - size}) {
             for (const int y : {0, height() - size}) {
@@ -236,7 +244,6 @@ Sheet::Sheet(QWidget* window, QDialog* dialog, bool executing)
 
     const auto size = dialog->size();
     dialog->setParent(m_frame, Qt::Widget);
-    dialog->setAutoFillBackground(true);
     dialog->setAttribute(Qt::WA_Moved);
     if (m_ownSize) {
         dialog->resize(size);
@@ -328,13 +335,74 @@ void Sheet::place()
         return more <= most ? more : std::max(step, most / step * step);
     };
     wanted = {fit(wanted.width(), room.width()), fit(wanted.height(), room.height())};
-    const QPoint start((width() - wanted.width()) / 2 / step * step, (height() - wanted.height()) / 2 / step * step);
-    const auto area = QRect(start, wanted).adjusted(-1, -1, 1, 1);
-    m_frame->setGeometry(area);
+    const bool glass = Glass::on();
+    m_dialog->setAutoFillBackground(!glass);
+    m_dialog->setAttribute(Qt::WA_NoSystemBackground, glass);
+    if (m_dialog->property("onGlass").toBool() != glass) {
+        m_dialog->setProperty("onGlass", glass);
+        m_dialog->style()->unpolish(m_dialog);
+        m_dialog->style()->polish(m_dialog);
+    }
+    for (auto* page : m_dialog->findChildren<DialogyWidget*>()) {
+        page->setAutoFillBackground(!glass);
+    }
     m_dialog->setGeometry(QRect(QPoint(1, 1), wanted));
-    m_corners->setGeometry(area.adjusted(-Corners::Beyond, -Corners::Beyond, Corners::Beyond, Corners::Beyond));
-    m_corners->setBehind(behind());
+    m_frame->resize(wanted + QSize(2, 2));
+    m_behind = behind();
+    m_frost.reset(glass ? new Glass::Frost(m_behind) : nullptr);
+    if (glass) {
+        QPainterPath round;
+        round.addRoundedRect(QRectF(m_frame->rect()), radius(), radius());
+        m_frame->setMask(QRegion(round.toFillPolygon().toPolygon()));
+    } else {
+        m_frame->clearMask();
+        m_pane = {};
+    }
+    m_corners->setBehind(m_behind);
+    putAt(m_spot.value_or(QPoint((width() - wanted.width()) / 2, (height() - wanted.height()) / 2)));
     m_placing = false;
+}
+
+void Sheet::putAt(const QPoint& start)
+{
+    const int step = wholePixels(devicePixelRatioF());
+    const auto dialog = m_dialog->size();
+    // The close button and some of the title stay in the window
+    constexpr int Title = 40;
+    constexpr int Handle = 160;
+    const int x = std::clamp(start.x(), std::min(0, Handle - dialog.width()), std::max(0, width() - dialog.width()));
+    const int y = std::clamp(start.y(), 0, std::max(0, height() - Title));
+    const auto area =
+        QRect(QPoint(qRound(x / qreal(step)) * step, qRound(y / qreal(step)) * step), dialog).adjusted(-1, -1, 1, 1);
+    m_frame->setGeometry(area);
+    m_corners->setGeometry(area.adjusted(-Corners::Beyond, -Corners::Beyond, Corners::Beyond, Corners::Beyond));
+    m_corners->update();
+    if (m_frost) {
+        const bool dark = ModernTheme::colors(QApplication::palette()).dark;
+        m_pane = m_frost->pane(area, radius(), dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 170));
+    }
+    update();
+}
+
+bool Sheet::moveBy(const QWidget* dialog, const QPoint& way)
+{
+    for (auto* sheet : sheets()) {
+        if (sheet->m_dialog == dialog) {
+            const auto before = sheet->m_frame->pos();
+            sheet->putAt(before + QPoint(1, 1) + way);
+            if (sheet->m_frame->pos() != before) {
+                sheet->m_spot = sheet->m_frame->pos() + QPoint(1, 1);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+// What the dialog itself does not use must not reach the window, which would let itself be moved by it
+void Sheet::mousePressEvent(QMouseEvent* event)
+{
+    event->setAccepted(m_frame->geometry().contains(event->position().toPoint()));
 }
 
 QPixmap Sheet::behind() const
@@ -417,7 +485,16 @@ void Sheet::paintEvent(QPaintEvent*)
     QPainter painter(this);
     painter.fillRect(rect(), dimmed());
     painter.setRenderHint(QPainter::Antialiasing);
+    const int Radius = radius();
     painter.setPen(Qt::NoPen);
+    if (m_frost) {
+        for (int i = 14; i >= 2; i -= 2) {
+            painter.setBrush(QColor(0, 0, 0, 12));
+            painter.drawRoundedRect(QRectF(m_frame->geometry()).adjusted(-i, -i + 4, i, i + 4), Radius + i, Radius + i);
+        }
+        painter.drawImage(QPointF(m_frame->pos()), m_pane);
+        return;
+    }
     painter.setBrush(ModernTheme::colors(QApplication::palette()).cardBorder);
     painter.drawRoundedRect(m_frame->geometry(), Radius, Radius);
 }

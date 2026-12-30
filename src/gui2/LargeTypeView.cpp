@@ -142,9 +142,9 @@ LargeTypeView::LargeTypeView(QWidget* window, const QString& title, const QStrin
     m_close->setToolTip(tr("Close"));
     m_close->setAccessibleName(tr("Close"));
     const auto c = ModernTheme::colors(QApplication::palette());
-    m_close->setStyleSheet(
-        QStringLiteral("QPushButton { background: %1; border: none; border-radius: 15px; }").arg(c.pillBg.name())
-        + CloseButton::hoverStyle());
+    m_close->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: none; border-radius: 15px; }")
+                               .arg(c.pillBg.name(QColor::HexArgb))
+                           + CloseButton::hoverStyle());
     connect(m_close, &QPushButton::clicked, this, &QWidget::close);
 }
 

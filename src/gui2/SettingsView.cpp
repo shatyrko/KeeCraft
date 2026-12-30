@@ -1207,7 +1207,6 @@ void SettingsView::buildApplicationCategories()
     addSection({},
                {{tr("Theme"), {}, {QStringLiteral("themeComboBox")}},
                 {tr("Accent color"), {}, {QStringLiteral("accentColors")}},
-                {tr("Interface"), restart, {QStringLiteral("interfaceComboBox")}},
                 {tr("Language"), restart, {QStringLiteral("languageComboBox")}},
                 {tr("Text size"), {}, {QStringLiteral("fontSizeComboBox")}}});
     addSection(tr("Entries"),
@@ -1215,8 +1214,9 @@ void SettingsView::buildApplicationCategories()
                  tr("Digits and symbols stand out from letters."),
                  {QStringLiteral("colorPasswordsCheckBox")}},
                 {tr("Fixed-width letters in notes"), {}, {QStringLiteral("monospaceNotesCheckBox")}}});
-    addSection(tr("Classic interface only"),
-               {{tr("Show the menu bar"),
+    addSection(tr("Classic interface"),
+               {{tr("Interface"), restart, {QStringLiteral("interfaceComboBox")}},
+                {tr("Show the menu bar"),
                  tr("When it is hidden, the Alt key brings it up."),
                  {QStringLiteral("menubarShowCheckBox")}},
                 {tr("Show the toolbar"), {}, {QStringLiteral("toolbarShowCheckBox")}},
@@ -1519,8 +1519,8 @@ void SettingsView::addLeftovers()
 void SettingsView::updateStyle()
 {
     const auto c = ModernTheme::colors(QApplication::palette());
-    const auto css = ModernTheme::buildStylesheet(c)
-                     + QStringLiteral(R"(
+    auto css = ModernTheme::buildStylesheet(c)
+               + QStringLiteral(R"(
             QWidget#settingsPane { background: %1; }
             QListWidget#settingsCategories { background: transparent; border: none; outline: 0; }
             QFrame#settingsCard { background: %2; border: 1px solid %3; border-radius: 10px; }
@@ -1557,18 +1557,19 @@ void SettingsView::updateStyle()
             QHeaderView::section { background: transparent; color: %4; border: none; padding: 4px 18px 4px 8px; }
             QHeaderView { background: transparent; }
         )")
-                           .arg(c.paneBg.name(),
-                                c.windowBg.name(),
-                                c.divider.name(),
-                                c.infoText.name(),
-                                c.dark ? QStringLiteral("#4d4d57") : QStringLiteral("#cfcfd8"),
-                                c.dark ? c.accent.darker(125).name() : c.accent.name(),
-                                c.linkText.name(),
-                                c.primaryText.name(),
-                                c.divider.name(),
-                                c.selectionBg.name(),
-                                c.dark ? QStringLiteral("#34343c") : QStringLiteral("#e3e3ea"),
-                                c.dark ? QStringLiteral("#3f3f49") : QStringLiteral("#d8d8e1"));
+                     .arg(ModernTheme::dialogBackground(c),
+                          ModernTheme::cardBackground(c),
+                          c.divider.name(QColor::HexArgb),
+                          c.infoText.name(),
+                          c.dark ? QStringLiteral("#4d4d57") : QStringLiteral("#cfcfd8"),
+                          c.dark ? c.accent.darker(125).name() : c.accent.name(),
+                          c.linkText.name(),
+                          c.primaryText.name(),
+                          c.divider.name(QColor::HexArgb),
+                          c.selectionBg.name(QColor::HexArgb),
+                          c.dark ? QStringLiteral("#34343c") : QStringLiteral("#e3e3ea"),
+                          c.dark ? QStringLiteral("#3f3f49") : QStringLiteral("#d8d8e1"));
+    css = ModernTheme::withoutPlates(css);
     if (css != styleSheet()) {
         setStyleSheet(css);
         for (int i = 0; i < m_categories->count(); ++i) {

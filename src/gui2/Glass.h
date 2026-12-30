@@ -1,0 +1,111 @@
+/*
+ *  Copyright (C) 2026 KeePassXC Team <team@keepassxc.org>
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef KEEPASSXC_GUI2_GLASS_H
+#define KEEPASSXC_GUI2_GLASS_H
+
+#include <QAbstractItemView>
+#include <QElapsedTimer>
+#include <QImage>
+#include <QPersistentModelIndex>
+#include <QTimer>
+
+#include <functional>
+
+class QPainter;
+
+// The see-through look: panes of glass, painted by the app, over the desktop that the compositor blurs. It is only for
+// the dark theme and for desktops that can blur behind a window. Elsewhere on() is false and the simple look is used.
+namespace Glass
+{
+    // Whether this desktop can blur behind windows
+    bool available();
+    // Whether the user chose this look
+    void setWanted(bool wanted);
+    // Chosen, and possible right now
+    bool on();
+
+    struct Lens
+    {
+        qreal bevel = 12; // width of the curved edge
+        qreal bend = 10; // how far the picture moves at the very edge
+        qreal zoom = 1; // of the flat middle
+        qreal fringe = 0.10; // red and blue bend a little differently
+    };
+
+    // Asks the compositor to blur what is behind this window, or no longer to do it
+    void attach(QWidget* window, int radius, int marginY = 0);
+    // The rounded pane of a menu or bar, with an even hairline
+    void pane(QWidget* widget, qreal radius, qreal marginY, const QColor& fill, const QColor& line);
+    // The glass of a button or field, below what the widget itself paints
+    void control(QWidget* widget);
+    // The row under the pointer
+    void hover(QPainter* painter, const QRectF& row, qreal radius);
+    // Paints the sheets of glass of the main window
+    void paintBody(QWidget* body, QWidget* sheetFrom, QWidget* sheetTo);
+    // The picture as seen through a thick pane. "shape" is in logical pixels of the picture.
+    QImage refract(const QImage& picture, const QRectF& shape, qreal radius, const Lens& lens);
+    void rim(QPainter& painter, const QRectF& rect, qreal radius, qreal strength);
+
+    // A pane over a picture: blurred in the middle, clear and bent along the edge. It can move over the picture.
+    class Frost
+    {
+    public:
+        explicit Frost(const QPixmap& picture);
+        QImage pane(const QRect& area, qreal radius, const QColor& tint);
+
+    private:
+        qreal m_ratio;
+        QImage m_clear;
+        QImage m_soft;
+        QImage m_rim;
+    };
+} // namespace Glass
+
+// The selected row of a list is a drop of glass. It glides to the next row.
+class GlassDrop : public QObject
+{
+public:
+    using RowPainter = std::function<void(QPainter*, const QModelIndex&)>;
+
+    GlassDrop(QAbstractItemView* view, qreal radius, RowPainter paintRow);
+    static GlassDrop* of(const QWidget* view);
+    // For delegates: leaves the place under the drop alone. False if the drop shows this row's selection.
+    bool prepare(QPainter* painter, const QModelIndex& index) const;
+    // After the rows
+    void paint();
+
+private:
+    QModelIndex held() const;
+    QRectF place() const;
+    void tick();
+    void paintRows(QPainter& painter, const QRectF& drop);
+
+    QAbstractItemView* m_view;
+    qreal m_radius;
+    RowPainter m_paintRow;
+    QTimer m_timer;
+    QElapsedTimer m_clock;
+    QPersistentModelIndex m_index;
+    QRectF m_last;
+    qreal m_offset = 0;
+    qreal m_speed = 0;
+    bool m_inside = false;
+};
+
+#endif // KEEPASSXC_GUI2_GLASS_H

@@ -1164,6 +1164,6 @@ void TemplateManagerDialog::applyThemeStyles()
     const auto colors = ModernTheme::colors(palette());
     setStyleSheet(ModernTheme::buildStylesheet(colors));
     if (m_newButton) {
-        m_newButton->setIcon(icons()->icon(QStringLiteral("entry-new"), true, colors.accentText));
+        m_newButton->setIcon(icons()->icon(QStringLiteral("entry-new"), true, ModernTheme::onAccent(colors)));
     }
 }

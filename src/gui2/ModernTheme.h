@@ -114,6 +114,14 @@ namespace ModernTheme
     QColor strengthColor(const ModernColors& c, VaultSession::PasswordStrength::Quality quality);
     QString strengthPillStylesheet(const ModernColors& c, VaultSession::PasswordStrength::Quality quality);
     QString strengthProgressBarStylesheet(const ModernColors& c, VaultSession::PasswordStrength::Quality quality);
+    // Signs on a button in the accent color
+    QColor onAccent(const ModernColors& c);
+    // The ground of a dialog and of the cards on it. See-through in the glass look.
+    QString dialogBackground(const ModernColors& c);
+    QString cardBackground(const ModernColors& c);
+    // In the glass look: without the backgrounds and borders of buttons and fields, which Glass paints. Otherwise as
+    // is.
+    QString withoutPlates(const QString& css);
     QString buildStylesheet(const ModernColors& c);
     // Rounds the corners of all styled menus, sets drop-down menus apart from their button and makes the icon of the
     // highlighted item match its text. Call once, it covers menus created later too.

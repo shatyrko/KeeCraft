@@ -427,6 +427,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/ClassicBridge.cpp
         gui2/Curtain.cpp
         gui2/FittingLabel.cpp
+        gui2/Glass.cpp
         gui2/CustomFieldsEditor.cpp
         gui2/EntryEditorWidget.cpp
         gui2/EntryIconButton.cpp
@@ -465,6 +466,27 @@ if(KPXC_FEATURE_NETWORK)
 endif()
 if(UNIX AND NOT APPLE)
     target_link_libraries(keepassxc_gui_2 PRIVATE Qt6::DBus)
+    # The glass look asks a Wayland desktop to blur behind the window. Without this the app has only the simple look.
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(WAYLAND_CLIENT QUIET IMPORTED_TARGET wayland-client)
+    endif()
+    find_program(WAYLAND_SCANNER wayland-scanner)
+    find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+    if(WAYLAND_CLIENT_FOUND AND WAYLAND_SCANNER AND TARGET Qt6::GuiPrivate)
+        set(blur_xml ${CMAKE_CURRENT_SOURCE_DIR}/gui2/ext-background-effect-v1.xml)
+        set(blur_protocol ${CMAKE_CURRENT_BINARY_DIR}/ext-background-effect-v1)
+        add_custom_command(OUTPUT ${blur_protocol}.h ${blur_protocol}.c
+                COMMAND ${WAYLAND_SCANNER} client-header ${blur_xml} ${blur_protocol}.h
+                COMMAND ${WAYLAND_SCANNER} private-code ${blur_xml} ${blur_protocol}.c
+                DEPENDS ${blur_xml})
+        target_sources(keepassxc_gui_2 PRIVATE ${blur_protocol}.c ${blur_protocol}.h)
+        target_include_directories(keepassxc_gui_2 PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+        target_compile_definitions(keepassxc_gui_2 PRIVATE KPXC_GLASS)
+        target_link_libraries(keepassxc_gui_2 PRIVATE Qt6::GuiPrivate PkgConfig::WAYLAND_CLIENT)
+    else()
+        message(STATUS "Glass look: off, needs wayland-client, wayland-scanner and the private headers of Qt Gui")
+    endif()
 endif()
 
 # Main Executable Definition

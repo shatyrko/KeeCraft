@@ -62,6 +62,7 @@
 #include "gui2/ClassicBridge.h"
 #include "gui2/CustomFieldsEditor.h"
 #include "gui2/EntryEditorWidget.h"
+#include "gui2/Glass.h"
 #include "gui2/IconLibrary.h"
 #include "gui2/IconPickerDialog.h"
 #include "gui2/LargeTypeView.h"
@@ -79,6 +80,7 @@
 #include "gui2/SystemKeyringView.h"
 #include "gui2/TemplateEditorDialog.h"
 #include "gui2/UpdateView.h"
+#include "gui2/WindowFrame.h"
 #ifdef KPXC_FEATURE_NETWORK
 #include "networking/NetworkManager.h"
 #endif
@@ -1321,8 +1323,7 @@ void TestModernGui::testInterfaceAndThemeSwitcher()
 
     auto* actionThemeDark = m_window->findChild<QAction*>(QStringLiteral("actionThemeDark"));
     auto* actionThemeLight = m_window->findChild<QAction*>(QStringLiteral("actionThemeLight"));
-    auto* actionInterfaceClassic = m_window->findChild<QAction*>(QStringLiteral("actionInterface_classic"));
-    QVERIFY(actionThemeDark && actionThemeLight && actionInterfaceClassic);
+    QVERIFY(actionThemeDark && actionThemeLight);
 
     actionThemeDark->trigger();
     QCOMPARE(config()->get(Config::GUI_ApplicationTheme).toString(), QStringLiteral("dark"));
@@ -1334,24 +1335,22 @@ void TestModernGui::testInterfaceAndThemeSwitcher()
     QVERIFY(!kpxcApp->isDarkTheme());
     QVERIFY(actionThemeLight->isChecked());
 
-    qputenv("KEEPASSXC_GUI", "modern");
-    QVERIFY(GuiFrontendRegistry::isOverriddenByEnv());
-    handleNextMessageBox([](QMessageBox* box) {
-        for (auto* button : box->buttons()) {
-            if (box->buttonRole(button) == QMessageBox::NoRole) {
-                button->click();
-                return;
-            }
-        }
-        box->reject();
-    });
-    actionInterfaceClassic->trigger();
-    QTRY_COMPARE(config()->get(Config::GUI_Interface).toString(), QStringLiteral("classic"));
-    QVERIFY(!GuiFrontendRegistry::isOverriddenByEnv());
-    QVERIFY(actionInterfaceClassic->isChecked());
+    // The choice between classic and modern is only in the settings, the menu has the two looks
+    QVERIFY(!m_window->findChild<QAction*>(QStringLiteral("actionInterface_classic")));
+    auto* simpleLook = m_window->findChild<QAction*>(QStringLiteral("actionLook_simple"));
+    auto* glassLook = m_window->findChild<QAction*>(QStringLiteral("actionLook_glass"));
+    QVERIFY(simpleLook && glassLook);
+    QVERIFY(simpleLook->isEnabled() && simpleLook->isChecked());
+    // Nothing can blur here, so choosing glass changes nothing
+    QVERIFY(!Glass::available());
+    QVERIFY(!glassLook->isEnabled() && !glassLook->isChecked());
+    const auto simpleCss = ModernTheme::buildStylesheet(ModernTheme::colors(m_window->palette()));
+    Glass::setWanted(true);
+    QVERIFY(!Glass::on());
+    QCOMPARE(ModernTheme::buildStylesheet(ModernTheme::colors(m_window->palette())), simpleCss);
+    Glass::setWanted(false);
 
-    auto* actionInterfaceModern = m_window->findChild<QAction*>(QStringLiteral("actionInterface_modern"));
-    QVERIFY(actionInterfaceModern);
+    GuiFrontendRegistry::persistId(QStringLiteral("classic"));
 
     // 3. Bridged ApplicationSettingsWidget Interface & Theme dropdowns sync back to ModernWindow
     auto* settingsButton = m_window->findChild<QPushButton*>(QStringLiteral("settingsButton"));
@@ -1361,6 +1360,33 @@ void TestModernGui::testInterfaceAndThemeSwitcher()
     auto* settingsWidget = m_window->findChild<ApplicationSettingsWidget*>();
     QPointer<QDialog> appSettingsDialog = dialogOf(settingsWidget);
     QVERIFY(appSettingsDialog && appSettingsDialog->isVisible());
+
+    // Its title moves the dialog and leaves the window alone, and does not let go of it at the edge
+    auto* title = appSettingsDialog->findChild<TitleBar*>();
+    QVERIFY(title);
+    const auto inWindow = [&] { return appSettingsDialog->mapTo(m_window.get(), QPoint(0, 0)); };
+    const auto drag = [&](const QPoint& way) {
+        const QPoint from(60, 20);
+        QTest::mousePress(title, Qt::LeftButton, {}, from);
+        QMouseEvent move(QEvent::MouseMove,
+                         from + way,
+                         title->mapToGlobal(from + way),
+                         Qt::NoButton,
+                         Qt::LeftButton,
+                         Qt::NoModifier);
+        QApplication::sendEvent(title, &move);
+        QTest::mouseRelease(title, Qt::LeftButton, {}, from);
+    };
+    const auto windowAt = m_window->pos();
+    const auto dialogAt = inWindow();
+    drag({30, 24});
+    QCOMPARE(inWindow(), dialogAt + QPoint(30, 24));
+    QCOMPARE(m_window->pos(), windowAt);
+    drag({5000, 5000});
+    QVERIFY(m_window->rect().contains(QRect(inWindow(), QSize(appSettingsDialog->width(), title->height()))));
+    drag({-5000, -5000});
+    QCOMPARE(inWindow().y(), 0);
+    QVERIFY(inWindow().x() + appSettingsDialog->width() >= 160);
 
     auto* interfaceCombo = settingsWidget->findChild<QComboBox*>(QStringLiteral("interfaceComboBox"));
     auto* themeCombo = settingsWidget->findChild<QComboBox*>(QStringLiteral("themeComboBox"));
@@ -1386,7 +1412,6 @@ void TestModernGui::testInterfaceAndThemeSwitcher()
     QCOMPARE(config()->get(Config::GUI_Interface).toString(), QStringLiteral("modern"));
     QVERIFY(kpxcApp->isDarkTheme());
     QVERIFY(actionThemeDark->isChecked());
-    QVERIFY(actionInterfaceModern->isChecked());
 
     // 4. Cohesive styling tokens & standalone generator dialog styling
     const auto qss = ModernTheme::buildStylesheet(ModernTheme::colors(m_window->palette()));

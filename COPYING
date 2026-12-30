@@ -205,6 +205,23 @@ Files: src/thirdparty/zxcvbn/zxcvbn.*
 Copyright: 2015-2017, Tony Evans
 License: MIT
 
+Files: share/umbriel/keewarden-glass.glsl
+       src/gui2/Glass.cpp
+Copyright: 2014 Jari Vetoniemi
+           2017-2018 Drew DeVault
+           2026 Umbriel Authors
+           2026 Oleksiy Shatyrko
+License: GPL-2 or GPL-3
+Comment: The refraction and the light on the rim are adapted from Umbriel, under the MIT license
+         (share/umbriel/LICENSE-liquid-glass.txt)
+
+Files: src/gui2/ext-background-effect-v1.xml
+Copyright: 2015 Martin Gräßlin
+           2015 Marco Martin
+           2020 Vlad Zahorodnii
+           2024 Xaver Hugl
+License: MIT
+
 Files: src/gui/KMessageWidget.h
        src/gui/KMessageWidget.cpp
 Copyright: 2011 Aurélien Gâteau <agateau@kde.org>

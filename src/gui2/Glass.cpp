@@ -1,0 +1,927 @@
+/*
+ *  Copyright (C) 2026 KeePassXC Team <team@keepassxc.org>
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// refraction() is adapted from the liquid glass effect of Umbriel (MIT), see share/umbriel/LICENSE-liquid-glass.txt
+
+#include "Glass.h"
+
+#include "core/Config.h"
+#include "gui2/CloseButton.h"
+#include "gui2/EntryIconButton.h"
+#include "gui2/ModernTheme.h"
+
+#include <QAbstractButton>
+#include <QAbstractSpinBox>
+#include <QApplication>
+#include <QComboBox>
+#include <QEvent>
+#include <QLineEdit>
+#include <QMenu>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPlainTextEdit>
+#include <QPlatformSurfaceEvent>
+#include <QPointer>
+#include <QPushButton>
+#include <QSet>
+#include <QStyle>
+#include <QTreeView>
+#include <QWindow>
+
+#include <cmath>
+#include <cstring>
+
+#ifdef KPXC_GLASS
+#include "ext-background-effect-v1.h"
+#include <qpa/qplatformwindow_p.h>
+#include <wayland-client.h>
+#endif
+
+namespace
+{
+    bool s_wanted = false;
+
+#ifdef KPXC_GLASS
+    using WaylandWindow = QNativeInterface::Private::QWaylandWindow;
+
+    struct Compositor
+    {
+        wl_compositor* regions = nullptr;
+        ext_background_effect_manager_v1* effects = nullptr;
+        bool blurs = false;
+
+        static Compositor& get()
+        {
+            static Compositor compositor;
+            return compositor;
+        }
+
+    private:
+        Compositor()
+        {
+            auto* wayland = qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>();
+            if (!wayland) {
+                return;
+            }
+            regions = wayland->compositor();
+            wl_display* display = wayland->display();
+            // A queue of its own: waiting for the answer must not run the events of Qt
+            wl_event_queue* queue = wl_display_create_queue(display);
+            auto* wrapper = static_cast<wl_display*>(wl_proxy_create_wrapper(display));
+            wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(wrapper), queue);
+            wl_registry* registry = wl_display_get_registry(wrapper);
+            wl_proxy_wrapper_destroy(wrapper);
+            static const wl_registry_listener onGlobal = {
+                [](void* data, wl_registry* from, uint32_t name, const char* interface, uint32_t) {
+                    auto* self = static_cast<Compositor*>(data);
+                    if (std::strcmp(interface, ext_background_effect_manager_v1_interface.name) != 0) {
+                        return;
+                    }
+                    self->effects = static_cast<ext_background_effect_manager_v1*>(
+                        wl_registry_bind(from, name, &ext_background_effect_manager_v1_interface, 1));
+                    static const ext_background_effect_manager_v1_listener onAbilities = {
+                        [](void* self, ext_background_effect_manager_v1*, uint32_t flags) {
+                            static_cast<Compositor*>(self)->blurs =
+                                flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR;
+                        }};
+                    ext_background_effect_manager_v1_add_listener(self->effects, &onAbilities, self);
+                },
+                [](void*, wl_registry*, uint32_t) {}};
+            wl_registry_add_listener(registry, &onGlobal, this);
+            wl_display_roundtrip_queue(display, queue);
+            wl_display_roundtrip_queue(display, queue);
+            wl_registry_destroy(registry);
+            if (effects) {
+                wl_proxy_set_queue(reinterpret_cast<wl_proxy*>(effects), nullptr);
+            }
+            wl_event_queue_destroy(queue);
+        }
+    };
+
+    // The scale of the app itself. The compositor does not know about it.
+    qreal ownScale()
+    {
+        const int percent = config()->get(Config::GUI_ScalePercent).toInt();
+        bool ok = false;
+        const auto outside = qEnvironmentVariable("QT_SCALE_FACTOR").toDouble(&ok);
+        return percent > 0 ? percent / 100.0 : ok && outside > 0 ? outside : 1.0;
+    }
+
+    class WindowGlass final : public QObject
+    {
+    public:
+        explicit WindowGlass(QWindow* window)
+            : QObject(window)
+            , m_window(window)
+        {
+            window->installEventFilter(this);
+            follow();
+        }
+
+        ~WindowGlass() override
+        {
+            drop();
+        }
+
+        void setShape(int radius, int marginY)
+        {
+            if (m_radius == radius && m_marginY == marginY) {
+                return;
+            }
+            m_radius = radius;
+            m_marginY = marginY;
+            apply();
+        }
+
+        bool eventFilter(QObject*, QEvent* event) override
+        {
+            if (event->type() == QEvent::Resize) {
+                apply();
+            } else if (event->type() == QEvent::Expose) {
+                follow();
+            } else if (event->type() == QEvent::PlatformSurface) {
+                const auto type = static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType();
+                if (type == QPlatformSurfaceEvent::SurfaceCreated) {
+                    follow();
+                } else {
+                    drop();
+                }
+            }
+            return false;
+        }
+
+        void setOn(bool on)
+        {
+            if (m_on != on) {
+                m_on = on;
+                apply();
+            }
+        }
+
+    private:
+        void follow()
+        {
+            auto* native = m_window->nativeInterface<WaylandWindow>();
+            if (!native || native == m_native) {
+                return;
+            }
+            m_native = native;
+            connect(native, &WaylandWindow::surfaceCreated, this, [this] { apply(); });
+            connect(native, &WaylandWindow::surfaceDestroyed, this, [this] { drop(); });
+            apply();
+        }
+
+        void drop()
+        {
+            if (m_effect) {
+                ext_background_effect_surface_v1_destroy(m_effect);
+            }
+            m_effect = nullptr;
+        }
+
+        void apply()
+        {
+            auto& compositor = Compositor::get();
+            if (!compositor.blurs || !m_native || !m_native->surface()) {
+                return;
+            }
+            if (!m_effect) {
+                m_effect =
+                    ext_background_effect_manager_v1_get_background_effect(compositor.effects, m_native->surface());
+            }
+            const qreal scale = ownScale();
+            // One pixel less on each side of a menu, or steps would show outside of its round corners
+            const int in = m_radius > 0 ? 1 : 0;
+            const QRect area = QRect(QPoint(0, 0), m_window->size()).adjusted(in, in, -in, -in);
+            const int left = qRound(area.x() * scale);
+            const int width = qRound(area.width() * scale);
+            const int top = qRound((area.y() + m_marginY) * scale);
+            const int height = qRound((area.height() - 2 * m_marginY) * scale);
+            const int radius = std::max(0, std::min({qRound(m_radius * scale), width / 2, height / 2}));
+            wl_region* region = wl_compositor_create_region(compositor.regions);
+            if (m_on) {
+                wl_region_add(region, left, top + radius, width, height - 2 * radius);
+            }
+            for (int row = 0; m_on && row < radius; ++row) {
+                const double up = radius - row - 0.5;
+                const int inset = int(std::ceil(radius - std::sqrt(radius * radius - up * up)));
+                wl_region_add(region, left + inset, top + row, width - 2 * inset, 1);
+                wl_region_add(region, left + inset, top + height - row - 1, width - 2 * inset, 1);
+            }
+            ext_background_effect_surface_v1_set_blur_region(m_effect, region);
+            wl_region_destroy(region);
+            m_window->requestUpdate();
+        }
+
+        QWindow* m_window;
+        QPointer<WaylandWindow> m_native;
+        ext_background_effect_surface_v1* m_effect = nullptr;
+        int m_radius = 0;
+        int m_marginY = 0;
+        bool m_on = true;
+    };
+
+#endif // KPXC_GLASS
+
+    bool isDark()
+    {
+        return QApplication::palette().color(QPalette::Window).lightness() < 128;
+    }
+
+    // How far a ray is moved, 0 to 1: Snell's law on an edge with the profile of a squircle. s is 1 at the very edge.
+    float refraction(float s)
+    {
+        constexpr float Index = 1.5f;
+        const float rise = s * s * s;
+        const float run = std::pow(std::max(1.0f - rise * s, 0.0f), 0.75f);
+        const float length = std::hypot(rise, run);
+        const float x = rise / length;
+        const float y = run / length;
+        const float sine = x / Index;
+        const float cosine = std::sqrt(1.0f - sine * sine);
+        return (x * cosine - y * sine) / (y * cosine + x * sine) / std::sqrt(Index * Index - 1.0f);
+    }
+
+    struct Pixel
+    {
+        float v[4];
+    };
+
+    Pixel sample(const QImage& image, float x, float y)
+    {
+        x = std::clamp(x - 0.5f, 0.0f, float(image.width() - 1));
+        y = std::clamp(y - 0.5f, 0.0f, float(image.height() - 1));
+        const int x0 = int(x);
+        const int y0 = int(y);
+        const int x1 = std::min(x0 + 1, image.width() - 1);
+        const int y1 = std::min(y0 + 1, image.height() - 1);
+        const float fx = x - x0;
+        const float fy = y - y0;
+        const auto* a = image.constScanLine(y0);
+        const auto* b = image.constScanLine(y1);
+        Pixel p{};
+        for (int c = 0; c < 4; ++c) {
+            const float up = a[x0 * 4 + c] * (1 - fx) + a[x1 * 4 + c] * fx;
+            const float down = b[x0 * 4 + c] * (1 - fx) + b[x1 * 4 + c] * fx;
+            p.v[c] = up * (1 - fy) + down * fy;
+        }
+        return p;
+    }
+} // namespace
+
+namespace Glass
+{
+    bool available()
+    {
+#ifdef KPXC_GLASS
+        return Compositor::get().blurs;
+#else
+        return false;
+#endif
+    }
+
+    void setWanted(bool wanted)
+    {
+        s_wanted = wanted;
+    }
+
+    bool on()
+    {
+        return s_wanted && isDark() && available();
+    }
+
+    void attach(QWidget* widget, int radius, int marginY)
+    {
+#ifdef KPXC_GLASS
+        auto* window = widget->windowHandle();
+        if (!window) {
+            return;
+        }
+        for (auto* child : window->children()) {
+            if (auto* glass = dynamic_cast<WindowGlass*>(child)) {
+                glass->setShape(radius, marginY);
+                glass->setOn(on());
+                return;
+            }
+        }
+        if (available()) {
+            auto* glass = new WindowGlass(window);
+            glass->setShape(radius, marginY);
+            glass->setOn(on());
+        }
+#else
+        Q_UNUSED(widget)
+        Q_UNUSED(radius)
+        Q_UNUSED(marginY)
+#endif
+    }
+
+    // Whole pixels of the screen on all four sides, or at a scale like 133% every side looks different
+    static QRectF snapped(const QPainter& painter, const QRectF& rect)
+    {
+        const auto device = painter.deviceTransform();
+        const auto on = device.mapRect(rect);
+        const QRectF whole(QPointF(std::ceil(on.left() - 0.05), std::ceil(on.top() - 0.05)),
+                           QPointF(std::floor(on.right() + 0.05), std::floor(on.bottom() + 0.05)));
+        return device.inverted().mapRect(whole);
+    }
+
+    static qreal hairline(const QPainter& painter)
+    {
+        const qreal scale = painter.deviceTransform().m11();
+        return std::max(1, qRound(scale)) / scale;
+    }
+
+    static void shape(QPainter& painter, const QRectF& area, qreal radius, const QBrush& fill, const QBrush& line)
+    {
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto rect = snapped(painter, area);
+        const qreal thin = hairline(painter);
+        radius = std::min({radius, rect.width() / 2, rect.height() / 2});
+        // The outline is a ring that is filled, so its corners are as even as its sides
+        QPainterPath outer;
+        outer.addRoundedRect(rect, radius, radius);
+        QPainterPath inner;
+        const qreal in = std::max(0.0, radius - thin);
+        inner.addRoundedRect(rect.adjusted(thin, thin, -thin, -thin), in, in);
+        painter.fillPath(outer, fill);
+        painter.fillPath(outer.subtracted(inner), line);
+    }
+
+    void pane(QWidget* widget, qreal radius, qreal marginY, const QColor& fill, const QColor& line)
+    {
+        QPainter painter(widget);
+        shape(painter, QRectF(widget->rect()).adjusted(0, marginY, 0, -marginY), radius, fill, line);
+    }
+
+    static QColor withAlpha(QColor color, qreal alpha)
+    {
+        color.setAlphaF(float(alpha));
+        return color;
+    }
+
+    static void field(QWidget* widget)
+    {
+        const bool dark = isDark();
+        const bool on = widget->isEnabled();
+        const bool focused = widget->hasFocus();
+        QPainter painter(widget);
+        const QRectF area(widget->rect());
+        const bool search = widget->objectName().contains(QLatin1String("search"), Qt::CaseInsensitive);
+        const qreal radius = search ? area.height() / 2 : 9;
+        QColor line = dark ? QColor(255, 255, 255, on ? 46 : 24) : QColor(0, 0, 0, on ? 44 : 22);
+        if (focused) {
+            line = QApplication::palette().color(QPalette::Highlight);
+        }
+        // Pressed into the sheet: darker at the top, a little light at the bottom
+        QLinearGradient fill(area.topLeft(), area.bottomLeft());
+        fill.setColorAt(0, dark ? QColor(0, 0, 0, 100) : QColor(255, 255, 255, 120));
+        fill.setColorAt(1, dark ? QColor(0, 0, 0, 56) : QColor(255, 255, 255, 190));
+        shape(painter, area, radius, fill, line);
+    }
+
+    static void button(QAbstractButton* button)
+    {
+        const auto* push = qobject_cast<QPushButton*>(button);
+        const auto role = button->property("role").toString();
+        const auto name = button->objectName();
+        const bool dark = isDark();
+        const bool on = button->isEnabled();
+        const bool down = button->isDown() || (push && push->menu() && push->menu()->isVisible());
+        const bool over = on && button->underMouse();
+        const bool left = role == QLatin1String("splitPrimaryLeft");
+        const bool right = role == QLatin1String("splitPrimaryRight");
+        const bool icon = role == QLatin1String("iconAction");
+        const bool focused = button->hasFocus() && button->window()->testAttribute(Qt::WA_KeyboardFocusChange);
+        const auto c = ModernTheme::colors(QApplication::palette());
+
+        QColor tint;
+        if (left || right || (!icon && button->isChecked()) || (push && push->isDefault())
+            || role == QLatin1String("primaryAction")) {
+            tint = c.accent;
+        } else if (name == QLatin1String("lockButton") || role == QLatin1String("dangerAction")) {
+            tint = c.dangerText;
+        } else if (name == QLatin1String("unlockLockButton")) {
+            tint = c.strengthExcellent;
+        }
+        if (icon && !tint.isValid() && !button->isChecked() && !over && !down && !focused) {
+            return;
+        }
+
+        QPainter painter(button);
+        // Both halves of a split button are one piece of glass
+        QRectF area(button->rect());
+        if ((left || right) && button->parentWidget()) {
+            area = QRectF(button->parentWidget()->rect()).translated(-button->pos());
+        }
+        if (!on) {
+            painter.setOpacity(0.45);
+        }
+        const qreal radius = area.height() > 44 ? 12 : area.height() / 2;
+        qreal light = dark ? 0.15 : 0.62;
+        if (over) {
+            light += dark ? 0.08 : 0.25;
+        }
+        QLinearGradient fill(area.topLeft(), area.bottomLeft());
+        const auto mix = [&](qreal strength) {
+            if (!tint.isValid()) {
+                return withAlpha(Qt::white, std::min(1.0, light * strength));
+            }
+            const qreal more = (tint == c.accent ? (dark ? 0.50 : 0.42) : (dark ? 0.30 : 0.22)) + (over ? 0.14 : 0.0);
+            return withAlpha(tint, std::min(1.0, more * strength));
+        };
+        fill.setColorAt(0, mix(down ? 0.6 : 1.15));
+        fill.setColorAt(1, mix(down ? 1.0 : 0.65));
+        // Light from above, caught again by the lower edge
+        QLinearGradient line(area.topLeft(), area.bottomLeft());
+        if (dark) {
+            line.setColorAt(0, withAlpha(Qt::white, down ? 0.16 : 0.46));
+            line.setColorAt(0.5, withAlpha(Qt::white, 0.14));
+            line.setColorAt(1, withAlpha(Qt::white, down ? 0.40 : 0.24));
+        } else {
+            line.setColorAt(0, withAlpha(Qt::black, down ? 0.26 : 0.12));
+            line.setColorAt(1, withAlpha(Qt::black, down ? 0.14 : 0.26));
+        }
+        shape(painter, area, radius, fill, focused ? QBrush(c.accent) : QBrush(line));
+        if (right) {
+            // A groove between the halves
+            const auto edge = snapped(painter, QRectF(button->rect()));
+            const qreal thin = hairline(painter);
+            const qreal in = area.height() * 0.24;
+            painter.fillRect(QRectF(edge.left(), in, thin, edge.height() - 2 * in),
+                             withAlpha(Qt::black, dark ? 0.40 : 0.22));
+            painter.fillRect(QRectF(edge.left() + thin, in, thin, edge.height() - 2 * in),
+                             withAlpha(Qt::white, dark ? 0.24 : 0.6));
+        }
+    }
+
+    void control(QWidget* widget)
+    {
+        if (auto* push = qobject_cast<QPushButton*>(widget)) {
+            static const QSet<QString> plain{QStringLiteral("syncButton"),
+                                             QStringLiteral("vaultSwitchButton"),
+                                             QStringLiteral("editorIconButton"),
+                                             QStringLiteral("aboutTab")};
+            const auto role = push->property("role").toString();
+            if (!plain.contains(push->objectName()) && role != QLatin1String("linkAction") && !push->isFlat()
+                && !dynamic_cast<CloseButton*>(push) && !dynamic_cast<EntryIconButton*>(push)) {
+                button(push);
+            }
+        } else if (widget->objectName() == QLatin1String("transformBenchmarkButton")) {
+            button(static_cast<QAbstractButton*>(widget));
+        } else if (auto* line = qobject_cast<QLineEdit*>(widget)) {
+            if (line->hasFrame()) {
+                field(widget);
+            }
+        } else if (qobject_cast<QPlainTextEdit*>(widget) || qobject_cast<QComboBox*>(widget)
+                   || qobject_cast<QAbstractSpinBox*>(widget)) {
+            field(widget);
+        }
+    }
+
+    void hover(QPainter* painter, const QRectF& row, qreal radius)
+    {
+        // Shade behind light text and light behind dark text: the text gets clearer, never paler
+        const bool dark = isDark();
+        shape(*painter,
+              row,
+              radius,
+              dark ? QColor(0, 0, 0, 82) : QColor(255, 255, 255, 120),
+              dark ? QColor(255, 255, 255, 38) : QColor(0, 0, 0, 26));
+    }
+
+    void rim(QPainter& painter, const QRectF& rect, qreal radius, qreal strength)
+    {
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(Qt::NoBrush);
+        const auto white = [strength](qreal alpha) {
+            return QColor::fromRgbF(1, 1, 1, float(std::min(1.0, alpha * strength)));
+        };
+        // Light from the top left runs along the edge and leaves on the far side
+        QLinearGradient hair(rect.topLeft(), rect.topLeft() + QPointF(rect.width(), rect.height()));
+        hair.setColorAt(0.0, white(0.75));
+        hair.setColorAt(0.28, white(0.22));
+        hair.setColorAt(0.7, white(0.12));
+        hair.setColorAt(1.0, white(0.50));
+        painter.setPen(QPen(hair, 1));
+        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
+        for (int i = 1; i <= 5; ++i) {
+            QLinearGradient sheen(rect.topLeft(), rect.bottomLeft());
+            const qreal fade = std::exp(-i / 2.0);
+            sheen.setColorAt(0.0, white(0.22 * fade));
+            sheen.setColorAt(0.35, white(0.0));
+            sheen.setColorAt(0.75, white(0.0));
+            sheen.setColorAt(1.0, white(0.12 * fade));
+            painter.setPen(QPen(sheen, 1));
+            const qreal in = 0.5 + i;
+            painter.drawRoundedRect(
+                rect.adjusted(in, in, -in, -in), std::max(1.0, radius - in), std::max(1.0, radius - in));
+        }
+        painter.restore();
+    }
+
+    // How much of the wallpaper the left panel covers. The sheet lies on top of that.
+    constexpr qreal DenseDark = 0.62;
+    constexpr qreal DenseLight = 0.62;
+
+    void paintBody(QWidget* body, QWidget* sheetFrom, QWidget* sheetTo)
+    {
+        const bool dark = isDark();
+        const QRectF all(body->rect());
+        QRectF sheet = all.adjusted(10, 10, -10, -10);
+        if (sheetFrom && sheetFrom->isVisible()) {
+            sheet.setLeft(sheetFrom->mapTo(body, QPoint(0, 0)).x());
+            sheet.setRight(sheetTo->mapTo(body, QPoint(sheetTo->width(), 0)).x());
+        }
+        const qreal split = sheetTo && sheetTo->isVisible() ? sheetTo->mapTo(body, QPoint(0, 0)).x() : 0;
+        // Drawn once, then only copied until something about it changes
+        static QPixmap ready;
+        static QRectF readySheet;
+        static qreal readySplit = 0;
+        static bool readyDark = false;
+        const qreal ratio = body->devicePixelRatioF();
+        const QSize device = (all.size() * ratio).toSize();
+        const auto show = [&] {
+            QPainter onto(body);
+            onto.setCompositionMode(QPainter::CompositionMode_Source);
+            onto.drawPixmap(0, 0, ready);
+        };
+        if (ready.size() == device && ready.devicePixelRatio() == ratio && readySheet == sheet && readyDark == dark
+            && readySplit == split) {
+            show();
+            return;
+        }
+        ready = QPixmap(device);
+        ready.setDevicePixelRatio(ratio);
+        ready.fill(Qt::transparent);
+        readySheet = sheet;
+        readySplit = split;
+        readyDark = dark;
+        QPainter painter(&ready);
+        painter.setRenderHint(QPainter::Antialiasing);
+        // The clear pane, all of the window
+        painter.fillRect(all, dark ? QColor(12, 12, 18, 104) : QColor(255, 255, 255, 150));
+
+        // Toward the middle the pane gets denser. The bent rim stays clear.
+        constexpr int Steps = 14;
+        const qreal dense = dark ? DenseDark : DenseLight;
+        const qreal each = 1 - std::pow(1 - dense, 1.0 / Steps);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(dark ? QColor::fromRgbF(0.055f, 0.055f, 0.08f, float(each))
+                              : QColor::fromRgbF(1, 1, 1, float(each)));
+        for (int i = 0; i < Steps; ++i) {
+            const qreal in = 3 + i * 1.4;
+            painter.drawRoundedRect(all.adjusted(in, in, -in, -in), 14, 14);
+        }
+
+        // The dense sheet the text is on
+        constexpr qreal Radius = 16;
+        for (int i = 7; i >= 1; --i) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(QColor(0, 0, 0, dark ? 9 : 4));
+            painter.drawRoundedRect(sheet.adjusted(-i, -i + 2, i, i + 2), Radius + i, Radius + i);
+        }
+        QLinearGradient fill(sheet.topLeft(), sheet.bottomLeft());
+        fill.setColorAt(0, dark ? QColor(26, 26, 32, 158) : QColor(255, 255, 255, 178));
+        fill.setColorAt(1, dark ? QColor(16, 16, 22, 178) : QColor(250, 250, 255, 198));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(fill);
+        painter.drawRoundedRect(sheet, Radius, Radius);
+        {
+            // No line between the left panel and the sheet: the light on the edge comes up slowly
+            QPixmap edge(device);
+            edge.setDevicePixelRatio(ratio);
+            edge.fill(Qt::transparent);
+            QPainter onto(&edge);
+            rim(onto, sheet, Radius, dark ? 0.55 : 1.0);
+            QLinearGradient fade(sheet.left() + 6, 0, sheet.left() + 90, 0);
+            fade.setColorAt(0, Qt::transparent);
+            fade.setColorAt(1, Qt::black);
+            onto.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            onto.fillRect(all, fade);
+            onto.end();
+            painter.drawPixmap(0, 0, edge);
+        }
+        if (split > sheet.left() + 40) {
+            // A groove between the list and the entry, cut into the sheet: a dark side and a lit side
+            const qreal thin = std::max(1, qRound(ratio)) / ratio;
+            const qreal x = std::floor(split * ratio) / ratio;
+            const auto side = [&](qreal at, const QColor& color) {
+                auto none = color;
+                none.setAlpha(0);
+                QLinearGradient along(0, sheet.top(), 0, sheet.bottom());
+                along.setColorAt(0, none);
+                along.setColorAt(0.09, color);
+                along.setColorAt(0.91, color);
+                along.setColorAt(1, none);
+                painter.fillRect(QRectF(at, sheet.top(), thin, sheet.height()), along);
+            };
+            side(x - thin, dark ? QColor(0, 0, 0, 150) : QColor(0, 0, 0, 40));
+            side(x, dark ? QColor(255, 255, 255, 34) : QColor(255, 255, 255, 230));
+        }
+        rim(painter, all, 12, dark ? 0.55 : 0.9);
+        painter.end();
+        show();
+    }
+
+    QImage refract(const QImage& picture, const QRectF& shape, qreal radius, const Lens& lens)
+    {
+        const auto source = picture.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        QImage result(source.size(), QImage::Format_ARGB32_Premultiplied);
+        result.setDevicePixelRatio(picture.devicePixelRatio());
+        result.fill(Qt::transparent);
+        const float ratio = float(picture.devicePixelRatio());
+        const float cx = float(shape.center().x()) * ratio;
+        const float cy = float(shape.center().y()) * ratio;
+        const float hw = float(shape.width()) * ratio / 2;
+        const float hh = float(shape.height()) * ratio / 2;
+        const float r = std::min({float(radius) * ratio, hw, hh});
+        const float bevel = std::min({float(lens.bevel) * ratio, hw, hh});
+        const float bend = float(lens.bend) * ratio;
+        const float soft = std::min({r + bevel, hw, hh});
+        const auto box = [&](float x, float y, float round) {
+            const float qx = std::abs(x) - hw + round;
+            const float qy = std::abs(y) - hh + round;
+            return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - round;
+        };
+        const int top = std::max(0, int(cy - hh) - 1);
+        const int bottom = std::min(source.height(), int(cy + hh) + 2);
+        const int left = std::max(0, int(cx - hw) - 1);
+        const int right = std::min(source.width(), int(cx + hw) + 2);
+        for (int y = top; y < bottom; ++y) {
+            auto* line = result.scanLine(y);
+            // The flat middle is only copied
+            const float flat = std::max(bevel, r) + 2;
+            const bool middle = lens.zoom == 1 && std::abs(y + 0.5f - cy) < hh - flat && hw > flat;
+            const int from = middle ? int(cx - hw + flat) + 1 : right;
+            const int to = middle ? int(cx + hw - flat) : right;
+            if (from < to) {
+                std::memcpy(line + from * 4, source.constScanLine(y) + from * 4, size_t(to - from) * 4);
+            }
+            for (int x = left; x < right; ++x) {
+                if (x == from && from < to) {
+                    x = to;
+                }
+                const float px = x + 0.5f - cx;
+                const float py = y + 0.5f - cy;
+                const float d = box(px, py, r);
+                const float cover = std::clamp(0.5f - d, 0.0f, 1.0f);
+                if (cover <= 0) {
+                    continue;
+                }
+                const float zx = cx + px / float(lens.zoom);
+                const float zy = cy + py / float(lens.zoom);
+                const float s = std::clamp(1.0f + d / bevel, 0.0f, 1.0f);
+                Pixel out{};
+                if (s <= 0.02f) {
+                    out = sample(source, zx, zy);
+                } else {
+                    float nx = box(px + 1, py, soft) - box(px - 1, py, soft);
+                    float ny = box(px, py + 1, soft) - box(px, py - 1, soft);
+                    const float length = std::max(std::hypot(nx, ny), 0.001f);
+                    const float move = refraction(s) * bend;
+                    nx *= move / length;
+                    ny *= move / length;
+                    const float f = float(lens.fringe);
+                    const auto blue = sample(source, zx - nx * (1 + f), zy - ny * (1 + f));
+                    const auto green = sample(source, zx - nx, zy - ny);
+                    const auto red = sample(source, zx - nx * (1 - f), zy - ny * (1 - f));
+                    out = {{blue.v[0], green.v[1], red.v[2], std::max({blue.v[3], green.v[3], red.v[3]})}};
+                }
+                for (int c = 0; c < 4; ++c) {
+                    line[x * 4 + c] = uchar(std::clamp(out.v[c] * cover + 0.5f, 0.0f, 255.0f));
+                }
+            }
+        }
+        return result;
+    }
+
+    Frost::Frost(const QPixmap& picture)
+        : m_ratio(picture.devicePixelRatio())
+        , m_clear(picture.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied))
+    {
+        m_clear.setDevicePixelRatio(1);
+        // Small and large again a few times is a soft blur
+        auto small = m_clear.scaled(m_clear.size() / 6, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        small = small.scaled(small.size() / 3, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                    .scaled(small.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        m_soft = small.scaled(m_clear.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    }
+
+    QImage Frost::pane(const QRect& area, qreal radius, const QColor& tint)
+    {
+        const QRect device(qRound(area.x() * m_ratio),
+                           qRound(area.y() * m_ratio),
+                           qRound(area.width() * m_ratio),
+                           qRound(area.height() * m_ratio));
+        if (m_rim.size() != device.size()) {
+            // The rim stays clear, so one sees the picture bend
+            m_rim = QImage(device.size(), QImage::Format_ARGB32_Premultiplied);
+            m_rim.fill(Qt::black);
+            QPainter cut(&m_rim);
+            cut.setRenderHint(QPainter::Antialiasing);
+            cut.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+            cut.setPen(Qt::NoPen);
+            cut.setBrush(QColor(0, 0, 0, 58));
+            for (int i = 0; i < 12; ++i) {
+                const qreal in = (12 + i * 1.6) * m_ratio;
+                cut.drawRoundedRect(
+                    QRectF(m_rim.rect()).adjusted(in, in, -in, -in), radius * m_ratio, radius * m_ratio);
+            }
+        }
+        auto mixed = m_soft.copy(device);
+        {
+            auto edge = m_clear.copy(device);
+            QPainter cut(&edge);
+            cut.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            cut.drawImage(0, 0, m_rim);
+            cut.end();
+            QPainter painter(&mixed);
+            painter.drawImage(0, 0, edge);
+            painter.fillRect(mixed.rect(), tint);
+        }
+        mixed.setDevicePixelRatio(m_ratio);
+        const QRectF shape(QPointF(0, 0), QSizeF(area.size()));
+        auto result = refract(mixed, shape, radius, {26, 40, 1, 0.08});
+        QPainter painter(&result);
+        rim(painter, shape, radius, isDark() ? 0.8 : 1.0);
+        return result;
+    }
+} // namespace Glass
+
+GlassDrop::GlassDrop(QAbstractItemView* view, qreal radius, RowPainter paintRow)
+    : QObject(view)
+    , m_view(view)
+    , m_radius(radius)
+    , m_paintRow(std::move(paintRow))
+{
+    m_timer.setTimerType(Qt::PreciseTimer);
+    m_timer.setInterval(7);
+    connect(&m_timer, &QTimer::timeout, this, [this] { tick(); });
+    view->setProperty("glassDrop", QVariant::fromValue<QObject*>(this));
+}
+
+GlassDrop* GlassDrop::of(const QWidget* view)
+{
+    return view && Glass::on() ? static_cast<GlassDrop*>(view->property("glassDrop").value<QObject*>()) : nullptr;
+}
+
+QModelIndex GlassDrop::held() const
+{
+    const auto index = m_view->currentIndex();
+    const auto* selection = m_view->selectionModel();
+    return index.isValid() && selection && selection->isSelected(index) ? index : QModelIndex();
+}
+
+QRectF GlassDrop::place() const
+{
+    const auto index = held();
+    const auto row = index.isValid() ? m_view->visualRect(index) : QRect();
+    if (row.isEmpty()) {
+        return {};
+    }
+    // Fast drops are longer and thinner
+    const qreal stretch = std::min(10.0, std::abs(m_speed) * 0.006);
+    return QRectF(row)
+        .adjusted(0, 1, 0, -1)
+        .translated(0, m_offset)
+        .adjusted(stretch * 0.15, -stretch, -stretch * 0.15, stretch);
+}
+
+bool GlassDrop::prepare(QPainter* painter, const QModelIndex& index) const
+{
+    if (!m_inside) {
+        const auto drop = place();
+        if (!drop.isEmpty()) {
+            QPainterPath around;
+            around.setFillRule(Qt::OddEvenFill);
+            around.addRect(QRectF(m_view->viewport()->rect()).adjusted(-50, -50, 50, 50));
+            around.addRoundedRect(drop, m_radius, m_radius);
+            painter->setClipPath(around, Qt::IntersectClip);
+        }
+    }
+    return index != held();
+}
+
+void GlassDrop::tick()
+{
+    const qreal step = std::min(0.03, m_clock.restart() / 1000.0);
+    // A spring that swings a little past the row
+    constexpr qreal Stiffness = 700;
+    constexpr qreal Damping = 40;
+    for (int i = 0; i < 4; ++i) {
+        m_speed += (-Stiffness * m_offset - Damping * m_speed) * step / 4;
+        m_offset += m_speed * step / 4;
+    }
+    if (std::abs(m_offset) < 0.3 && std::abs(m_speed) < 8) {
+        m_offset = m_speed = 0;
+        m_timer.stop();
+    }
+    const auto now = place();
+    m_view->viewport()->update(m_last.united(now).toAlignedRect().adjusted(-8, -8, 8, 8));
+}
+
+void GlassDrop::paint()
+{
+    const auto index = held();
+    if (QModelIndex(m_index) != index) {
+        const bool glide = m_index.isValid() && index.isValid() && !m_last.isEmpty();
+        m_index = index;
+        const auto row = QRectF(index.isValid() ? m_view->visualRect(index) : QRect());
+        if (glide && !row.isEmpty()) {
+            const qreal far = m_view->viewport()->height();
+            m_offset = std::clamp(m_last.center().y() - row.center().y(), -far, far);
+            if (std::abs(m_offset) > 1 && m_view->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, m_view)) {
+                m_clock.start();
+                m_timer.start();
+            } else {
+                m_offset = 0;
+            }
+            // The rows of this frame left out the wrong place
+            m_view->viewport()->update();
+        }
+    }
+    const auto drop = place();
+    m_last = drop;
+    auto* viewport = m_view->viewport();
+    if (drop.isEmpty() || !drop.intersects(viewport->rect())) {
+        return;
+    }
+
+    const bool dark = isDark();
+    const auto accent = QApplication::palette().color(QPalette::Highlight);
+    QPainter painter(viewport);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    if (!qobject_cast<QTreeView*>(m_view)) {
+        // The large rows: only light that enters on the left and fades out, no thick edge
+        QLinearGradient fill(drop.topLeft(), drop.topRight());
+        fill.setColorAt(0, Glass::withAlpha(accent, dark ? 0.26 : 0.24));
+        fill.setColorAt(1, Glass::withAlpha(accent, dark ? 0.07 : 0.08));
+        QLinearGradient line(drop.topLeft(), drop.topRight());
+        line.setColorAt(0, Glass::withAlpha(accent, dark ? 0.50 : 0.55));
+        line.setColorAt(0.6, Glass::withAlpha(accent, 0.14));
+        line.setColorAt(1, Glass::withAlpha(accent, 0.10));
+        Glass::shape(painter, drop, m_radius, fill, line);
+        paintRows(painter, drop);
+        return;
+    }
+    for (int i = 4; i >= 1; --i) {
+        painter.setBrush(QColor(0, 0, 0, dark ? 11 : 6));
+        painter.drawRoundedRect(drop.adjusted(-i, -i + 1.5, i, i + 1.5), m_radius + i, m_radius + i);
+    }
+    QLinearGradient fill(drop.topLeft(), drop.bottomLeft());
+    auto high = accent;
+    auto low = accent;
+    high.setAlphaF(dark ? 0.34f : 0.26f);
+    low.setAlphaF(dark ? 0.20f : 0.16f);
+    fill.setColorAt(0, high);
+    fill.setColorAt(1, low);
+    painter.setBrush(fill);
+    painter.drawRoundedRect(drop, m_radius, m_radius);
+    painter.fillPath(
+        [&] {
+            QPainterPath path;
+            path.addRoundedRect(drop, m_radius, m_radius);
+            return path;
+        }(),
+        QColor(255, 255, 255, dark ? 16 : 60));
+    Glass::rim(painter, drop, m_radius, dark ? 0.85 : 1.2);
+    paintRows(painter, drop);
+}
+
+void GlassDrop::paintRows(QPainter& painter, const QRectF& drop)
+{
+    auto* viewport = m_view->viewport();
+    painter.save();
+    m_inside = true;
+    QPainterPath inside;
+    inside.addRoundedRect(drop, m_radius, m_radius);
+    painter.setClipPath(inside);
+    QModelIndex last;
+    for (qreal y = drop.top(); y < drop.bottom() + 9; y += 10) {
+        const auto row = m_view->indexAt(QPoint(viewport->width() / 2, int(std::min(y, drop.bottom() - 1))));
+        if (row.isValid() && row != last) {
+            m_paintRow(&painter, row);
+            last = row;
+        }
+    }
+    m_inside = false;
+    painter.restore();
+}

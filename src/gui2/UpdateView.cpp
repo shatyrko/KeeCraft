@@ -232,8 +232,8 @@ void UpdateView::setState(const QString& icon, const QString& title, const QStri
 void UpdateView::applyStyle()
 {
     const auto c = ModernTheme::colors(QApplication::palette());
-    const auto css =
-        ModernTheme::buildStylesheet(c) + QStringLiteral("QDialog#updateView { background: %1; }").arg(c.paneBg.name());
+    const auto css = ModernTheme::buildStylesheet(c)
+                     + QStringLiteral("QDialog#updateView { background: %1; }").arg(ModernTheme::dialogBackground(c));
     if (css != styleSheet()) {
         setStyleSheet(css);
     }

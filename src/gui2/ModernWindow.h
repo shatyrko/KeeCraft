@@ -251,7 +251,8 @@ private:
     void updateClipboardCountdown(int percentage, const QString& message);
     void switchTheme(const QString& theme);
     void switchAccent(const QString& accent);
-    void switchInterface(const QString& interfaceName);
+    void switchLook(const QString& id);
+    void paintDivider(QWidget* widget);
     void restartApp(const QString& message);
 
     void refreshGroups(const QUuid& selectGroupId = {});
@@ -586,7 +587,7 @@ private:
     QPushButton* m_syncBannerDismissButton = nullptr;
     QPushButton* m_themeMenuButton = nullptr;
     QMenu* m_themeMenu = nullptr;
-    QActionGroup* m_interfaceActions = nullptr;
+    QActionGroup* m_lookActions = nullptr;
     QActionGroup* m_themeActions = nullptr;
     QAction* m_alwaysOnTopAction = nullptr;
     QAction* m_trayIconAction = nullptr;

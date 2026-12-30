@@ -187,12 +187,12 @@ void AboutView::applyStyle()
             QPushButton#aboutTab:checked { background: %6; color: %7; }
             QPushButton#aboutTab:focus { border-color: %8; }
         )")
-                           .arg(c.paneBg.name(),
-                                c.windowBg.name(),
-                                c.divider.name(),
+                           .arg(ModernTheme::dialogBackground(c),
+                                ModernTheme::cardBackground(c),
+                                c.divider.name(QColor::HexArgb),
                                 c.labelText.name(),
-                                c.hoverBg.name(),
-                                c.sidebarSelectionBg.name(),
+                                c.hoverBg.name(QColor::HexArgb),
+                                c.sidebarSelectionBg.name(QColor::HexArgb),
                                 c.primaryText.name(),
                                 c.accent.name());
     if (css == styleSheet()) {

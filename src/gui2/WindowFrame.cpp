@@ -21,6 +21,7 @@
 #include "CloseButton.h"
 #include "gui/Icons.h"
 #include "gui2/ModernTheme.h"
+#include "gui2/Sheet.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -294,6 +295,9 @@ void TitleBar::updateTitle()
 
 void TitleBar::paintEvent(QPaintEvent*)
 {
+    if (m_window->property("onGlass").toBool()) {
+        return;
+    }
     if (!m_columns || !m_columns->isVisible() || m_columns->count() < 2) {
         return;
     }
@@ -313,18 +317,30 @@ void TitleBar::paintEvent(QPaintEvent*)
 void TitleBar::mousePressEvent(QMouseEvent* event)
 {
     m_dragging = event->button() == Qt::LeftButton;
+    m_moving = false;
     m_pressed = event->pos();
 }
 
 void TitleBar::mouseMoveEvent(QMouseEvent* event)
 {
-    if (!m_dragging || (event->pos() - m_pressed).manhattanLength() < QApplication::startDragDistance()) {
+    if (!m_dragging
+        || (!m_moving && (event->pos() - m_pressed).manhattanLength() < QApplication::startDragDistance())) {
+        return;
+    }
+    // This strip moves along, so what is left is always the way from where it was pressed
+    if (Sheet::moveBy(m_window, event->pos() - m_pressed)) {
+        m_moving = true;
         return;
     }
     m_dragging = false;
     if (auto* handle = window()->windowHandle()) {
         handle->startSystemMove();
     }
+}
+
+void TitleBar::mouseReleaseEvent(QMouseEvent*)
+{
+    m_dragging = m_moving = false;
 }
 
 namespace WindowFrame
