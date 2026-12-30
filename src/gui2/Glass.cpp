@@ -948,6 +948,14 @@ GlassDrop* GlassDrop::of(const QWidget* view)
     return view && Glass::on() ? static_cast<GlassDrop*>(view->property("glassDrop").value<QObject*>()) : nullptr;
 }
 
+void GlassDrop::settle()
+{
+    m_timer.stop();
+    m_offset = m_speed = 0;
+    m_index = held();
+    m_last = place();
+}
+
 QModelIndex GlassDrop::held() const
 {
     const auto index = m_view->currentIndex();

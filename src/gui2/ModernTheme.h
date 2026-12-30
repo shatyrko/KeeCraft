@@ -154,12 +154,21 @@ namespace ModernTheme
     QString vaultName(const QString& path);
 } // namespace ModernTheme
 
+namespace ModernTheme
+{
+    // Of a row that is folding right now the tree draws the arrow itself, turned a little more in every picture
+    constexpr const char* FoldingProperty = "foldingRow";
+    void paintFoldArrow(QPainter* painter, QPointF center, qreal degrees, const QColor& color);
+} // namespace ModernTheme
+
 class SidebarDelegate : public QStyledItemDelegate
 {
     Q_OBJECT
 
 public:
     explicit SidebarDelegate(QObject* parent = nullptr);
+    // The middle of the arrow behind the title of a section
+    QPointF sectionArrow(const QRect& row, const QModelIndex& index) const;
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
 };

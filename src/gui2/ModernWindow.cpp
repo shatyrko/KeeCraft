@@ -759,6 +759,21 @@ namespace
             setAcceptDrops(true);
             setDragDropMode(QAbstractItemView::DropOnly);
             setDropIndicatorShown(true);
+            setAnimated(false); // Qt only slides folders, and leaves out rows meanwhile
+            m_foldTimer.setTimerType(Qt::PreciseTimer);
+            m_foldTimer.setInterval(4);
+            connect(&m_foldTimer, &QTimer::timeout, this, [this] { moveFold(); });
+            const auto onFolder = [this](const QModelIndex& index, bool open) {
+                if (m_byUser && !m_taking) {
+                    fold(index, open, true, [this, index](bool wanted) {
+                        const QSignalBlocker blocker(this);
+                        setExpanded(index, wanted);
+                    });
+                }
+            };
+            connect(this, &QTreeView::expanded, this, [onFolder](const QModelIndex& index) { onFolder(index, true); });
+            connect(
+                this, &QTreeView::collapsed, this, [onFolder](const QModelIndex& index) { onFolder(index, false); });
         }
 
         void setDropCallback(DropCallback callback)
@@ -766,9 +781,100 @@ namespace
             m_onDrop = std::move(callback);
         }
 
+        // Slides the rows below this one open or shut. Everything is in its new place at once, and only two pictures
+        // of the tree, open and shut, are moved against each other. "done": apply was already called for this state.
+        void fold(const QModelIndex& row, bool open, bool done, const std::function<void(bool)>& apply)
+        {
+            const QPersistentModelIndex header(row);
+            const bool again = m_foldTimer.isActive() && m_folding == header;
+            const qreal from = again ? m_openness : open ? 0 : 1;
+            stopFold();
+            if (!isVisible() || !style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)
+                || !viewport()->rect().contains(visualRect(header).center())) {
+                if (!done) {
+                    apply(open);
+                }
+                return;
+            }
+            m_taking = true;
+            setProperty(ModernTheme::FoldingProperty, QVariant::fromValue(header));
+            if (done) {
+                const int now = verticalScrollBar()->value();
+                apply(!open);
+                doItemsLayout();
+                verticalScrollBar()->setValue(m_paintedScroll);
+                (open ? m_shut : m_open) = shot(header);
+                apply(open);
+                doItemsLayout();
+                verticalScrollBar()->setValue(now);
+            } else {
+                (open ? m_shut : m_open) = shot(header);
+                apply(open);
+                doItemsLayout();
+            }
+            (open ? m_open : m_shut) = shot(header);
+            m_taking = false;
+            m_distance = std::min(m_open.end - m_shut.end, viewport()->height() + m_open.scroll - m_open.top);
+            if (m_distance <= 0 || m_open.top != m_shut.top) {
+                stopFold();
+                return;
+            }
+            m_folding = header;
+            m_from = m_openness = from;
+            m_to = open ? 1 : 0;
+            m_foldClock.start();
+            m_foldTimer.start();
+            viewport()->update();
+        }
+
     protected:
+        void mousePressEvent(QMouseEvent* event) override
+        {
+            const QScopedValueRollback<bool> byUser(m_byUser, true);
+            QTreeWidget::mousePressEvent(event);
+        }
+
+        void mouseReleaseEvent(QMouseEvent* event) override
+        {
+            const QScopedValueRollback<bool> byUser(m_byUser, true);
+            QTreeWidget::mouseReleaseEvent(event);
+        }
+
+        void mouseDoubleClickEvent(QMouseEvent* event) override
+        {
+            const QScopedValueRollback<bool> byUser(m_byUser, true);
+            QTreeWidget::mouseDoubleClickEvent(event);
+        }
+
+        void keyPressEvent(QKeyEvent* event) override
+        {
+            const QScopedValueRollback<bool> byUser(m_byUser, true);
+            QTreeWidget::keyPressEvent(event);
+        }
+
+        void scrollContentsBy(int dx, int dy) override
+        {
+            if (!m_taking) {
+                stopFold();
+            }
+            QTreeWidget::scrollContentsBy(dx, dy);
+        }
+
+        void resizeEvent(QResizeEvent* event) override
+        {
+            stopFold();
+            QTreeWidget::resizeEvent(event);
+        }
+
         void paintEvent(QPaintEvent* event) override
         {
+            if (!m_taking) {
+                if (m_foldTimer.isActive() && m_folding.isValid()) {
+                    paintFold();
+                    return;
+                }
+                m_paintedScroll = verticalScrollBar()->value();
+            }
             QTreeWidget::paintEvent(event);
             if (!Glass::on()) {
                 return;
@@ -792,20 +898,14 @@ namespace
 
         void drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const override
         {
-            if (!index.model()->hasChildren(index)) {
+            if (!index.model()->hasChildren(index)
+                || property(ModernTheme::FoldingProperty).toPersistentModelIndex() == index) {
                 return;
             }
-            painter->save();
-            painter->setRenderHint(QPainter::Antialiasing);
-            painter->translate(rect.right() - indentation() / 2.0 + 3, rect.center().y() + 0.5);
-            painter->rotate(isExpanded(index) ? 90 : 0);
-            painter->setPen(QPen(ModernTheme::colors(QApplication::palette()).infoText,
-                                 1.4,
-                                 Qt::SolidLine,
-                                 Qt::RoundCap,
-                                 Qt::RoundJoin));
-            painter->drawPolyline(QPolygonF{QPointF(-1.5, -3), QPointF(1.5, 0), QPointF(-1.5, 3)});
-            painter->restore();
+            ModernTheme::paintFoldArrow(painter,
+                                        folderArrow(rect),
+                                        isExpanded(index) ? 90 : 0,
+                                        ModernTheme::colors(QApplication::palette()).infoText);
         }
 
         QStringList mimeTypes() const override
@@ -882,6 +982,116 @@ namespace
         }
 
     private:
+        struct Shot
+        {
+            QPixmap picture;
+            int scroll = 0;
+            int top = 0; // Below the row that folds, counted from the first row of the tree
+            int end = 0; // Of the last row
+        };
+
+        Shot shot(const QModelIndex& header)
+        {
+            if (auto* drop = GlassDrop::of(this)) {
+                drop->settle();
+            }
+            Shot result;
+            result.scroll = verticalScrollBar()->value();
+            result.top = visualRect(header).bottom() + 1 + result.scroll;
+            auto* last = lastVisible(invisibleRootItem());
+            result.end = last ? visualItemRect(last).bottom() + 1 + result.scroll : 0;
+            const qreal ratio = devicePixelRatioF();
+            result.picture = QPixmap((QSizeF(viewport()->size()) * ratio).toSize());
+            result.picture.setDevicePixelRatio(ratio);
+            result.picture.fill(Qt::transparent);
+            viewport()->render(&result.picture, {}, {}, QWidget::DrawChildren);
+            return result;
+        }
+
+        static QTreeWidgetItem* lastVisible(QTreeWidgetItem* parent)
+        {
+            for (int i = parent->childCount() - 1; i >= 0; --i) {
+                auto* item = parent->child(i);
+                if (!item->isHidden()) {
+                    auto* inside = item->isExpanded() ? lastVisible(item) : nullptr;
+                    return inside ? inside : item;
+                }
+            }
+            return nullptr;
+        }
+
+        void moveFold()
+        {
+            constexpr qreal Duration = 200;
+            const qreal done = std::min(1.0, m_foldClock.nsecsElapsed() / 1e6 / Duration);
+            m_openness = m_from + (m_to - m_from) * (1 - std::pow(1 - done, 3));
+            if (done >= 1 || !m_folding.isValid()) {
+                stopFold();
+            }
+            viewport()->update();
+        }
+
+        void stopFold()
+        {
+            m_foldTimer.stop();
+            m_folding = QPersistentModelIndex();
+            setProperty(ModernTheme::FoldingProperty, {});
+            m_open = m_shut = {};
+            viewport()->update();
+        }
+
+        void paintFold()
+        {
+            QPainter painter(viewport());
+            const int width = viewport()->width();
+            const int height = viewport()->height();
+            const qreal ratio = devicePixelRatioF();
+            const auto whole = [ratio](qreal y) { return std::round(y * ratio) / ratio; }; // Sharp text on the way
+            const qreal scroll = m_shut.scroll + (m_open.scroll - m_shut.scroll) * m_openness;
+            const qreal start = whole(m_open.top - scroll);
+            const qreal gap = whole(m_distance * m_openness);
+            const qreal shut = whole(m_shut.scroll - scroll);
+            // Up to the row that folds, the rows that come out from below it, and all the rest
+            painter.setClipRect(QRectF(0, 0, width, start));
+            painter.drawPixmap(QPointF(0, shut), m_shut.picture);
+            painter.setClipRect(QRectF(0, start, width, gap));
+            painter.setOpacity(m_openness);
+            painter.drawPixmap(QPointF(0, whole(m_open.scroll - scroll) + gap - m_distance), m_open.picture);
+            painter.setOpacity(1);
+            painter.setClipRect(QRectF(0, start + gap, width, std::max(0.0, height - start - gap)));
+            painter.drawPixmap(QPointF(0, shut + gap), m_shut.picture);
+            painter.setClipping(false);
+
+            const auto row = visualRect(m_folding);
+            const bool section = !m_folding.data(ModernTheme::SectionRole).toString().isEmpty();
+            const auto c = ModernTheme::colors(QApplication::palette());
+            const bool hovered = section && row.contains(viewport()->mapFromGlobal(QCursor::pos()));
+            const auto center = section ? static_cast<SidebarDelegate*>(itemDelegate())->sectionArrow(row, m_folding)
+                                        : folderArrow(QRect(0, row.top(), row.left(), row.height()));
+            ModernTheme::paintFoldArrow(&painter,
+                                        center + QPointF(0, verticalScrollBar()->value() - scroll),
+                                        90 * m_openness,
+                                        hovered ? c.primaryText : c.infoText);
+        }
+
+        QPointF folderArrow(const QRect& rect) const
+        {
+            return {rect.right() - indentation() / 2.0 + 3, rect.center().y() + 0.5};
+        }
+
+        QTimer m_foldTimer;
+        QElapsedTimer m_foldClock;
+        QPersistentModelIndex m_folding;
+        Shot m_open;
+        Shot m_shut;
+        int m_distance = 0;
+        int m_paintedScroll = 0;
+        qreal m_from = 0;
+        qreal m_to = 0;
+        qreal m_openness = 0;
+        bool m_byUser = false;
+        bool m_taking = false;
+
         bool canDropOnItem(const QTreeWidgetItem* item) const
         {
             if (!item) {
@@ -6417,7 +6627,10 @@ void ModernWindow::onSidebarItemClicked(QTreeWidgetItem* item, int /*column*/)
     if (kind == ModernTheme::SidebarKind::SectionHeader) {
         if (item->data(0, ModernTheme::CollapsibleRole).toBool()) {
             const auto section = item->data(0, ModernTheme::SectionRole).toString();
-            setSectionExpanded(section, m_collapsedSections.contains(section));
+            static_cast<GroupDropTreeWidget*>(m_groups)->fold(m_groups->indexFromItem(item),
+                                                              m_collapsedSections.contains(section),
+                                                              false,
+                                                              [&](bool open) { setSectionExpanded(section, open); });
         }
         return;
     }

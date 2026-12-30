@@ -2208,11 +2208,33 @@ namespace ModernTheme
         return withoutPlates(baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + clipboardCss
                              + syncCss + templateCss + updateCss + layoutCss + compactCss + glassCss);
     }
+
+    void paintFoldArrow(QPainter* painter, QPointF center, qreal degrees, const QColor& color)
+    {
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->translate(center);
+        painter->rotate(degrees);
+        painter->setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->drawPolyline(QPolygonF{QPointF(-1.5, -3), QPointF(1.5, 0), QPointF(-1.5, 3)});
+        painter->restore();
+    }
 } // namespace ModernTheme
 
 SidebarDelegate::SidebarDelegate(QObject* parent)
     : QStyledItemDelegate(parent)
 {
+}
+
+QPointF SidebarDelegate::sectionArrow(const QRect& row, const QModelIndex& index) const
+{
+    const auto contentRect = row.adjusted(8, s_compactView ? 6 : 10, -8, s_compactView ? 0 : -2);
+    auto font = qobject_cast<QWidget*>(parent()) ? static_cast<QWidget*>(parent())->font() : QApplication::font();
+    font.setPointSizeF(std::max(8.0, font.pointSizeF() - 1.0));
+    font.setWeight(QFont::Medium);
+    const QFontMetrics metrics(font);
+    const auto text = metrics.elidedText(index.data().toString(), Qt::ElideRight, contentRect.width() - 16);
+    return {qreal(contentRect.left() + metrics.horizontalAdvance(text) + 10), qreal(contentRect.center().y() + 1)};
 }
 
 void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
@@ -2244,12 +2266,13 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
         painter->drawText(contentRect, Qt::AlignLeft | Qt::AlignVCenter, text);
 
         if (index.data(ModernTheme::CollapsibleRole).toBool()) {
-            const QPointF center(contentRect.left() + metrics.horizontalAdvance(text) + 10,
-                                 contentRect.center().y() + 1);
-            painter->translate(center);
-            painter->rotate(index.data(ModernTheme::ExpandedRole).toBool() ? 90 : 0);
-            painter->setPen(QPen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            painter->drawPolyline(QPolygonF{QPointF(-1.5, -3), QPointF(1.5, 0), QPointF(-1.5, 3)});
+            if (!option.widget
+                || option.widget->property(ModernTheme::FoldingProperty).toPersistentModelIndex() != index) {
+                ModernTheme::paintFoldArrow(painter,
+                                            sectionArrow(option.rect, index),
+                                            index.data(ModernTheme::ExpandedRole).toBool() ? 90 : 0,
+                                            color);
+            }
         }
         painter->restore();
         return;

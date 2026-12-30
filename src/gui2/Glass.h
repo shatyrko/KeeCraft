@@ -96,6 +96,8 @@ public:
 
     GlassDrop(QAbstractItemView* view, qreal radius, RowPainter paintRow);
     static GlassDrop* of(const QWidget* view);
+    // Where it belongs, without a way there
+    void settle();
     // For delegates: leaves the place under the drop alone. False if the drop shows this row's selection.
     bool prepare(QPainter* painter, const QModelIndex& index) const;
     // After the rows
