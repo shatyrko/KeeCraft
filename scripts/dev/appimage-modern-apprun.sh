@@ -60,8 +60,12 @@ copy_once() {
     mv -T "$tmp_dir" "$new_dir"
 }
 for old_name in keecraft keepasswm; do
-    if [[ "$has_config" -eq 0 && ! -e "$cfg_dir" && -f "${cfg_dir%/*}/${old_name}/keepassxc.ini" ]]; then
-        copy_once "$cfg_dir" "${cfg_dir%/*}/${old_name}"
+    if [[ "$has_config" -eq 0 && ! -f "$cfg_file" && -f "${cfg_dir%/*}/${old_name}/keepassxc.ini" ]]; then
+        if [[ -d "$cfg_dir" ]]; then
+            cp -a --update=none "${cfg_dir%/*}/${old_name}/." "$cfg_dir" # The folder is there, but without settings
+        else
+            copy_once "$cfg_dir" "${cfg_dir%/*}/${old_name}"
+        fi
     fi
     if [[ ! -e "$data_dir" && -d "${data_dir%/*}/${old_name}" ]]; then
         copy_once "$data_dir" "${data_dir%/*}/${old_name}"
@@ -74,9 +78,6 @@ if [[ "$has_app_id" -eq 0 ]]; then
 fi
 if [[ "$has_config" -eq 0 ]]; then
     mkdir -p "$cfg_dir"
-    if [[ ! -f "$cfg_file" ]]; then
-        printf '[GUI]\nInterface=modern\n' >"$cfg_file"
-    fi
     extra_args+=(--config "$cfg_file")
 fi
 if [[ "$has_localconfig" -eq 0 ]]; then

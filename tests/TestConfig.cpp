@@ -92,14 +92,14 @@ void TestConfig::testGuiInterfaceConfig()
     tempFile.close();
 
     Config::createConfigFromFile(tempFile.fileName());
-    QCOMPARE(config()->getDefault(Config::GUI_Interface).toString(), QStringLiteral("classic"));
-    QCOMPARE(config()->get(Config::GUI_Interface).toString(), QStringLiteral("classic"));
+    QCOMPARE(config()->getDefault(Config::GUI_Interface).toString(), QStringLiteral("modern"));
+    QCOMPARE(config()->get(Config::GUI_Interface).toString(), QStringLiteral("modern"));
 
-    config()->set(Config::GUI_Interface, QStringLiteral("modern"));
+    config()->set(Config::GUI_Interface, QStringLiteral("classic"));
     config()->sync();
 
     Config::createConfigFromFile(tempFile.fileName());
-    QCOMPARE(config()->get(Config::GUI_Interface).toString(), QStringLiteral("modern"));
+    QCOMPARE(config()->get(Config::GUI_Interface).toString(), QStringLiteral("classic"));
 
     tempFile.remove();
 }

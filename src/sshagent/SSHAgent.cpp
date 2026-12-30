@@ -58,7 +58,10 @@ SSHAgent::SSHAgent(QObject* parent)
 SSHAgent::~SSHAgent()
 {
 #ifndef Q_OS_WIN
-    stopManagedAgent();
+    // The settings are gone by now. Asking for them would create new ones in the default folder.
+    if (m_managedAgent) {
+        m_managedAgent->stop();
+    }
 #endif
 }
 

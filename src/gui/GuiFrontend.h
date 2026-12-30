@@ -54,6 +54,7 @@ class GuiFrontendRegistry
 {
 public:
     static QString classicId();
+    static QString defaultId();
 
     static void registerFrontend(GuiFrontendDescriptor descriptor);
     static void unregisterFrontend(const QString& id);

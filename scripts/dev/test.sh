@@ -28,7 +28,7 @@ Modes:
          plus testgui and testguimodern if built under Xvfb). Default.
   unit   Run all non-GUI/CLI CTests.
   gui    Run Xvfb GUI/CLI CTests (excludes testguifdosecrets, which hangs in bare Xvfb).
-  smoke  Launch KeePassXC cleanly under Xvfb across default_classic, config_modern,
+  smoke  Launch KeePassXC cleanly under Xvfb across default_modern, config_classic,
          and env_override_classic configs and verify clean SIGTERM shutdown.
   e2e    Run black-box real-app E2E tests (testguimodernrealapp) against the compiled
          keewarden, keepassxc-cli, and keepassxc-proxy binaries under Xvfb.
@@ -104,6 +104,7 @@ run_smoke() {
     fi
 
     run_xvfb python3 - "$bin" <<'PY'
+import glob
 import os
 import shutil
 import subprocess
@@ -113,8 +114,8 @@ import time
 
 bin_path = sys.argv[1]
 cases = [
-    ("default_classic", None, [], "", False),
-    ("config_modern", None, [], "[GUI]\nInterface=modern\n", False),
+    ("default_modern", None, [], "", False),
+    ("config_classic", None, [], "[GUI]\nInterface=classic\n", False),
     ("env_override_classic", "classic", [], "[GUI]\nInterface=modern\n", False),
     ("invalid_app_id_sanitized", "modern", ["--app-id", "bad/id;rm -rf"], "[GUI]\nInterface=modern\n", True),
     ("oversized_app_id_sanitized", "modern", ["--app-id", "org.keepassxc." + ("a" * 90)], "[GUI]\nInterface=modern\n", True),
@@ -195,6 +196,11 @@ for name, env_override, extra_args, ini_content, verify_lock_ipc in cases:
         _, err = proc.communicate()
         if rc != 0:
             print(f"FAIL [{name}]: exited on SIGTERM with rc={rc}\nstderr:\n{err}", file=sys.stderr)
+            sys.exit(1)
+        # Neither the start nor the end may touch the settings in the default folder
+        strays = glob.glob(os.path.join(root, "cfg", "**", "*.ini"), recursive=True)
+        if strays:
+            print(f"FAIL [{name}]: left settings in the default folder: {strays}", file=sys.stderr)
             sys.exit(1)
         print(f"PASS smoke [{name}]: alive >2.0s{', --lock IPC ok' if verify_lock_ipc else ''}, clean SIGTERM rc=0")
     finally:

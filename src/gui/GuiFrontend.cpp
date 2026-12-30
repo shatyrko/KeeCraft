@@ -124,6 +124,13 @@ bool GuiFrontendRegistry::hasMultipleFrontends()
     return frontends().size() > 1;
 }
 
+// The classic interface only starts when somebody has chosen it
+QString GuiFrontendRegistry::defaultId()
+{
+    const auto modern = QStringLiteral("modern");
+    return find(modern) ? modern : classicId();
+}
+
 QString GuiFrontendRegistry::resolveId(const QString& envOverride, const QString& configuredId)
 {
     const auto env = normalizeId(envOverride);
@@ -134,11 +141,7 @@ QString GuiFrontendRegistry::resolveId(const QString& envOverride, const QString
     if (!configured.isEmpty() && find(configured)) {
         return configured;
     }
-    if (find(classicId())) {
-        return classicId();
-    }
-    const auto list = frontends();
-    return !list.isEmpty() ? list.constFirst().id : classicId();
+    return defaultId();
 }
 
 QString GuiFrontendRegistry::resolveId()
@@ -156,7 +159,7 @@ bool GuiFrontendRegistry::isOverriddenByEnv()
 void GuiFrontendRegistry::persistId(const QString& id)
 {
     const auto normalized = normalizeId(id);
-    const auto resolved = (!normalized.isEmpty() && find(normalized)) ? normalized : classicId();
+    const auto resolved = (!normalized.isEmpty() && find(normalized)) ? normalized : defaultId();
     if (config()) {
         config()->set(Config::GUI_Interface, resolved);
         config()->sync();

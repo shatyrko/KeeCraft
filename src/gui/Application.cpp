@@ -28,6 +28,7 @@
 #include "gui/styles/dark/DarkStyle.h"
 #include "gui/styles/light/LightStyle.h"
 
+#include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QFileOpenEvent>
@@ -49,6 +50,20 @@
 
 namespace
 {
+    // main() only reads them later. Without this the settings in the default folder would be used here, and created.
+    void useSettingsFromArguments(const QStringList& arguments)
+    {
+        QCommandLineParser parser;
+        const QCommandLineOption configOption(QStringLiteral("config"), {}, QStringLiteral("config"));
+        const QCommandLineOption localConfigOption(QStringLiteral("localconfig"), {}, QStringLiteral("localconfig"));
+        parser.addOption(configOption);
+        parser.addOption(localConfigOption);
+        parser.parse(arguments);
+        if (parser.isSet(configOption) || parser.isSet(localConfigOption)) {
+            Config::createConfigFromFile(parser.value(configOption), parser.value(localConfigOption));
+        }
+    }
+
     constexpr int WaitTimeoutMSec = 150;
     constexpr int MaxUnixSocketPathBytes = 96;
     const char BlockSizeProperty[] = "blockSize";
@@ -129,6 +144,7 @@ Application::Application(int& argc, char** argv)
         }
         break;
     case QLockFile::LockFailedError: {
+        useSettingsFromArguments(arguments());
         if (config()->get(Config::SingleInstance).toBool()) {
             // Attempt to connect to the existing instance
             QLocalSocket client;
