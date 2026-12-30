@@ -7175,7 +7175,7 @@ void TestModernGui::testLargeType()
     m_window->openDatabase(path, QStringLiteral("disposable"));
     const auto shown = [] {
         QPointer<LargeTypeView> view;
-        for (auto* widget : QApplication::topLevelWidgets()) {
+        for (auto* widget : QApplication::allWidgets()) {
             if (auto* candidate = qobject_cast<LargeTypeView*>(widget); candidate && candidate->isVisible()) {
                 view = candidate;
             }
@@ -7204,10 +7204,10 @@ void TestModernGui::testLargeType()
     QTest::mouseClick(view.data(), Qt::LeftButton);
     QVERIFY(!shown());
 
-    // It is a window over the others, with a button of its own
+    // It opens inside of the window like every other dialog, with a title and a cross
     view = openLarge(QStringLiteral("viewPasswordLargeType"));
-    QVERIFY(view && view->isModal() && !view->isFullScreen());
-    auto* closeButton = view->findChild<QAbstractButton*>(QStringLiteral("largeTypeClose"));
+    QVERIFY(view && !view->isWindow() && view->window() == m_window.get());
+    auto* closeButton = view->findChild<QAbstractButton*>(QStringLiteral("windowClose"));
     QVERIFY(closeButton && closeButton->isVisible());
     closeButton->click();
     QVERIFY(!shown());

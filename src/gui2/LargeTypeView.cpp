@@ -18,9 +18,9 @@
 
 #include "LargeTypeView.h"
 
-#include "CloseButton.h"
+#include "Glass.h"
 #include "ModernTheme.h"
-#include "gui/Icons.h"
+#include "Sheet.h"
 
 #include <QApplication>
 #include <QFontDatabase>
@@ -28,10 +28,10 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QPushButton>
 #include <QScreen>
 #include <QTextBoundaryFinder>
-#include <QWindow>
+#include <QTimer>
+#include <QVBoxLayout>
 #include <QtMath>
 
 #include <algorithm>
@@ -44,10 +44,9 @@ namespace
     constexpr qreal SmallestTileInRows = 72;
     constexpr qreal TileRatio = 4.0 / 3.0;
     constexpr int Margin = 24;
-    constexpr int HeaderHeight = 60;
+    constexpr int HeaderHeight = 48; // The title and a little room below it
     constexpr int LegendHeight = 52;
     constexpr int SmallestWidth = 600;
-    constexpr int Radius = 12;
 } // namespace
 
 LargeTypeLayout::LargeTypeLayout(int characterCount, QSizeF available)
@@ -89,15 +88,14 @@ LargeTypeView::open(QWidget* window, const QString& title, const QString& fieldN
         return nullptr;
     }
     auto* view = new LargeTypeView(window, title, fieldName, secret);
-    view->show();
-    view->activateWindow();
+    Sheet::show(view);
     view->setFocus();
     return view;
 }
 
 void LargeTypeView::closeAll()
 {
-    for (auto* widget : QApplication::topLevelWidgets()) {
+    for (auto* widget : QApplication::allWidgets()) {
         if (auto* view = qobject_cast<LargeTypeView*>(widget)) {
             view->close();
         }
@@ -115,37 +113,18 @@ QStringList LargeTypeView::splitCharacters(const QString& text)
 }
 
 LargeTypeView::LargeTypeView(QWidget* window, const QString& title, const QString& fieldName, const QString& secret)
-    : QWidget(window, Qt::Window | Qt::FramelessWindowHint)
-    , m_title(title)
-    , m_fieldName(fieldName)
+    : QDialog(window)
     , m_characters(splitCharacters(secret))
 {
     setObjectName(QStringLiteral("largeTypeView"));
+    setProperty("modernDialog", true);
     setAttribute(Qt::WA_DeleteOnClose);
-    setWindowModality(Qt::ApplicationModal);
-    setWindowTitle(tr("Large type"));
     setFocusPolicy(Qt::StrongFocus);
-    setAttribute(Qt::WA_TranslucentBackground);
-
-    // As wide as the secret needs, up to most of the screen
-    const auto screen = (window ? window->screen() : QApplication::primaryScreen())->availableGeometry();
-    const QSizeF available(screen.width() * 0.94 - 2 * Margin, screen.height() * 0.9 - HeaderHeight - LegendHeight);
-    const LargeTypeLayout layout(m_characters.size(), available);
-    const int gridWidth = qCeil(layout.tile.width() * layout.columns);
-    setFixedSize(std::min(std::max(gridWidth + 2 * Margin, SmallestWidth), screen.width()),
-                 qCeil(layout.tile.height() * layout.rows) + HeaderHeight + LegendHeight);
-    if (window) {
-        move(window->geometry().center() - rect().center());
-    }
-
-    m_close = new CloseButton(QStringLiteral("largeTypeClose"), this);
-    m_close->setToolTip(tr("Close"));
-    m_close->setAccessibleName(tr("Close"));
-    const auto c = ModernTheme::colors(QApplication::palette());
-    m_close->setStyleSheet(QStringLiteral("QPushButton { background: %1; border: none; border-radius: 15px; }")
-                               .arg(c.pillBg.name(QColor::HexArgb))
-                           + CloseButton::hoverStyle());
-    connect(m_close, &QPushButton::clicked, this, &QWidget::close);
+    setStyleSheet(ModernTheme::buildStylesheet(ModernTheme::colors(palette())));
+    new QVBoxLayout(this); // It holds the title, the rest is painted
+    const auto note = (m_characters.size() == 1 ? tr("%1, 1 character").arg(fieldName)
+                                                : tr("%1, %2 characters").arg(fieldName).arg(m_characters.size()));
+    setWindowTitle(QStringLiteral("%1: %2").arg(fontMetrics().elidedText(title, Qt::ElideRight, 280), note));
 }
 
 LargeTypeView::~LargeTypeView()
@@ -153,6 +132,15 @@ LargeTypeView::~LargeTypeView()
     for (auto& character : m_characters) {
         character.fill(QChar(0));
     }
+}
+
+// As wide as the secret needs, up to most of the window
+QSize LargeTypeView::sizeHint() const
+{
+    const auto room = isWindow() ? screen()->availableGeometry().size() * 0.9 : window()->size() - QSize(40, 40);
+    const LargeTypeLayout layout(m_characters.size(), room - QSize(2 * Margin, HeaderHeight + LegendHeight));
+    return {std::min(std::max(qCeil(layout.tile.width() * layout.columns) + 2 * Margin, SmallestWidth), room.width()),
+            qCeil(layout.tile.height() * layout.rows) + HeaderHeight + LegendHeight};
 }
 
 void LargeTypeView::paintEvent(QPaintEvent*)
@@ -163,39 +151,22 @@ void LargeTypeView::paintEvent(QPaintEvent*)
 
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(c.cardBorder, 1));
-    painter.setBrush(c.paneBg);
-    painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), Radius, Radius);
 
     const QSizeF available(width() - 2 * Margin, height() - HeaderHeight - LegendHeight);
     const LargeTypeLayout layout(m_characters.size(), available);
     const QSizeF grid(layout.tile.width() * layout.columns, layout.tile.height() * layout.rows);
     const QRectF gridRect(std::floor((width() - grid.width()) / 2), HeaderHeight, grid.width(), grid.height());
-    const QRectF header(Margin, 0, m_close->x() - 16 - Margin, HeaderHeight);
 
-    auto titleFont = font();
-    titleFont.setPointSizeF(13);
-    titleFont.setWeight(QFont::DemiBold);
     auto noteFont = font();
     noteFont.setPointSizeF(10);
-    const auto note = (m_characters.size() == 1 ? tr("%1, 1 character").arg(m_fieldName)
-                                                : tr("%1, %2 characters").arg(m_fieldName).arg(m_characters.size()));
-    const auto noteWidth = QFontMetricsF(noteFont).horizontalAdvance(note);
-    painter.setFont(titleFont);
-    painter.setPen(c.primaryText);
-    const auto title = QFontMetricsF(titleFont).elidedText(m_title, Qt::ElideRight, header.width() - noteWidth - 12);
-    painter.drawText(header, Qt::AlignLeft | Qt::AlignVCenter, title);
-    painter.setFont(noteFont);
-    painter.setPen(c.labelText);
-    painter.drawText(header.adjusted(QFontMetricsF(titleFont).horizontalAdvance(title) + 12, 0, 0, 0),
-                     Qt::AlignLeft | Qt::AlignVCenter,
-                     note);
 
     QPainterPath frame;
     frame.addRoundedRect(gridRect, 10, 10);
     painter.save();
     painter.setClipPath(frame);
-    painter.fillRect(gridRect, c.windowBg);
+    const bool glass = !isWindow() && Glass::on();
+    const QColor light = c.dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 18);
+    painter.fillRect(gridRect, glass ? (c.dark ? QColor(0, 0, 0, 70) : QColor(255, 255, 255, 110)) : c.windowBg);
 
     auto characterFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     characterFont.setPixelSize(std::max(8, qRound(layout.tile.width() * 0.68)));
@@ -209,7 +180,10 @@ void LargeTypeView::paintEvent(QPaintEvent*)
                           layout.tile.width(),
                           layout.tile.height());
         if (layout.isTinted(i)) {
-            painter.fillRect(tile, c.hoverBg == c.windowBg ? c.divider : (c.dark ? c.pillBg : QColor("#e6e6ed")));
+            painter.fillRect(tile,
+                             glass                     ? light
+                             : c.hoverBg == c.windowBg ? c.divider
+                                                       : (c.dark ? c.pillBg : QColor("#e6e6ed")));
         }
         const auto& text = m_characters.at(i);
         const auto first = text.at(0);
@@ -232,7 +206,7 @@ void LargeTypeView::paintEvent(QPaintEvent*)
     QRectF legend(Margin, gridRect.bottom(), width() - 2 * Margin, LegendHeight);
     painter.setFont(noteFont);
     painter.setPen(c.labelText);
-    painter.drawText(legend, Qt::AlignRight | Qt::AlignVCenter, tr("Press Esc or click anywhere to close"));
+    painter.drawText(legend, Qt::AlignRight | Qt::AlignVCenter, tr("Press Esc or click here to close"));
     const QList<QPair<QString, QColor>> kinds = {
         {tr("Letters"), c.primaryText}, {tr("Digits"), digits}, {tr("Symbols"), symbols}};
     for (const auto& kind : kinds) {
@@ -259,21 +233,16 @@ void LargeTypeView::keyPressEvent(QKeyEvent* event)
     }
 }
 
-void LargeTypeView::resizeEvent(QResizeEvent* event)
-{
-    QWidget::resizeEvent(event);
-    m_close->move(width() - m_close->width() - 15, (HeaderHeight - m_close->height()) / 2);
-}
-
 void LargeTypeView::mouseReleaseEvent(QMouseEvent*)
 {
     close();
 }
 
-void LargeTypeView::changeEvent(QEvent* event)
+bool LargeTypeView::event(QEvent* event)
 {
-    QWidget::changeEvent(event);
-    if (event->type() == QEvent::ActivationChange && !isActiveWindow() && isVisible()) {
-        close();
+    // Nobody is looking at it any more
+    if (event->type() == QEvent::WindowDeactivate && isVisible()) {
+        QTimer::singleShot(0, this, &QWidget::close);
     }
+    return QDialog::event(event);
 }
