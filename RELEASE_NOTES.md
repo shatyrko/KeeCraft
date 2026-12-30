@@ -1,6 +1,6 @@
 # Release Notes
 
-## Unreleased
+## 2.8.2
 
 - **A second look: Glass.** The window becomes a dark pane of glass, and the desktop shines through. Choose it under Appearance in the main menu. It needs the dark theme and a Wayland desktop that can blur behind windows. The look so far is called Simple.
 - On the Umbriel desktop, a shader and a few lines of configuration also bend the picture along the edge: see `share/umbriel`.
