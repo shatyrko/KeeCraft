@@ -1212,6 +1212,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
 
     m_lockButton = iconButton(tr("Lock vault (Ctrl+L)"), m_body);
     m_lockButton->setObjectName(QStringLiteral("lockButton"));
+    m_lockButton->setFocusPolicy(Qt::NoFocus); // The space key must never lock by accident. Ctrl+L does it.
 
     buildMainMenu();
 #ifdef KPXC_FEATURE_NETWORK
@@ -9679,6 +9680,19 @@ void ModernWindow::cancelEdit(bool force)
     auto* editor = m_editor.data();
     m_editor = nullptr;
     editor->clearSecrets();
+    // Or some button that comes next would get it. A question about the changes gives it back a moment later.
+    const auto focusList = [this] {
+        if (!m_session->isUnlocked() || m_editor || Sheet::active() || isTextInputFocused()) {
+            return;
+        }
+        if (m_entries->currentItem()) {
+            m_entries->setFocus();
+        } else if (auto* focused = focusWidget()) {
+            focused->clearFocus(); // The list is still being filled, and with the focus it would select the first row
+        }
+    };
+    focusList();
+    QTimer::singleShot(0, this, focusList);
     editor->hide();
     m_editorContainer->layout()->removeWidget(editor);
     editor->setParent(nullptr);

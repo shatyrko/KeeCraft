@@ -1,6 +1,6 @@
 # Liquid glass on Umbriel
 
-The Glass look (main menu > Appearance > Glass, dark theme) works on every Wayland desktop that can blur behind a
+The Glass look (main menu > Appearance > Glass) works on every Wayland desktop that can blur behind a
 window (`ext-background-effect-v1`). On [Umbriel](https://github.com/noctalia-dev/umbriel) the window can also bend the
 desktop along its edge, like a thick pane. That needs this shader and a few lines in your `~/.config/umbriel/umbriel.toml`.
 

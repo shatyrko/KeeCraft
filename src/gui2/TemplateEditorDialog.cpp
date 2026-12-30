@@ -360,6 +360,7 @@ TemplateEditorDialog::TemplateEditorDialog(VaultSession* session,
     }
 
     m_fieldsHost = new QWidget(m_fieldsScroll);
+    m_fieldsHost->setObjectName(QStringLiteral("typeFields"));
     m_fieldsLayout = new QVBoxLayout(m_fieldsHost);
     m_fieldsLayout->setContentsMargins(2, 2, 2, 2);
     m_fieldsLayout->setSpacing(8);

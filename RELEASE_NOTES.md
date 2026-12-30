@@ -1,5 +1,22 @@
 # Release Notes
 
+## Unreleased
+
+- **Glass works in the light theme, too**, and in full screen the desktop still shines through (Umbriel needs `opaque_fullscreen = false`, see `share/umbriel`).
+- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which has a pill of its own. Its menu is now at the left and its star at the right.
+- **Menus have depth.** They cast a soft shadow, also on the menu before them, and fade in.
+- Sections and folders of the sidebar slide open and shut.
+- **Dialogs can be made larger and smaller** at the right and bottom edge. Small questions open inside of the window and look like the other dialogs.
+- "Show Password in Large Type" opens inside of the window. Esc or the cross closes it.
+- Secure notes use the whole width of the window. The menu of the text styles shows each one the way it looks.
+- The page to unlock a vault is simpler: a round padlock opens it, and in Glass two doors slide apart.
+- Switches are green when on, and warnings in the settings are quieter.
+- Icons of entries without an empty border, thinner scroll bars, and a round button for new entries.
+- The modern interface is always the default. Classic is only used when it was chosen in the settings.
+- Fixed: cut off letters on some buttons, and lines left behind by a dialog that was moved.
+- Fixed: after answering "Save changes?", the space key could lock the vault.
+- Fixed: starting the app with settings of its own left an empty settings file in the usual folder.
+
 ## 2.8.2
 
 - **A second look: Glass.** The window becomes a dark pane of glass, and the desktop shines through. Choose it under Appearance in the main menu. It needs the dark theme and a Wayland desktop that can blur behind windows. The look so far is called Simple.

@@ -968,7 +968,7 @@ namespace ModernTheme
             }
             QScrollArea#detailScroll, QWidget#detailViewport, QWidget#entryDetails,
             QScrollArea#keyringScroll, QWidget#keyringViewport, QWidget#keyringDetails,
-            QScrollArea#unlockScroll, QWidget#unlockViewport {
+            QScrollArea#unlockScroll, QWidget#unlockViewport, QWidget#typeFields {
                 background: transparent;
                 border: none;
             }

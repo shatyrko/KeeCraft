@@ -963,6 +963,8 @@ void TestModernGui::testInPaneNewEntryWithGeneratorAndReopen()
     saveEditor->click();
     QApplication::processEvents();
     QVERIFY(!m_window->findChild<EntryEditorWidget*>());
+    // The space key must not end up on the lock button after saving
+    QVERIFY(m_window->focusWidget() != m_window->findChild<QPushButton*>(QStringLiteral("lockButton")));
 
     auto* viewTitle = m_window->findChild<QLabel*>(QStringLiteral("viewEntryTitle"));
     QVERIFY(viewTitle);
