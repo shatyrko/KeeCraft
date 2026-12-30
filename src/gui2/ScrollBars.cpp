@@ -93,7 +93,7 @@ namespace
             auto color = ModernTheme::colors(QApplication::palette()).infoText;
             color.setAlphaF((m_pressed || underMouse() ? 0.9 : 0.6) * m_opacity);
             painter.setBrush(color);
-            painter.drawRoundedRect(handle(), 3, 3);
+            painter.drawRoundedRect(handle(), Thickness / 2.0, Thickness / 2.0);
         }
 
         void enterEvent(QEnterEvent*) override
@@ -145,7 +145,9 @@ namespace
         }
 
     private:
-        static constexpr int Width = 10;
+        static constexpr int Width = 12; // Of what the pointer can take hold of
+        static constexpr int Thickness = 4;
+        static constexpr qreal Shortest = 96;
         static constexpr int Gap = 3;
 
         qreal along(const QPointF& point) const
@@ -168,9 +170,15 @@ namespace
         {
             const qreal track = length(QSizeF(size())) - 2 * Gap;
             const qreal range = m_bar->maximum() - m_bar->minimum();
-            const auto size = std::min(track, std::max(28.0, track * m_bar->pageStep() / (range + m_bar->pageStep())));
+            const auto size = std::min(
+                track,
+                std::max(std::min(Shortest, track / 2), track * m_bar->pageStep() / (range + m_bar->pageStep())));
             const auto start = Gap + (range > 0 ? (track - size) * (m_bar->value() - m_bar->minimum()) / range : 0.0);
-            return m_vertical ? QRectF(2, start, Width - 4, size) : QRectF(start, 2, size, Width - 4);
+            // Some lists have it at their very edge, in the middle between what they show and the next pane
+            const qreal inset =
+                m_area->property("scrollBarInset").isValid() ? m_area->property("scrollBarInset").toReal() : 3;
+            const qreal across = isRightToLeft() && m_vertical ? inset : Width - inset - Thickness;
+            return m_vertical ? QRectF(across, start, Thickness, size) : QRectF(start, across, size, Thickness);
         }
 
         void place()
