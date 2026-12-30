@@ -3228,14 +3228,11 @@ void ModernWindow::updateThemeMenu()
         }
     }
     if (m_lookActions) {
-        const bool dark = ModernTheme::colors(QApplication::palette()).dark;
         for (auto* action : m_lookActions->actions()) {
             const bool glass = action->data().toString() == QLatin1String("glass");
-            const bool possible = !glass || (Glass::available() && dark);
+            const bool possible = !glass || Glass::available();
             if (glass) {
-                action->setText(possible             ? tr("Glass")
-                                : Glass::available() ? tr("Glass (dark theme only)")
-                                                     : tr("Glass (not on this desktop)"));
+                action->setText(possible ? tr("Glass") : tr("Glass (not on this desktop)"));
             }
             action->setEnabled(possible && !config()->isManaged(Config::GUI_ModernLook));
             action->setChecked(glass == Glass::on());

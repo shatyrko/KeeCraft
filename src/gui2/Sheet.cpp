@@ -81,7 +81,7 @@ namespace
 
     QColor dimmed()
     {
-        return QColor(0, 0, 0, ModernTheme::colors(QApplication::palette()).dark ? 120 : 80);
+        return QColor(0, 0, 0, ModernTheme::colors(QApplication::palette()).dark ? 120 : Glass::on() ? 46 : 80);
     }
 } // namespace
 
@@ -689,7 +689,7 @@ void Sheet::endResize()
 
 QColor Sheet::paneTint()
 {
-    return ModernTheme::colors(QApplication::palette()).dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 170);
+    return ModernTheme::colors(QApplication::palette()).dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 196);
 }
 
 QImage Sheet::paneAt(const QRectF& area) const

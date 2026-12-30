@@ -305,7 +305,7 @@ namespace Glass
 
     bool on()
     {
-        return s_wanted && isDark() && available();
+        return s_wanted && available();
     }
 
     void attach(QWidget* widget, int radius, int margin)
@@ -436,7 +436,7 @@ namespace Glass
             if (!tint.isValid()) {
                 return withAlpha(Qt::white, std::min(1.0, light * strength));
             }
-            const qreal more = (tint == c.accent ? (dark ? 0.50 : 0.42) : (dark ? 0.30 : 0.22)) + (over ? 0.18 : 0.0);
+            const qreal more = (tint == c.accent ? (dark ? 0.50 : 0.62) : (dark ? 0.30 : 0.22)) + (over ? 0.18 : 0.0);
             return withAlpha(tint, std::min(1.0, more * strength));
         };
         fill.setColorAt(0, mix(down ? 0.6 : 1.15));
@@ -559,7 +559,7 @@ namespace Glass
         QPainter painter(&ready);
         painter.setRenderHint(QPainter::Antialiasing);
         // The clear pane, all of the window
-        painter.fillRect(all, dark ? QColor(12, 12, 18, 104) : QColor(255, 255, 255, 150));
+        painter.fillRect(all, dark ? QColor(12, 12, 18, 104) : QColor(255, 255, 255, 118));
 
         // Toward the middle the pane gets denser. The bent rim stays clear.
         constexpr int Steps = 14;
@@ -1056,15 +1056,27 @@ void GlassDrop::paint()
         paintRows(painter, drop);
         return;
     }
+    if (!dark) {
+        // A pale shadow would be cut off at the sides of the list, so here the row is only lighter than the pane
+        QLinearGradient light(drop.topLeft(), drop.bottomLeft());
+        light.setColorAt(0, QColor(255, 255, 255, 215));
+        light.setColorAt(1, QColor(255, 255, 255, 165));
+        QLinearGradient line(drop.topLeft(), drop.bottomLeft());
+        line.setColorAt(0, QColor(0, 0, 0, 24));
+        line.setColorAt(1, QColor(0, 0, 0, 52));
+        Glass::shape(painter, drop, m_radius, light, line);
+        paintRows(painter, drop);
+        return;
+    }
     for (int i = 4; i >= 1; --i) {
-        painter.setBrush(QColor(0, 0, 0, dark ? 11 : 6));
+        painter.setBrush(QColor(0, 0, 0, 11));
         painter.drawRoundedRect(drop.adjusted(-i, -i + 1.5, i, i + 1.5), m_radius + i, m_radius + i);
     }
     QLinearGradient fill(drop.topLeft(), drop.bottomLeft());
     auto high = accent;
     auto low = accent;
-    high.setAlphaF(dark ? 0.34f : 0.26f);
-    low.setAlphaF(dark ? 0.20f : 0.16f);
+    high.setAlphaF(0.34f);
+    low.setAlphaF(0.20f);
     fill.setColorAt(0, high);
     fill.setColorAt(1, low);
     painter.setBrush(fill);
@@ -1075,8 +1087,8 @@ void GlassDrop::paint()
             path.addRoundedRect(drop, m_radius, m_radius);
             return path;
         }(),
-        QColor(255, 255, 255, dark ? 16 : 60));
-    Glass::rim(painter, drop, m_radius, dark ? 0.85 : 1.2);
+        QColor(255, 255, 255, 16));
+    Glass::rim(painter, drop, m_radius, 0.85);
     paintRows(painter, drop);
 }
 

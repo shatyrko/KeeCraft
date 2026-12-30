@@ -222,7 +222,7 @@ namespace
         if (checked) {
             fill = QColor(c.dark ? QStringLiteral("#2fb457") : QStringLiteral("#34c759"));
         } else if (glass) {
-            fill = QColor(255, 255, 255, 34);
+            fill = c.dark ? QColor(255, 255, 255, 34) : QColor(0, 0, 0, 46);
         }
         painter.setPen(Qt::NoPen);
         if (glass) {
@@ -234,9 +234,14 @@ namespace
             painter.setBrush(body);
             painter.drawRoundedRect(track, radius, radius);
             QLinearGradient edge(track.topLeft(), track.bottomLeft());
-            edge.setColorAt(0, QColor(255, 255, 255, checked ? 130 : 90));
-            edge.setColorAt(0.5, QColor(255, 255, 255, 30));
-            edge.setColorAt(1, QColor(255, 255, 255, checked ? 80 : 55));
+            if (c.dark) {
+                edge.setColorAt(0, QColor(255, 255, 255, checked ? 130 : 90));
+                edge.setColorAt(0.5, QColor(255, 255, 255, 30));
+                edge.setColorAt(1, QColor(255, 255, 255, checked ? 80 : 55));
+            } else {
+                edge.setColorAt(0, QColor(0, 0, 0, 46));
+                edge.setColorAt(1, QColor(0, 0, 0, 20));
+            }
             painter.setPen(QPen(edge, 1));
             painter.setBrush(Qt::NoBrush);
             painter.drawRoundedRect(track.adjusted(0.5, 0.5, -0.5, -0.5), radius - 0.5, radius - 0.5);
@@ -251,7 +256,7 @@ namespace
         painter.setPen(Qt::NoPen);
         painter.setBrush(QColor(0, 0, 0, 40));
         painter.drawRoundedRect(knob.translated(0, 0.8), height / 2, height / 2);
-        painter.setBrush(checked || !glass ? QColor(255, 255, 255) : QColor(226, 226, 234));
+        painter.setBrush(checked || !glass || !c.dark ? QColor(255, 255, 255) : QColor(226, 226, 234));
         painter.drawRoundedRect(knob, height / 2, height / 2);
     }
 
@@ -591,7 +596,7 @@ namespace ModernTheme
         c.accentText = highlightedText;
         c.selectionBg = blend(c.accent, c.paneBg, c.dark ? 0.22 : 0.20);
         c.sidebarSelectionBg = pick("#36363d", "#e3e3e9");
-        if (c.dark && Glass::on()) {
+        if (Glass::on()) {
             // Glass: everything that lies on a pane is a little light or shade, not a color of its own
             const auto veil = [&c](qreal dark, qreal light) {
                 return c.dark ? QColor::fromRgbF(1, 1, 1, float(dark)) : QColor::fromRgbF(0, 0, 0, float(light));
@@ -813,7 +818,10 @@ namespace ModernTheme
 
     QString cardBackground(const ModernColors& c)
     {
-        return Glass::on() ? QStringLiteral("rgba(0,0,0,0.20)") : css(c.windowBg);
+        if (!Glass::on()) {
+            return css(c.windowBg);
+        }
+        return c.dark ? QStringLiteral("rgba(0,0,0,0.20)") : QStringLiteral("rgba(255,255,255,0.55)");
     }
 
     // Buttons and fields are painted by Glass::control, so their own background and border go

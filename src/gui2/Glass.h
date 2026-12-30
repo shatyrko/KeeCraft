@@ -31,7 +31,7 @@
 class QPainter;
 
 // The see-through look: panes of glass, painted by the app, over the desktop that the compositor blurs. It is only for
-// the dark theme and for desktops that can blur behind a window. Elsewhere on() is false and the simple look is used.
+// desktops that can blur behind a window. Elsewhere on() is false and the simple look is used.
 namespace Glass
 {
     // Whether this desktop can blur behind windows
