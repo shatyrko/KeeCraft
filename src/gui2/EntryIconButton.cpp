@@ -52,12 +52,14 @@ void EntryIconButton::paintEvent(QPaintEvent*)
         ModernTheme::drawTileIcon(&painter, rect(), pixmap, iconSize().width());
     }
     if (active || (isEnabled() && m_badge == Badge::Always)) {
-        const QRectF badge(width() - 19, height() - 19, 18, 18);
+        const qreal size = width() < 44 ? 14 : 18;
+        const qreal sign = size - 8;
+        const QRectF badge(width() - size - 1, height() - size - 1, size, size);
         painter.setPen(QPen(c.paneBg, 1.5));
         painter.setBrush(c.accent);
         painter.drawEllipse(badge);
         ModernTheme::paintIcon(&painter,
-                               QRect(badge.left() + 4, badge.top() + 4, 10, 10),
+                               QRectF(badge.left() + 4, badge.top() + 4, sign, sign).toRect(),
                                icons()->icon(QStringLiteral("entry-edit")),
                                c.accentText);
     }

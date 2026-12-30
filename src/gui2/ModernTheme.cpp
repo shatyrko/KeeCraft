@@ -384,7 +384,8 @@ namespace
                     return false;
                 }
                 const bool menu = isMenu(object);
-                if (menu || object->objectName() == QLatin1String("vaultBar")) {
+                if (menu || object->objectName() == QLatin1String("vaultBar")
+                    || object->objectName() == QLatin1String("entryBar")) {
                     const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
                     auto* widget = static_cast<QWidget*>(object);
                     if (menu) {
@@ -465,7 +466,7 @@ namespace
             if (!m_clock.isValid()) {
                 m_clock.start();
             }
-            menu->setProperty(FadeKey, m_clock.elapsed());
+            menu->setProperty(FadeKey, -1); // Counts from the first picture
             auto* timer = menu->findChild<QTimer*>(QStringLiteral("menuFade"), Qt::FindDirectChildrenOnly);
             if (!timer) {
                 timer = new QTimer(menu);
@@ -486,15 +487,23 @@ namespace
         {
             constexpr qreal Duration = 150;
             const auto start = menu->property(FadeKey);
+            if (start.isValid() && start.toLongLong() < 0) {
+                return 0;
+            }
             return start.isValid() ? qreal(m_clock.elapsed() - start.toLongLong()) / Duration : 1.0;
         }
 
         bool paintFading(QWidget* menu)
         {
-            const qreal opacity = faded(menu);
-            if (opacity >= 1) {
+            if (menu->property(FadeKey).toLongLong() < 0) {
+                menu->setProperty(FadeKey, m_clock.elapsed());
+            }
+            const qreal done = faded(menu);
+            if (done >= 1) {
                 return false;
             }
+            // The blur behind a glass menu is there at once, so the menu must not start from nothing
+            const qreal opacity = Glass::on() ? 0.3 + 0.7 * done : done;
             const qreal ratio = menu->devicePixelRatioF();
             QPixmap picture((QSizeF(menu->size()) * ratio).toSize());
             picture.setDevicePixelRatio(ratio);
@@ -1933,12 +1942,12 @@ namespace ModernTheme
             QPushButton[role="linkAction"]:disabled {
                 color: %3;
             }
-            QFrame#vaultBar {
+            QFrame#vaultBar, QFrame#entryBar {
                 background: %7;
                 border: 1px solid %8;
-                border-radius: 19px;
+                border-radius: 20px;
             }
-            QFrame#vaultBar QPushButton[role="iconAction"] {
+            QFrame#vaultBar QPushButton[role="iconAction"], QFrame#entryBar QPushButton[role="iconAction"] {
                 border-radius: 14px;
             }
             QFrame#vaultSwitch {
@@ -2189,7 +2198,7 @@ namespace ModernTheme
             QMenu::item { border-radius: 7px; }
             QMenu::item:selected { background: %2; }
             QFrame#toast { background: %3; }
-            QFrame#vaultBar, QFrame#vaultBar[active="true"] { background: transparent; border: 1px solid transparent; }
+            QFrame#entryBar, QFrame#vaultBar, QFrame#vaultBar[active="true"] { background: transparent; border: 1px solid transparent; }
             QLineEdit#searchLineEdit { padding: 5px 10px; }
         )")
                       .arg(c.primaryText.name(),

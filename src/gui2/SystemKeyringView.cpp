@@ -17,6 +17,7 @@
  */
 
 #include "SystemKeyringView.h"
+#include "EntryBar.h"
 
 #include "FittingLabel.h"
 #include "LargeTypeView.h"
@@ -46,7 +47,7 @@ namespace
 {
     const auto Masked = QStringLiteral("••••");
     constexpr int ListIconSize = 20;
-    constexpr int DetailIconSize = 36;
+    constexpr int DetailIconSize = 26;
 
     WrappingLabel* wrapLabel(const QString& text, QWidget* parent, const char* role)
     {
@@ -138,6 +139,7 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     m_search->addAction(icons()->icon(QStringLiteral("system-search")), QLineEdit::LeadingPosition);
     auto* searchRow = new QHBoxLayout;
     searchRow->setContentsMargins(2, 0, 2, 0);
+    searchRow->addStrut(EntryBar::Height);
     searchRow->addWidget(m_search);
     layout->addLayout(searchRow);
 
@@ -323,7 +325,7 @@ void SystemKeyringView::updateDetail()
     auto* panel = new QWidget;
     panel->setObjectName(QStringLiteral("keyringDetails"));
     auto* columns = new QHBoxLayout(panel);
-    columns->setContentsMargins(28, 20, 28, 24);
+    columns->setContentsMargins(28, EntryBar::TopMargin, 28, 24);
     auto* column = new QWidget(panel);
     column->setMaximumWidth(720);
     columns->addWidget(column, 1);
@@ -345,20 +347,17 @@ void SystemKeyringView::updateDetail()
     }
 
     auto* header = new QHBoxLayout;
-    header->setSpacing(14);
-    auto* icon = new QLabel(column);
-    icon->setFixedSize(44, 44);
+    auto* bar = new EntryBar(column);
+    auto* icon = new QLabel(bar);
+    icon->setFixedSize(34, 34);
     icon->setAlignment(Qt::AlignCenter);
     icon->setPixmap(kindIcon(m_kind, DetailIconSize));
-    header->addWidget(icon, 0, Qt::AlignTop);
-    auto* titles = new QVBoxLayout;
-    titles->setSpacing(2);
-    auto* title = wrapLabel(item->title, column, "entryTitle");
-    title->setObjectName(QStringLiteral("keyringItemTitle"));
-    titles->addWidget(title);
+    bar->setIcon(icon);
     const bool wifi = item->kind == SystemKeyring::Kind::Wifi;
-    titles->addWidget(wrapLabel(wifi ? tr("Wi-Fi network") : tr("App password"), column, "infoText"));
-    header->addLayout(titles, 1);
+    bar->setTexts(item->title, wifi ? tr("Wi-Fi network") : tr("App password"))
+        ->setObjectName(QStringLiteral("keyringItemTitle"));
+    header->addWidget(bar, 1000);
+    header->addStretch(1);
     layout->addLayout(header);
 
     auto* rows = new QVBoxLayout;

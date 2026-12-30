@@ -8464,6 +8464,17 @@ void TestModernGui::testVaultBarAndFolderMenu()
     mainMenu->close();
     QCOMPARE(tree->verticalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
 
+    // One line goes through the middle of everything at the top
+    const auto middle = [this](const QString& name) {
+        auto* widget = m_window->findChild<QWidget*>(name);
+        return widget ? widget->mapTo(m_window.get(), QPoint(0, 0)).y() + widget->height() / 2 : -1;
+    };
+    QTRY_VERIFY(m_window->findChild<QWidget*>(QStringLiteral("viewEditButton")));
+    QCoreApplication::processEvents();
+    for (const auto* name : {"searchLineEdit", "newEntryButton", "entryBar", "viewEditButton"}) {
+        QVERIFY2(std::abs(middle(QString::fromLatin1(name)) - middle(QStringLiteral("vaultBar"))) <= 1, name);
+    }
+
     // A new folder comes from the right-click menu of the section
     QTreeWidgetItem* header = nullptr;
     for (int i = 0; i < tree->topLevelItemCount(); ++i) {

@@ -24,6 +24,7 @@
 #include "BarService.h"
 #include "ClassicBridge.h"
 #include "Curtain.h"
+#include "EntryBar.h"
 #include "EntryEditorWidget.h"
 #include "EntryIconButton.h"
 #include "FittingLabel.h"
@@ -3394,7 +3395,8 @@ QWidget* ModernWindow::createVaultPage()
     m_vaultBar = new QFrame(navigation);
     m_vaultBar->setObjectName(QStringLiteral("vaultBar"));
     auto* barLayout = new QHBoxLayout(m_vaultBar);
-    barLayout->setContentsMargins(5, 4, 5, 4);
+    barLayout->setContentsMargins(5, 0, 5, 0);
+    m_vaultBar->setFixedHeight(EntryBar::Height);
     barLayout->setSpacing(2);
     barLayout->addWidget(createMainMenuButton(m_vaultBar));
     m_vaultSwitch = new QFrame(m_vaultBar);
@@ -3492,6 +3494,7 @@ QWidget* ModernWindow::createVaultPage()
     auto* searchRow = new QHBoxLayout;
     searchRow->setContentsMargins(2, 0, 2, 0);
     searchRow->setSpacing(8);
+    searchRow->addStrut(EntryBar::Height);
     searchRow->addWidget(m_search, 1);
     searchRow->addWidget(m_newEntryButton);
     listLayout->addLayout(searchRow);
@@ -7347,7 +7350,7 @@ void ModernWindow::updateDetail()
     panel->setMinimumWidth(0);
     // One readable column: it follows the pane and stops growing on wide windows
     auto* columns = new QHBoxLayout(panel);
-    columns->setContentsMargins(28, 20, 28, 24);
+    columns->setContentsMargins(28, EntryBar::TopMargin, 28, 24);
     columns->setSpacing(0);
     auto* column = new QWidget(panel);
     column->setMaximumWidth(720);
@@ -7480,19 +7483,12 @@ void ModernWindow::updateDetail()
         entryIcon->setIcon(resolveIcon(details.iconNumber, details.iconUuid, details.expired, IconSize::Large));
         entryIcon->setEnabled(editable && !details.recycled && !details.isTemplateDefinition);
         connect(entryIcon, &QPushButton::clicked, this, [this, id] { changeEntryIcon(id); });
-        // At the far left, where the menu and the ones that open from it have room
-        auto* rail = new QVBoxLayout;
-        rail->setSpacing(0);
-        header->addLayout(rail);
-        header->addWidget(entryIcon, 0, Qt::AlignVCenter);
-        header->addSpacing(8);
-
-        auto* titleBlock = new QVBoxLayout;
-        titleBlock->setSpacing(2);
-        titleBlock->addStretch();
-        auto* titleLabel = wrapLabel(entryDisplayTitle(details), panel, QStringLiteral("entryTitle"));
-        titleLabel->setObjectName(QStringLiteral("viewEntryTitle"));
-        titleBlock->addWidget(titleLabel);
+        // Like the pill of the vault: the menu at the left, where the ones that open from it have room, and a button
+        // at the right
+        auto* bar = new EntryBar(panel);
+        auto* moreButton = iconButton(tr("More"), bar, QStringLiteral("ui-menu"));
+        bar->addButton(moreButton);
+        bar->setIcon(entryIcon);
 
         QStringList metaParts;
         if (!details.groupName.isEmpty()) {
@@ -7501,11 +7497,10 @@ void ModernWindow::updateDetail()
         if (!details.isTemplateDefinition && !details.templateName.isEmpty()) {
             metaParts.append(details.templateName);
         }
-        if (!metaParts.isEmpty()) {
-            titleBlock->addWidget(wrapLabel(metaParts.join(QStringLiteral(", ")), panel, QStringLiteral("infoText")));
-        }
-        titleBlock->addStretch();
-        header->addLayout(titleBlock, 1);
+        bar->setTexts(entryDisplayTitle(details), metaParts.join(QStringLiteral(", ")))
+            ->setObjectName(QStringLiteral("viewEntryTitle"));
+        header->addWidget(bar, 1000);
+        header->addStretch(1);
 
         if (details.isTemplateDefinition) {
             auto* useButton = new QPushButton(tr("Use this type"), panel);
@@ -7527,7 +7522,7 @@ void ModernWindow::updateDetail()
 
         if (!details.isTemplateDefinition && !details.recycled) {
             auto* favButton =
-                iconButton(details.isFavorite ? tr("Remove from Favorites") : tr("Add to Favorites"), panel);
+                iconButton(details.isFavorite ? tr("Remove from Favorites") : tr("Add to Favorites"), bar);
             favButton->setObjectName(QStringLiteral("viewFavoriteButton"));
             favButton->setProperty("favorite", details.isFavorite);
             favButton->setCheckable(true);
@@ -7535,8 +7530,7 @@ void ModernWindow::updateDetail()
             favButton->setIcon(details.isFavorite ? QIcon(QStringLiteral(":/modern/icons/star-filled.svg"))
                                                   : icons()->icon(QStringLiteral("ui-star")));
             favButton->setEnabled(editable);
-            favButton->setFixedHeight(26);
-            rail->addWidget(favButton);
+            bar->addButton(favButton);
             connect(favButton, &QPushButton::clicked, this, [this, id, fav = details.isFavorite] {
                 setEntriesFavorite({id}, !fav);
             });
@@ -7564,7 +7558,6 @@ void ModernWindow::updateDetail()
         editButton->setEnabled(editable);
         connect(editButton, &QPushButton::clicked, this, [this, id] { startEditEntry(id, false); });
 
-        auto* moreButton = iconButton(tr("More"), panel, QStringLiteral("ui-menu"));
         moreButton->setObjectName(QStringLiteral("viewMoreButton"));
         moreButton->setEnabled(editable);
         auto* moreMenu = new QMenu(moreButton);
@@ -7641,8 +7634,6 @@ void ModernWindow::updateDetail()
                                 permanent ? tr("Delete permanently…") : tr("Move to Recycle Bin"));
         connect(deleteAction, &QAction::triggered, this, [this, id] { deleteOrRecycleEntry(id); });
         moreButton->setMenu(moreMenu);
-        moreButton->setFixedHeight(26);
-        rail->addWidget(moreButton);
         header->addSpacing(4);
         header->addWidget(editButton, 0, Qt::AlignVCenter);
         layout->addLayout(header);
