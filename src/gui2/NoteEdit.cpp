@@ -232,7 +232,7 @@ QTextCharFormat NoteEdit::charFormat(const Line& line, int style, const QString&
         format.setFontFamilies({QFontDatabase::systemFont(QFontDatabase::FixedFont).family()});
         format.setFontPointSize(size * 0.95);
     } else if (line.kind == Kind::Heading) {
-        format.setFontPointSize(size * (line.level == 1 ? 1.75 : line.level == 2 ? 1.35 : 1.12));
+        format.setFontPointSize(size * headingScale(line.level));
     }
     if ((style & Bold) || header || line.kind == Kind::Heading) {
         format.setFontWeight(line.kind == Kind::Heading || (style & Bold) ? QFont::Bold : QFont::DemiBold);
@@ -255,6 +255,11 @@ QTextCharFormat NoteEdit::charFormat(const Line& line, int style, const QString&
         }
     }
     return format;
+}
+
+qreal NoteEdit::headingScale(int level)
+{
+    return level == 1 ? 1.75 : level == 2 ? 1.35 : 1.12;
 }
 
 // From the note to the document

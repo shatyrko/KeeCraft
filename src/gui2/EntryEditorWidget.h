@@ -237,6 +237,8 @@ private:
 
     QScrollArea* m_scroll = nullptr;
     NotePanel* m_note = nullptr;
+    QWidget* m_header = nullptr;
+    QWidget* m_column = nullptr;
     QWidget* m_noteBar = nullptr;
     QTimer* m_noteTimer = nullptr;
     mutable bool m_noteChanged = false; // Not taken over into the plain field yet

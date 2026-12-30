@@ -24,24 +24,70 @@
 
 #include <QApplication>
 #include <QBuffer>
+#include <QEvent>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QShortcut>
 #include <QTextBlock>
 #include <QTextDocument>
+#include <QTimer>
 
 using NoteMarkdown::Kind;
 
+#include <algorithm>
+
 namespace
 {
+    constexpr const char* KindName = "kindName"; // Without the sign in front of it
+
+    // Each style looks like itself. The keys next to it stay small, a menu would draw them the same way.
+    class StyleMenu final : public QMenu
+    {
+    public:
+        using QMenu::QMenu;
+
+        // Room for the keys. The entries only get as wide as the least width.
+        void makeRoom()
+        {
+            int keys = 0;
+            const QFontMetrics metrics(QApplication::font("QMenu"));
+            for (const auto* action : actions()) {
+                keys = std::max(keys, metrics.horizontalAdvance(keysOf(action)));
+            }
+            setMinimumWidth(0);
+            setMinimumWidth(sizeHint().width() + keys);
+        }
+
+    protected:
+        void paintEvent(QPaintEvent* event) override
+        {
+            QMenu::paintEvent(event);
+            QPainter painter(this);
+            painter.setFont(QApplication::font("QMenu"));
+            painter.setPen(ModernTheme::colors(QApplication::palette()).infoText);
+            for (auto* action : actions()) {
+                painter.drawText(
+                    actionGeometry(action).adjusted(0, 0, -12, 0), Qt::AlignRight | Qt::AlignVCenter, keysOf(action));
+            }
+        }
+
+    private:
+        static QString keysOf(const QAction* action)
+        {
+            return action->shortcut().toString(QKeySequence::NativeText);
+        }
+    };
+
     // How the last note was shown, for the next one
     bool showsSource = false;
 
@@ -150,14 +196,33 @@ void NotePanel::buildEditTools(QHBoxLayout* row)
     m_kind->setProperty("role", QStringLiteral("subtleAction"));
     m_kind->setFocusPolicy(Qt::TabFocus);
     m_kind->setAccessibleName(tr("Style of the line"));
-    auto* menu = new QMenu(m_kind);
+    auto* menu = new StyleMenu(m_kind);
     const auto addKind = [this, menu](const QString& name, Kind kind, int level, const QString& keys) {
         auto* action = menu->addAction(name);
         action->setShortcut(QKeySequence(keys));
         action->setShortcutContext(Qt::WidgetShortcut); // Only shown: the note itself handles the keys
-        action->setShortcutVisibleInContextMenu(true);
+        action->setShortcutVisibleInContextMenu(false);
         action->setCheckable(true);
         action->setData(kindId(kind, level));
+        action->setProperty(KindName, name);
+        // As it will look in the note
+        if (kind == Kind::Bullet) {
+            action->setText(QStringLiteral("\u2022  ") + name);
+        } else if (kind == Kind::Numbered) {
+            action->setText(QStringLiteral("1.  ") + name);
+        } else if (kind == Kind::Check) {
+            action->setText(QStringLiteral("\u2611  ") + name);
+        }
+        auto font = QApplication::font("QMenu");
+        if (kind == Kind::Heading) {
+            font.setBold(true);
+            font.setPointSizeF(font.pointSizeF() * NoteEdit::headingScale(level));
+        } else if (kind == Kind::Code) {
+            font.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        } else if (kind == Kind::Quote) {
+            font.setItalic(true);
+        }
+        action->setFont(font);
         connect(action, &QAction::triggered, this, [this, kind, level] {
             m_note->setFocus();
             m_note->setKind(kind, level);
@@ -176,14 +241,22 @@ void NotePanel::buildEditTools(QHBoxLayout* row)
     menu->addSeparator();
     // The buttons for these may have no room
     const auto addStyleAction = [this, menu](const QString& name, int style) {
-        menu->addAction(name, this, [this, style] {
+        auto* action = menu->addAction(name, this, [this, style] {
             m_note->setFocus();
             m_note->toggleStyle(style);
         });
+        auto font = QApplication::font("QMenu");
+        font.setUnderline(style == NoteMarkdown::Underline);
+        font.setStrikeOut(style == NoteMarkdown::Strike);
+        if (style == NoteMarkdown::Code) {
+            font.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        }
+        action->setFont(font);
     };
     addStyleAction(tr("Underline"), NoteMarkdown::Underline);
     addStyleAction(tr("Strikethrough"), NoteMarkdown::Strike);
     addStyleAction(tr("Code"), NoteMarkdown::Code);
+    connect(menu, &QMenu::aboutToShow, menu, [menu] { menu->makeRoom(); });
     m_kind->setMenu(menu);
     row->addWidget(m_kind);
     row->addSpacing(6);
@@ -271,6 +344,9 @@ void NotePanel::buildEditTools(QHBoxLayout* row)
 
 bool NotePanel::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_page && event->type() == QEvent::Resize) {
+        QTimer::singleShot(0, this, &NotePanel::fitSource);
+    }
     if (watched == m_toolbar && event->type() == QEvent::Resize) {
         fitTools();
     }
@@ -501,6 +577,37 @@ void NotePanel::showNote()
     }
 }
 
+// A note that is only shown as Markdown has a box down to the end of the pane
+void NotePanel::fitSource()
+{
+    QScrollArea* scroll = nullptr;
+    for (auto* parent = parentWidget(); parent && !scroll; parent = parent->parentWidget()) {
+        scroll = qobject_cast<QScrollArea*>(parent);
+    }
+    if (m_editable || !scroll || !scroll->widget() || !m_source->isVisibleTo(this)) {
+        return;
+    }
+    if (m_page != scroll->viewport()) {
+        m_page = scroll->viewport();
+        m_page->installEventFilter(this);
+    }
+    const int others =
+        scroll->widget()->sizeHint().height()
+        - m_source->sizeHint().expandedTo(m_source->minimumSize()).boundedTo(m_source->maximumSize()).height();
+    const int height = std::max(220, m_page->height() - others);
+    if (height != m_source->minimumHeight() || height != m_source->maximumHeight()) {
+        m_source->setFixedHeight(height);
+    }
+}
+
+bool NotePanel::event(QEvent* event)
+{
+    if (event->type() == QEvent::Show || event->type() == QEvent::LayoutRequest) {
+        QTimer::singleShot(0, this, &NotePanel::fitSource);
+    }
+    return QWidget::event(event);
+}
+
 void NotePanel::setMarkdown(const QString& markdown)
 {
     m_loading = true;
@@ -601,7 +708,7 @@ void NotePanel::updateTools()
         const bool current = action->data().isValid() && action->data().toInt() == id;
         action->setChecked(current);
         if (current) {
-            name = action->text();
+            name = action->property(KindName).toString();
         }
     }
     if (m_kind->text() != name) {

@@ -30,6 +30,8 @@ class NoteEdit final : public QTextEdit
     Q_OBJECT
 
 public:
+    // How much larger than the text
+    static qreal headingScale(int level);
     explicit NoteEdit(bool editable, QWidget* parent = nullptr);
 
     void setMarkdown(const QString& markdown);

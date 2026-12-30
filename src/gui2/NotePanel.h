@@ -18,6 +18,7 @@
 #ifndef KEEWARDEN_NOTEPANEL_H
 #define KEEWARDEN_NOTEPANEL_H
 
+#include <QPointer>
 #include <QWidget>
 #include <functional>
 
@@ -50,6 +51,7 @@ public:
     void wipe();
 
 protected:
+    bool event(QEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 signals:
@@ -66,6 +68,7 @@ private:
     void buildLinkBar();
     void showSource(bool source);
     void showNote();
+    void fitSource();
     void updateTools();
     void fitTools();
     void openFind();
@@ -94,6 +97,7 @@ private:
     QLineEdit* m_findText;
     QLabel* m_findCount;
     QWidget* m_linkBar;
+    QPointer<QWidget> m_page; // What can be seen of the pane
     QLineEdit* m_linkAddress;
     QLineEdit* m_linkText;
 };

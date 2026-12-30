@@ -371,6 +371,7 @@ void EntryEditorWidget::initUi(const QString& heading,
     root->setSpacing(8);
 
     auto* headerPanel = new QWidget(this);
+    m_header = headerPanel;
     auto* headerLayout = new QHBoxLayout(headerPanel);
     headerLayout->setContentsMargins(28, 16, 28, 4);
     headerPanel->setMaximumWidth(776);
@@ -398,7 +399,10 @@ void EntryEditorWidget::initUi(const QString& heading,
     saveButton->setDefault(true);
     headerLayout->addWidget(cancelButton);
     headerLayout->addWidget(saveButton);
-    root->addWidget(headerPanel);
+    // In the middle above the column, also in a wide window
+    auto* headerRow = new QHBoxLayout;
+    headerRow->addWidget(headerPanel, 1);
+    root->addLayout(headerRow);
 
     m_errorLabel = makeLabel({}, this);
     m_errorLabel->setObjectName(QStringLiteral("editorError"));
@@ -421,6 +425,7 @@ void EntryEditorWidget::initUi(const QString& heading,
     columns->setContentsMargins(28, 4, 18, 24); // 10 of the right margin is the scroll bar
     auto* column = new QWidget(panel);
     column->setMaximumWidth(720);
+    m_column = column;
     columns->addWidget(column, 1);
     auto* body = new QVBoxLayout(column);
     body->setContentsMargins(0, 0, 0, 0);
@@ -757,7 +762,9 @@ void EntryEditorWidget::initUi(const QString& heading,
     auto* noteBarLayout = new QHBoxLayout(noteBar);
     noteBarLayout->setContentsMargins(28, 0, 28, 0);
     noteBarLayout->addWidget(m_note->toolbar());
-    root->insertWidget(root->indexOf(m_scroll), noteBar);
+    auto* noteRow = new QHBoxLayout;
+    noteRow->addWidget(noteBar, 1);
+    root->insertLayout(root->indexOf(m_scroll), noteRow);
     m_noteBar = noteBar;
     // Not with every key: a long note takes a moment to write
     m_noteTimer = new QTimer(this);
@@ -1788,6 +1795,10 @@ void EntryEditorWidget::updateNotePage()
     m_showsNotePage = isNote;
     m_note->setVisible(isNote);
     m_noteBar->setVisible(isNote);
+    // A note is a page and takes all the room, fields stay a readable column
+    m_column->setMaximumWidth(isNote ? QWIDGETSIZE_MAX : 720);
+    m_header->setMaximumWidth(isNote ? QWIDGETSIZE_MAX : 776);
+    m_noteBar->setMaximumWidth(isNote ? QWIDGETSIZE_MAX : 776);
     if (m_notesForm) {
         m_notesForm->setRowVisible(m_notesFormRow, !isNote);
     }
