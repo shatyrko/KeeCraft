@@ -22,20 +22,26 @@
 #include "gui2/ModernTheme.h"
 #include "gui2/WindowFrame.h"
 
+#include <QAbstractScrollArea>
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QHash>
 #include <QKeyEvent>
 #include <QLayout>
 #include <QMainWindow>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QShortcut>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QtMath>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <utility>
 
 namespace
 {
@@ -62,6 +68,15 @@ namespace
             }
         }
         return 1;
+    }
+
+    constexpr const char* WantedSize = "sheetSize";
+
+    // The sizes the user gave dialogs, until the app is closed
+    QHash<QString, QSize>& chosenSizes()
+    {
+        static QHash<QString, QSize> sizes;
+        return sizes;
     }
 
     QColor dimmed()
@@ -201,16 +216,36 @@ public:
     void moveTo(const QRect& area)
     {
         if (area != m_area) {
-            constexpr int Shadow = 20;
-            update(m_area.adjusted(-Shadow, -Shadow, Shadow, Shadow));
+            repaintAround(m_area);
             m_area = area;
-            update(m_area.adjusted(-Shadow, -Shadow, Shadow, Shadow));
+            repaintAround(m_area);
         }
     }
 
     QRect area() const
     {
         return m_area;
+    }
+
+    // The rest of the way to where the dialog can lie on whole pixels
+    void glideTo(const QRect& area, const std::function<void()>& arrived)
+    {
+        m_glide.stop();
+        m_glide.disconnect(this);
+        m_glide.setDuration(90);
+        m_glide.setStartValue(m_area.topLeft());
+        m_glide.setEndValue(area.topLeft());
+        m_glide.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&m_glide, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+            moveTo(QRect(value.toPoint(), m_area.size()));
+        });
+        connect(&m_glide, &QVariantAnimation::finished, this, arrived);
+        m_glide.start();
+    }
+
+    bool gliding() const
+    {
+        return m_glide.state() == QAbstractAnimation::Running;
     }
 
     // Where the dialog was when the drag began
@@ -227,15 +262,39 @@ protected:
         painter.setCompositionMode(QPainter::CompositionMode_Source);
         painter.drawPixmap(0, 0, m_window);
         painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        // Pictures can lie on any pixel of the screen, so that they follow the pointer closely
+        const qreal ratio = devicePixelRatioF();
+        const auto whole = [ratio](int length) { return std::round((length + 1) * ratio) / ratio - 1; };
+        const QRectF area(QPointF(whole(m_area.x()), whole(m_area.y())), m_area.size());
         if (m_sheet->m_frost) {
             painter.setRenderHint(QPainter::Antialiasing);
             paintShadow(painter, m_area);
-            painter.drawImage(m_area.topLeft(), m_sheet->paneAt(m_area));
+            painter.drawImage(area.topLeft(), m_sheet->paneAt(area));
         }
-        painter.drawPixmap(m_area.topLeft() - QPoint(m_before, m_before), m_dialog);
+        painter.drawPixmap(area.topLeft() - QPointF(m_before, m_before), m_dialog);
     }
 
 private:
+    // The edges of what is painted again lie on whole pixels, or each step leaves a line there
+    void repaintAround(const QRect& area)
+    {
+        constexpr int Shadow = 20;
+        // Wayland counts in units of its own between ours and the pixels, these are whole ones in all of them
+        int step = 60;
+        while (std::abs(step * devicePixelRatioF() - std::round(step * devicePixelRatioF())) > 0.02) {
+            step *= 2;
+            if (step > 240) {
+                update();
+                return;
+            }
+        }
+        const auto wide = area.adjusted(-Shadow, -Shadow, Shadow, Shadow);
+        const auto down = [step](int at) { return qFloor(at / qreal(step)) * step; };
+        const auto up = [step](int at) { return qCeil(at / qreal(step)) * step; };
+        update(QRect(QPoint(down(wide.left()), down(wide.top())),
+                     QPoint(up(wide.right() + 1) - 1, up(wide.bottom() + 1) - 1)));
+    }
+
     QPixmap empty(const QSize& size) const
     {
         const auto ratio = devicePixelRatioF();
@@ -250,7 +309,67 @@ private:
     const QPoint m_start = m_area.topLeft();
     QPixmap m_window;
     QPixmap m_dialog;
+    QVariantAnimation m_glide;
     int m_before = 0;
+};
+
+// The right edge, the lower edge and the corner between them change the size of the dialog
+class Sheet::Grip final : public QWidget
+{
+public:
+    Grip(Sheet* sheet, Qt::Edges edges)
+        : QWidget(sheet)
+        , m_sheet(sheet)
+        , m_edges(edges)
+    {
+        setObjectName(QStringLiteral("sheetGrip"));
+        setCursor(edges == Qt::RightEdge    ? Qt::SizeHorCursor
+                  : edges == Qt::BottomEdge ? Qt::SizeVerCursor
+                                            : Qt::SizeFDiagCursor);
+    }
+
+    void placeOn(const QRect& frame)
+    {
+        constexpr int Thin = 7;
+        constexpr int Corner = 18;
+        if (m_edges == Qt::RightEdge) {
+            setGeometry(frame.right() - Thin + 3, frame.top() + 40, Thin, frame.height() - 40 - Corner);
+        } else if (m_edges == Qt::BottomEdge) {
+            setGeometry(frame.left() + Corner, frame.bottom() - Thin + 3, frame.width() - 2 * Corner, Thin);
+        } else {
+            setGeometry(frame.right() - Corner + 3, frame.bottom() - Corner + 3, Corner, Corner);
+        }
+        raise();
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        m_held = event->button() == Qt::LeftButton;
+        m_pressed = event->globalPosition().toPoint();
+    }
+
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        if (m_held) {
+            const auto way = event->globalPosition().toPoint() - m_pressed;
+            m_sheet->resizeBy(
+                QSize(m_edges.testFlag(Qt::RightEdge) ? way.x() : 0, m_edges.testFlag(Qt::BottomEdge) ? way.y() : 0));
+        }
+    }
+
+    void mouseReleaseEvent(QMouseEvent*) override
+    {
+        if (std::exchange(m_held, false)) {
+            m_sheet->endResize();
+        }
+    }
+
+private:
+    Sheet* m_sheet;
+    Qt::Edges m_edges;
+    QPoint m_pressed;
+    bool m_held = false;
 };
 
 // The shortcuts of the main window do not work while something is in front of it
@@ -357,6 +476,14 @@ Sheet::Sheet(QWidget* window, QDialog* dialog, bool executing)
     if (m_ownSize) {
         dialog->resize(size);
     }
+    if (const auto chosen = chosenSizes().constFind(dialog->objectName());
+        !dialog->objectName().isEmpty() && chosen != chosenSizes().cend()) {
+        m_ownSize = true;
+        dialog->setProperty(WantedSize, *chosen);
+    }
+    for (const auto edges : {Qt::Edges(Qt::RightEdge), Qt::Edges(Qt::BottomEdge), Qt::RightEdge | Qt::BottomEdge}) {
+        m_grips.append(new Grip(this, edges));
+    }
     if (dialog->layout() && !dialog->layout()->menuBar()) {
         dialog->layout()->setMenuBar(new TitleBar(dialog));
     }
@@ -431,11 +558,10 @@ void Sheet::place()
             wanted.setHeight(std::max(wanted.height(), layout->totalHeightForWidth(wanted.width())));
         }
     } else {
-        static constexpr const char* Wanted = "sheetSize";
-        if (!m_dialog->property(Wanted).isValid()) {
-            m_dialog->setProperty(Wanted, wanted);
+        if (!m_dialog->property(WantedSize).isValid()) {
+            m_dialog->setProperty(WantedSize, wanted);
         }
-        wanted = m_dialog->property(Wanted).toSize();
+        wanted = m_dialog->property(WantedSize).toSize().expandedTo(m_dialog->minimumSizeHint());
     }
     wanted = wanted.boundedTo(room);
     // On whole pixels of the screen, see wholePixels()
@@ -473,9 +599,9 @@ void Sheet::place()
     m_placing = false;
 }
 
-QRect Sheet::areaAt(const QPoint& start) const
+QRect Sheet::areaAt(const QPoint& start, bool wholeStep) const
 {
-    const int step = wholePixels(devicePixelRatioF());
+    const int step = wholeStep ? wholePixels(devicePixelRatioF()) : 1;
     const auto dialog = m_dialog->size();
     // The close button and some of the title stay in the window
     constexpr int Title = 40;
@@ -494,24 +620,95 @@ void Sheet::putAt(const QPoint& start)
     if (m_frost) {
         m_pane = paneAt(area);
     }
+    placeGrips();
     update();
 }
 
-QImage Sheet::paneAt(const QRect& area) const
+void Sheet::placeGrips()
 {
-    const bool dark = ModernTheme::colors(QApplication::palette()).dark;
-    return m_frost->pane(area, radius(), dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 170));
+    const bool wanted = resizable();
+    for (auto* grip : m_grips) {
+        grip->setVisible(wanted);
+        grip->placeOn(m_frame->geometry());
+    }
+}
+
+// Not what is only as large as its few lines
+bool Sheet::resizable() const
+{
+    if (!m_dialog || m_dialog->minimumSize() == m_dialog->maximumSize()) {
+        return false;
+    }
+    const auto areas = m_dialog->findChildren<QAbstractScrollArea*>();
+    return m_ownSize || std::any_of(areas.cbegin(), areas.cend(), [](const auto* area) {
+               return area->sizePolicy().verticalPolicy() & QSizePolicy::ExpandFlag;
+           });
+}
+
+void Sheet::resizeBy(const QSize& more)
+{
+    if (!m_dialog) {
+        return;
+    }
+    if (!m_sizing) {
+        drop();
+        m_sizing = m_dialog->size();
+        // From now on it stays where it is, not in the middle
+        m_spot = m_frame->pos() + QPoint(1, 1);
+        m_ownSize = true;
+        m_frame->clearMask();
+    }
+    const auto room = size() - QSize(m_spot->x() + 6, m_spot->y() + 6);
+    const auto least = m_dialog->minimumSizeHint().expandedTo(m_dialog->minimumSize()).expandedTo({240, 160});
+    const auto wanted = (*m_sizing + more).boundedTo(room.boundedTo(m_dialog->maximumSize())).expandedTo(least);
+    if (wanted == m_dialog->size()) {
+        return;
+    }
+    m_placing = true;
+    m_dialog->resize(wanted);
+    m_frame->resize(wanted + QSize(2, 2));
+    m_corners->setGeometry(
+        m_frame->geometry().adjusted(-Corners::Beyond, -Corners::Beyond, Corners::Beyond, Corners::Beyond));
+    m_dialog->setProperty(WantedSize, wanted);
+    placeGrips();
+    m_placing = false;
+    update();
+}
+
+void Sheet::endResize()
+{
+    if (!m_sizing || !m_dialog) {
+        return;
+    }
+    m_sizing.reset();
+    if (!m_dialog->objectName().isEmpty()) {
+        chosenSizes().insert(m_dialog->objectName(), m_dialog->size());
+    }
+    place();
+}
+
+QColor Sheet::paneTint()
+{
+    return ModernTheme::colors(QApplication::palette()).dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 170);
+}
+
+QImage Sheet::paneAt(const QRectF& area) const
+{
+    return m_frost->pane(area, radius(), paneTint());
 }
 
 bool Sheet::drag(const QWidget* dialog, const QPoint& way)
 {
     for (auto* sheet : sheets()) {
         if (sheet->m_dialog == dialog) {
+            if (sheet->m_dragged && sheet->m_dragged->gliding()) {
+                sheet->drop();
+            }
             if (!sheet->m_dragged) {
                 sheet->m_dragged = new Dragged(sheet);
                 sheet->m_dragged->show();
             }
-            sheet->m_dragged->moveTo(sheet->areaAt(sheet->m_dragged->start() + QPoint(1, 1) + way));
+            sheet->m_dragged->moveTo(sheet->areaAt(sheet->m_dragged->start() + QPoint(1, 1) + way, false));
             return true;
         }
     }
@@ -522,8 +719,22 @@ void Sheet::drop(const QWidget* dialog)
 {
     for (auto* sheet : sheets()) {
         if (sheet->m_dialog == dialog) {
-            sheet->drop();
+            sheet->settle();
         }
+    }
+}
+
+// The dialog itself can only lie on whole pixels, which may be a few further
+void Sheet::settle()
+{
+    if (!m_dragged) {
+        return;
+    }
+    const auto area = areaAt(m_dragged->area().topLeft() + QPoint(1, 1), true);
+    if (area == m_dragged->area() || !style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)) {
+        drop();
+    } else {
+        m_dragged->glideTo(area, [this] { QTimer::singleShot(0, this, [this] { drop(); }); });
     }
 }
 
@@ -644,6 +855,10 @@ void Sheet::paintEvent(QPaintEvent*)
     painter.setPen(Qt::NoPen);
     if (m_frost) {
         paintShadow(painter, m_frame->geometry());
+        if (m_sizing) {
+            m_frost->paintFlat(painter, m_frame->geometry(), radius(), paneTint());
+            return;
+        }
         painter.drawImage(QPointF(m_frame->pos()), m_pane);
         return;
     }

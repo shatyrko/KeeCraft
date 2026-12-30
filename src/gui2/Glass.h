@@ -70,7 +70,9 @@ namespace Glass
     {
     public:
         explicit Frost(const QPixmap& picture);
-        QImage pane(const QRect& area, qreal radius, const QColor& tint);
+        QImage pane(const QRectF& area, qreal radius, const QColor& tint);
+        // Without the bent rim, for a pane that changes its size all the time
+        void paintFlat(QPainter& painter, const QRect& area, qreal radius, const QColor& tint) const;
 
     private:
         qreal m_ratio;

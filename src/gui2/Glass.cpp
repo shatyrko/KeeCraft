@@ -428,14 +428,14 @@ namespace Glass
         const qreal radius = area.height() > 44 ? 12 : area.height() / 2;
         qreal light = dark ? 0.15 : 0.62;
         if (over) {
-            light += dark ? 0.08 : 0.25;
+            light += dark ? 0.13 : 0.30;
         }
         QLinearGradient fill(area.topLeft(), area.bottomLeft());
         const auto mix = [&](qreal strength) {
             if (!tint.isValid()) {
                 return withAlpha(Qt::white, std::min(1.0, light * strength));
             }
-            const qreal more = (tint == c.accent ? (dark ? 0.50 : 0.42) : (dark ? 0.30 : 0.22)) + (over ? 0.14 : 0.0);
+            const qreal more = (tint == c.accent ? (dark ? 0.50 : 0.42) : (dark ? 0.30 : 0.22)) + (over ? 0.18 : 0.0);
             return withAlpha(tint, std::min(1.0, more * strength));
         };
         fill.setColorAt(0, mix(down ? 0.6 : 1.15));
@@ -847,7 +847,19 @@ namespace Glass
         m_soft = small.scaled(m_clear.size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
 
-    QImage Frost::pane(const QRect& area, qreal radius, const QColor& tint)
+    void Frost::paintFlat(QPainter& painter, const QRect& area, qreal radius, const QColor& tint) const
+    {
+        auto soft = QPixmap::fromImage(m_soft);
+        soft.setDevicePixelRatio(m_ratio);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QBrush(soft));
+        painter.drawRoundedRect(area, radius, radius);
+        painter.setBrush(tint);
+        painter.drawRoundedRect(area, radius, radius);
+        rim(painter, area, radius, isDark() ? 0.8 : 1.0);
+    }
+
+    QImage Frost::pane(const QRectF& area, qreal radius, const QColor& tint)
     {
         const QRect device(qRound(area.x() * m_ratio),
                            qRound(area.y() * m_ratio),

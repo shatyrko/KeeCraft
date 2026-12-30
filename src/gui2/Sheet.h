@@ -45,6 +45,9 @@ public:
     // of its own.
     static bool drag(const QWidget* dialog, const QPoint& way);
     static void drop(const QWidget* dialog);
+    // Moves the right and lower edge that far from where they were, until it is dropped
+    void resizeBy(const QSize& more);
+    void endResize();
 
     ~Sheet() override;
 
@@ -58,6 +61,7 @@ protected:
 private:
     class Corners;
     class Dragged;
+    class Grip;
     class Shortcuts;
 
     Sheet(QWidget* window, QDialog* dialog, bool executing);
@@ -66,10 +70,14 @@ private:
     void release();
     void place();
     // There, or as near as the dialog can still be reached with the pointer
-    QRect areaAt(const QPoint& start) const;
+    QRect areaAt(const QPoint& start, bool wholeStep = true) const;
     void putAt(const QPoint& start);
     void drop();
-    QImage paneAt(const QRect& area) const;
+    void settle();
+    QImage paneAt(const QRectF& area) const;
+    static QColor paneTint();
+    void placeGrips();
+    bool resizable() const;
     static void paintShadow(QPainter& painter, const QRect& area);
     void keepFocus(const QWidget* now);
     void focusEdge(bool last);
@@ -85,6 +93,8 @@ private:
     QWidget* m_frame = nullptr;
     Corners* m_corners = nullptr;
     Dragged* m_dragged = nullptr;
+    QList<Grip*> m_grips;
+    std::optional<QSize> m_sizing; // What it was when the user began to change it
     bool m_executing;
     bool m_ownSize;
     bool m_placing = false;
