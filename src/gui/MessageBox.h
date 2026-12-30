@@ -22,6 +22,8 @@
 #include <QMap>
 #include <QMessageBox>
 
+#include <functional>
+
 class MessageBox
 {
 public:
@@ -75,6 +77,8 @@ public:
 
     static void initializeButtonDefs();
     static void setNextAnswer(Button button);
+    // Shows the boxes in another way than as windows of their own
+    static void setExecutor(const std::function<int(QMessageBox*)>& executor);
 
     static Button critical(QWidget* parent,
                            const QString& title,
@@ -118,6 +122,7 @@ public:
 private:
     static QWindow* m_overrideParent;
     static Button m_nextAnswer;
+    static std::function<int(QMessageBox*)> m_executor;
     static QHash<QAbstractButton*, Button> m_addedButtonLookup;
     static QMap<Button, std::pair<QString, QMessageBox::ButtonRole>> m_buttonDefs;
 

@@ -29,6 +29,8 @@ QWindow* MessageBox::m_overrideParent(nullptr);
 
 MessageBox::Button MessageBox::m_nextAnswer(MessageBox::NoButton);
 
+std::function<int(QMessageBox*)> MessageBox::m_executor;
+
 QHash<QAbstractButton*, MessageBox::Button> MessageBox::m_addedButtonLookup =
     QHash<QAbstractButton*, MessageBox::Button>();
 
@@ -132,7 +134,7 @@ MessageBox::Button MessageBox::messageBox(QWidget* parent,
             msgBox.raise();
         }
         msgBox.layout()->setSizeConstraint(QLayout::SetMinimumSize);
-        msgBox.exec();
+        m_executor && !m_overrideParent ? m_executor(&msgBox) : msgBox.exec();
 
         Button returnButton = m_addedButtonLookup[msgBox.clickedButton()];
         m_addedButtonLookup.clear();
@@ -187,6 +189,11 @@ MessageBox::Button MessageBox::question(QWidget* parent,
                                         QCheckBox* checkbox)
 {
     return messageBox(parent, QMessageBox::Question, title, text, buttons, defaultButton, action, checkbox);
+}
+
+void MessageBox::setExecutor(const std::function<int(QMessageBox*)>& executor)
+{
+    m_executor = executor;
 }
 
 void MessageBox::setNextAnswer(MessageBox::Button button)

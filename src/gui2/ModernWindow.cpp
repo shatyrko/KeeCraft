@@ -30,6 +30,7 @@
 #include "FlowLayout.h"
 #include "IconPickerDialog.h"
 #include "LargeTypeView.h"
+#include "MessageBoxes.h"
 #include "ModernFrontend.h"
 #include "ModernTheme.h"
 #include "NotePanel.h"
@@ -438,21 +439,6 @@ namespace
             return code.left(code.size() / 2) + QLatin1Char(' ') + code.mid(code.size() / 2);
         }
         return code;
-    }
-
-    // QMessageBox::question() auto-detects rich text, so vault-controlled strings (entry/group names) containing
-    // markup would be rendered as HTML. Use this for any prompt interpolating vault data.
-    QMessageBox::StandardButton plainTextQuestion(QWidget* parent,
-                                                  const QString& title,
-                                                  const QString& text,
-                                                  QMessageBox::StandardButtons buttons,
-                                                  QMessageBox::StandardButton defaultButton,
-                                                  QMessageBox::Icon icon = QMessageBox::Question)
-    {
-        QMessageBox box(icon, title, text, buttons, parent);
-        box.setTextFormat(Qt::PlainText);
-        box.setDefaultButton(defaultButton);
-        return static_cast<QMessageBox::StandardButton>(box.exec());
     }
 
     QString entryDisplayTitle(const VaultSession::EntryDetails& details)
@@ -935,6 +921,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
 {
     m_session = createSession();
     registerModernFrontend();
+    MessageBox::setExecutor(&MessageBoxes::exec);
     if (kpxcApp) {
         kpxcApp->setActiveGuiInterface(QStringLiteral("modern"));
     }
@@ -3887,11 +3874,11 @@ QString ModernWindow::askDatabaseSavePath(const QString& title, const QString& s
         return path;
     }
     if (QFileInfo::exists(path)
-        && plainTextQuestion(this,
-                             title,
-                             tr("%1 already exists. Do you want to replace it?").arg(QFileInfo(path).fileName()),
-                             QMessageBox::Yes | QMessageBox::Cancel,
-                             QMessageBox::Cancel)
+        && MessageBoxes::question(this,
+                                  title,
+                                  tr("%1 already exists. Do you want to replace it?").arg(QFileInfo(path).fileName()),
+                                  QMessageBox::Yes | QMessageBox::Cancel,
+                                  QMessageBox::Cancel)
                != QMessageBox::Yes) {
         return {};
     }
@@ -4716,11 +4703,11 @@ bool ModernWindow::confirmOpenVaults()
         }
         const auto name = ModernTheme::vaultName(vault.path);
         QScopedValueRollback<bool> confirming(m_confirming, true);
-        const auto choice = plainTextQuestion(this,
-                                              tr("Unsaved changes"),
-                                              tr("Save changes to “%1”?").arg(name),
-                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
-                                              QMessageBox::Save);
+        const auto choice = MessageBoxes::question(this,
+                                                   tr("Unsaved changes"),
+                                                   tr("Save changes to “%1”?").arg(name),
+                                                   QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+                                                   QMessageBox::Save);
         if (choice == QMessageBox::Discard || !session || !session->isUnlocked()) {
             continue;
         }
@@ -5078,11 +5065,11 @@ bool ModernWindow::confirmChanges()
         return true;
     }
     QScopedValueRollback<bool> confirming(m_confirming, true);
-    const auto choice = QMessageBox::question(this,
-                                              tr("Unsaved changes"),
-                                              tr("Save changes to the current database?"),
-                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
-                                              QMessageBox::Save);
+    const auto choice = MessageBoxes::question(this,
+                                               tr("Unsaved changes"),
+                                               tr("Save changes to the current database?"),
+                                               QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+                                               QMessageBox::Save);
     return !m_session->hasChanges() || choice == QMessageBox::Discard || (choice == QMessageBox::Save && save());
 }
 
@@ -5096,11 +5083,11 @@ bool ModernWindow::confirmDiscardDraft()
         return true;
     }
     QScopedValueRollback<bool> confirming(m_confirming, true);
-    const auto choice = QMessageBox::question(this,
-                                              tr("Unsaved entry draft"),
-                                              tr("Save changes to this entry?"),
-                                              QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
-                                              QMessageBox::Save);
+    const auto choice = MessageBoxes::question(this,
+                                               tr("Unsaved entry draft"),
+                                               tr("Save changes to this entry?"),
+                                               QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
+                                               QMessageBox::Save);
     if (choice == QMessageBox::Save) {
         return commitEdit();
     }
@@ -9648,11 +9635,11 @@ void ModernWindow::deleteOrRecycleEntry(const QUuid& id)
     if (!permanent) {
         if (!config()->get(Config::Security_NoConfirmMoveEntryToRecycleBin).toBool()) {
             QScopedValueRollback<bool> confirming(m_confirming, true);
-            const auto choice = plainTextQuestion(this,
-                                                  tr("Move to Recycle Bin"),
-                                                  tr("Move \"%1\" to the Recycle Bin?").arg(title),
-                                                  QMessageBox::Yes | QMessageBox::Cancel,
-                                                  QMessageBox::Yes);
+            const auto choice = MessageBoxes::question(this,
+                                                       tr("Move to Recycle Bin"),
+                                                       tr("Move \"%1\" to the Recycle Bin?").arg(title),
+                                                       QMessageBox::Yes | QMessageBox::Cancel,
+                                                       QMessageBox::Yes);
             if (choice != QMessageBox::Yes || !m_session->isUnlocked()) {
                 return;
             }
@@ -9685,7 +9672,7 @@ void ModernWindow::deleteOrRecycleEntry(const QUuid& id)
             auto* overwriteButton = box.addButton(tr("Overwrite references && delete"), QMessageBox::AcceptRole);
             auto* keepButton = box.addButton(tr("Delete anyway"), QMessageBox::DestructiveRole);
             box.setDefaultButton(QMessageBox::Cancel);
-            box.exec();
+            MessageBoxes::exec(&box);
             if (box.clickedButton() == overwriteButton) {
                 handling = VaultSession::ReferenceHandling::Overwrite;
             } else if (box.clickedButton() == keepButton) {
@@ -9694,11 +9681,12 @@ void ModernWindow::deleteOrRecycleEntry(const QUuid& id)
                 return;
             }
         } else {
-            const auto choice = plainTextQuestion(this,
-                                                  tr("Delete permanently"),
-                                                  tr("Permanently delete \"%1\"? This cannot be undone.").arg(title),
-                                                  QMessageBox::Yes | QMessageBox::Cancel,
-                                                  QMessageBox::Cancel);
+            const auto choice =
+                MessageBoxes::question(this,
+                                       tr("Delete permanently"),
+                                       tr("Permanently delete \"%1\"? This cannot be undone.").arg(title),
+                                       QMessageBox::Yes | QMessageBox::Cancel,
+                                       QMessageBox::Cancel);
             if (choice != QMessageBox::Yes) {
                 return;
             }
@@ -9753,11 +9741,11 @@ void ModernWindow::deleteOrRecycleSelectedEntries()
         if (!config()->get(Config::Security_NoConfirmMoveEntryToRecycleBin).toBool()) {
             QScopedValueRollback<bool> confirming(m_confirming, true);
             const auto choice =
-                QMessageBox::question(this,
-                                      tr("Move to Recycle Bin"),
-                                      tr("Move %n selected entry(s) to the Recycle Bin?", "", recycleIds.size()),
-                                      QMessageBox::Yes | QMessageBox::Cancel,
-                                      QMessageBox::Yes);
+                MessageBoxes::question(this,
+                                       tr("Move to Recycle Bin"),
+                                       tr("Move %n selected entry(s) to the Recycle Bin?", "", recycleIds.size()),
+                                       QMessageBox::Yes | QMessageBox::Cancel,
+                                       QMessageBox::Yes);
             if (choice != QMessageBox::Yes) {
                 return;
             }
@@ -9787,7 +9775,7 @@ void ModernWindow::deleteOrRecycleSelectedEntries()
                 auto* overwriteButton = box.addButton(tr("Overwrite references && delete"), QMessageBox::AcceptRole);
                 auto* keepButton = box.addButton(tr("Delete anyway"), QMessageBox::DestructiveRole);
                 box.setDefaultButton(QMessageBox::Cancel);
-                box.exec();
+                MessageBoxes::exec(&box);
                 if (box.clickedButton() == overwriteButton) {
                     handling = VaultSession::ReferenceHandling::Overwrite;
                 } else if (box.clickedButton() == keepButton) {
@@ -9796,7 +9784,7 @@ void ModernWindow::deleteOrRecycleSelectedEntries()
                     return;
                 }
             } else {
-                const auto choice = QMessageBox::question(
+                const auto choice = MessageBoxes::question(
                     this,
                     tr("Delete permanently"),
                     tr("Permanently delete %n selected entry(s)? This cannot be undone.", "", selectedIds.size()),
@@ -11033,11 +11021,11 @@ void ModernWindow::deleteOrRecycleGroup(const QUuid& groupId)
     if (!permanent) {
         QScopedValueRollback<bool> confirming(m_confirming, true);
         const auto choice =
-            plainTextQuestion(this,
-                              tr("Move Folder to Recycle Bin"),
-                              tr("Move \"%1\" and all its contents to the Recycle Bin?").arg(group.name),
-                              QMessageBox::Yes | QMessageBox::Cancel,
-                              QMessageBox::Cancel);
+            MessageBoxes::question(this,
+                                   tr("Move Folder to Recycle Bin"),
+                                   tr("Move \"%1\" and all its contents to the Recycle Bin?").arg(group.name),
+                                   QMessageBox::Yes | QMessageBox::Cancel,
+                                   QMessageBox::Cancel);
         if (choice != QMessageBox::Yes || !m_session->isUnlocked()) {
             return;
         }
@@ -11050,7 +11038,7 @@ void ModernWindow::deleteOrRecycleGroup(const QUuid& groupId)
         }
     } else {
         QScopedValueRollback<bool> confirming(m_confirming, true);
-        const auto choice = plainTextQuestion(
+        const auto choice = MessageBoxes::question(
             this,
             tr("Delete Folder Permanently"),
             tr("Permanently delete \"%1\" and all its entries? This cannot be undone.").arg(group.name),
@@ -11086,11 +11074,11 @@ void ModernWindow::emptyRecycleBin()
     {
         QScopedValueRollback<bool> confirming(m_confirming, true);
         const auto choice =
-            QMessageBox::warning(this,
-                                 tr("Empty Recycle Bin"),
-                                 tr("Permanently delete everything in the Recycle Bin? This cannot be undone."),
-                                 QMessageBox::Yes | QMessageBox::Cancel,
-                                 QMessageBox::Cancel);
+            MessageBoxes::warning(this,
+                                  tr("Empty Recycle Bin"),
+                                  tr("Permanently delete everything in the Recycle Bin? This cannot be undone."),
+                                  QMessageBox::Yes | QMessageBox::Cancel,
+                                  QMessageBox::Cancel);
         if (choice != QMessageBox::Yes) {
             return;
         }
@@ -12200,7 +12188,7 @@ void ModernWindow::restoreHistoryRevision(const QUuid& id, int historyIndex)
     }
     {
         QScopedValueRollback<bool> confirming(m_confirming, true);
-        const auto choice = QMessageBox::question(
+        const auto choice = MessageBoxes::question(
             this,
             tr("Restore History Revision"),
             tr("Restore this entry to the selected revision? The current version will be saved in history."),
@@ -12231,11 +12219,11 @@ void ModernWindow::deleteHistoryRevision(const QUuid& id, int historyIndex)
     }
     {
         QScopedValueRollback<bool> confirming(m_confirming, true);
-        const auto choice = QMessageBox::question(this,
-                                                  tr("Delete History Revision"),
-                                                  tr("Delete the selected revision from entry history?"),
-                                                  QMessageBox::Yes | QMessageBox::Cancel,
-                                                  QMessageBox::Cancel);
+        const auto choice = MessageBoxes::question(this,
+                                                   tr("Delete History Revision"),
+                                                   tr("Delete the selected revision from entry history?"),
+                                                   QMessageBox::Yes | QMessageBox::Cancel,
+                                                   QMessageBox::Cancel);
         if (choice != QMessageBox::Yes) {
             return;
         }
@@ -12260,11 +12248,11 @@ void ModernWindow::clearEntryHistory(const QUuid& id)
     }
     {
         QScopedValueRollback<bool> confirming(m_confirming, true);
-        const auto choice = QMessageBox::warning(this,
-                                                 tr("Clear Entry History"),
-                                                 tr("Permanently remove all history revisions for this entry?"),
-                                                 QMessageBox::Yes | QMessageBox::Cancel,
-                                                 QMessageBox::Cancel);
+        const auto choice = MessageBoxes::warning(this,
+                                                  tr("Clear Entry History"),
+                                                  tr("Permanently remove all history revisions for this entry?"),
+                                                  QMessageBox::Yes | QMessageBox::Cancel,
+                                                  QMessageBox::Cancel);
         if (choice != QMessageBox::Yes) {
             return;
         }
@@ -12681,11 +12669,12 @@ bool ModernWindow::saveBackup()
     if (!path.endsWith(QLatin1String(".kdbx"), Qt::CaseInsensitive)) {
         path += QLatin1String(".kdbx");
         if (QFileInfo::exists(path)
-            && plainTextQuestion(this,
-                                 tr("Save Database Backup"),
-                                 tr("%1 already exists. Do you want to replace it?").arg(QFileInfo(path).fileName()),
-                                 QMessageBox::Yes | QMessageBox::Cancel,
-                                 QMessageBox::Cancel)
+            && MessageBoxes::question(
+                   this,
+                   tr("Save Database Backup"),
+                   tr("%1 already exists. Do you want to replace it?").arg(QFileInfo(path).fileName()),
+                   QMessageBox::Yes | QMessageBox::Cancel,
+                   QMessageBox::Cancel)
                    != QMessageBox::Yes) {
             return false;
         }

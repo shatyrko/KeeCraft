@@ -25,7 +25,6 @@
 #include <QApplication>
 #include <QFontDatabase>
 #include <QKeyEvent>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QScreen>
@@ -206,7 +205,7 @@ void LargeTypeView::paintEvent(QPaintEvent*)
     QRectF legend(Margin, gridRect.bottom(), width() - 2 * Margin, LegendHeight);
     painter.setFont(noteFont);
     painter.setPen(c.labelText);
-    painter.drawText(legend, Qt::AlignRight | Qt::AlignVCenter, tr("Press Esc or click here to close"));
+    painter.drawText(legend, Qt::AlignRight | Qt::AlignVCenter, tr("Press Esc to close"));
     const QList<QPair<QString, QColor>> kinds = {
         {tr("Letters"), c.primaryText}, {tr("Digits"), digits}, {tr("Symbols"), symbols}};
     for (const auto& kind : kinds) {
@@ -231,11 +230,6 @@ void LargeTypeView::keyPressEvent(QKeyEvent* event)
     default:
         close();
     }
-}
-
-void LargeTypeView::mouseReleaseEvent(QMouseEvent*)
-{
-    close();
 }
 
 bool LargeTypeView::event(QEvent* event)

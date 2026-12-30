@@ -314,7 +314,7 @@ namespace
         auto* timer = new QTimer();
         timer->setInterval(20);
         QObject::connect(timer, &QTimer::timeout, timer, [timer, handler = std::forward<Handler>(handler)]() mutable {
-            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            if (auto* box = qobject_cast<QMessageBox*>(activeDialog())) {
                 timer->stop();
                 timer->deleteLater();
                 handler(box);
@@ -1312,11 +1312,11 @@ void TestModernGui::testInterfaceAndThemeSwitcher()
     qunsetenv("KEEPASSXC_GUI");
 
     // 1. Precedence matrix for GuiFrontendRegistry::resolveId(env, cfg)
-    QCOMPARE(GuiFrontendRegistry::resolveId({}, {}), QStringLiteral("classic"));
+    QCOMPARE(GuiFrontendRegistry::resolveId({}, {}), QStringLiteral("modern"));
     QCOMPARE(GuiFrontendRegistry::resolveId({}, QStringLiteral("classic")), QStringLiteral("classic"));
     QCOMPARE(GuiFrontendRegistry::resolveId({}, QStringLiteral("modern")), QStringLiteral("modern"));
     QCOMPARE(GuiFrontendRegistry::resolveId({}, QStringLiteral("  MODERN  ")), QStringLiteral("modern"));
-    QCOMPARE(GuiFrontendRegistry::resolveId({}, QStringLiteral("invalid")), QStringLiteral("classic"));
+    QCOMPARE(GuiFrontendRegistry::resolveId({}, QStringLiteral("invalid")), QStringLiteral("modern"));
     QCOMPARE(GuiFrontendRegistry::resolveId(QStringLiteral("classic"), QStringLiteral("modern")),
              QStringLiteral("classic"));
     QCOMPARE(GuiFrontendRegistry::resolveId(QStringLiteral("modern"), QStringLiteral("classic")),
@@ -7198,10 +7198,12 @@ void TestModernGui::testLargeType()
     QTest::keyClick(view.data(), Qt::Key_Escape);
     QVERIFY(!shown());
 
-    // A click closes it, also for a protected field of one's own
+    // A click does not close it, also for a protected field of one's own
     view = openLarge(QStringLiteral("viewLargeType_PIN"));
     QVERIFY(view);
     QTest::mouseClick(view.data(), Qt::LeftButton);
+    QVERIFY(shown());
+    QTest::keyClick(view.data(), Qt::Key_Escape);
     QVERIFY(!shown());
 
     // It opens inside of the window like every other dialog, with a title and a cross

@@ -38,7 +38,7 @@ struct LargeTypeLayout
 };
 
 // A panel with a secret in large type, one numbered cell per character, for typing it on another device.
-// The cross, any key, a click on it, or switching to another window closes it.
+// The cross, any key, or switching to another window closes it.
 class LargeTypeView final : public QDialog
 {
     Q_OBJECT
@@ -55,7 +55,6 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
-    void mouseReleaseEvent(QMouseEvent* event) override;
     bool event(QEvent* event) override;
 
 private:
