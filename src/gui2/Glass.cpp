@@ -45,6 +45,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 #ifdef KPXC_GLASS
 #include "ext-background-effect-v1.h"
@@ -640,13 +641,27 @@ namespace Glass
         show();
     }
 
-    QImage refract(const QImage& picture, const QRectF& shape, qreal radius, const Lens& lens)
+    // Which place of the picture is seen, how far red and blue are apart from it, and how much of the pixel is glass
+    struct Seen
     {
-        const auto source = picture.convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        QImage result(source.size(), QImage::Format_ARGB32_Premultiplied);
-        result.setDevicePixelRatio(picture.devicePixelRatio());
-        result.fill(Qt::transparent);
-        const float ratio = float(picture.devicePixelRatio());
+        float x;
+        float y;
+        float fringeX;
+        float fringeY;
+        float cover;
+    };
+
+    // Calls bent(x, y, where) for every pixel of the glass, with the place in the picture that is seen there, and
+    // flat(y, from, to) for the runs in the middle that show what is right behind them
+    template <typename Bent, typename Flat>
+    void throughLens(const QSize& size,
+                     float ratio,
+                     const QRectF& shape,
+                     qreal radius,
+                     const Lens& lens,
+                     const Bent& bent,
+                     const Flat& flatRun)
+    {
         const float cx = float(shape.center().x()) * ratio;
         const float cy = float(shape.center().y()) * ratio;
         const float hw = float(shape.width()) * ratio / 2;
@@ -661,18 +676,17 @@ namespace Glass
             return std::hypot(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - round;
         };
         const int top = std::max(0, int(cy - hh) - 1);
-        const int bottom = std::min(source.height(), int(cy + hh) + 2);
+        const int bottom = std::min(size.height(), int(cy + hh) + 2);
         const int left = std::max(0, int(cx - hw) - 1);
-        const int right = std::min(source.width(), int(cx + hw) + 2);
+        const int right = std::min(size.width(), int(cx + hw) + 2);
         for (int y = top; y < bottom; ++y) {
-            auto* line = result.scanLine(y);
             // The flat middle is only copied
             const float flat = std::max(bevel, r) + 2;
             const bool middle = lens.zoom == 1 && std::abs(y + 0.5f - cy) < hh - flat && hw > flat;
             const int from = middle ? int(cx - hw + flat) + 1 : right;
             const int to = middle ? int(cx + hw - flat) : right;
             if (from < to) {
-                std::memcpy(line + from * 4, source.constScanLine(y) + from * 4, size_t(to - from) * 4);
+                flatRun(y, from, to);
             }
             for (int x = left; x < right; ++x) {
                 if (x == from && from < to) {
@@ -688,9 +702,8 @@ namespace Glass
                 const float zx = cx + px / float(lens.zoom);
                 const float zy = cy + py / float(lens.zoom);
                 const float s = std::clamp(1.0f + d / bevel, 0.0f, 1.0f);
-                Pixel out{};
                 if (s <= 0.02f) {
-                    out = sample(source, zx, zy);
+                    bent(x, y, Seen{zx, zy, 0, 0, cover});
                 } else {
                     float nx = box(px + 1, py, soft) - box(px - 1, py, soft);
                     float ny = box(px, py + 1, soft) - box(px, py - 1, soft);
@@ -699,18 +712,147 @@ namespace Glass
                     nx *= move / length;
                     ny *= move / length;
                     const float f = float(lens.fringe);
-                    const auto blue = sample(source, zx - nx * (1 + f), zy - ny * (1 + f));
-                    const auto green = sample(source, zx - nx, zy - ny);
-                    const auto red = sample(source, zx - nx * (1 - f), zy - ny * (1 - f));
-                    out = {{blue.v[0], green.v[1], red.v[2], std::max({blue.v[3], green.v[3], red.v[3]})}};
-                }
-                for (int c = 0; c < 4; ++c) {
-                    line[x * 4 + c] = uchar(std::clamp(out.v[c] * cover + 0.5f, 0.0f, 255.0f));
+                    bent(x, y, Seen{zx - nx, zy - ny, -nx * f, -ny * f, cover});
                 }
             }
         }
+    }
+
+    void paintSeen(uchar* pixel, const QImage& source, const Seen& seen)
+    {
+        auto out = sample(source, seen.x, seen.y);
+        if (seen.fringeX != 0 || seen.fringeY != 0) {
+            const auto blue = sample(source, seen.x + seen.fringeX, seen.y + seen.fringeY);
+            const auto red = sample(source, seen.x - seen.fringeX, seen.y - seen.fringeY);
+            out = {{blue.v[0], out.v[1], red.v[2], std::max({blue.v[3], out.v[3], red.v[3]})}};
+        }
+        for (int c = 0; c < 4; ++c) {
+            pixel[c] = uchar(std::clamp(out.v[c] * seen.cover + 0.5f, 0.0f, 255.0f));
+        }
+    }
+
+    QImage emptyLike(const QImage& picture)
+    {
+        QImage result(picture.size(), QImage::Format_ARGB32_Premultiplied);
+        result.setDevicePixelRatio(picture.devicePixelRatio());
+        result.fill(Qt::transparent);
         return result;
     }
+
+    QImage refract(const QImage& picture, const QRectF& shape, qreal radius, const Lens& lens)
+    {
+        const auto source = picture.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        auto result = emptyLike(source);
+        throughLens(
+            source.size(),
+            float(picture.devicePixelRatio()),
+            shape,
+            radius,
+            lens,
+            [&](int x, int y, const Seen& seen) { paintSeen(result.scanLine(y) + x * 4, source, seen); },
+            [&](int y, int from, int to) {
+                std::memcpy(result.scanLine(y) + from * 4, source.constScanLine(y) + from * 4, size_t(to - from) * 4);
+            });
+        return result;
+    }
+
+    // The same for a glass that keeps its size: what is seen where is worked out only once, and in whole numbers
+    struct Bend
+    {
+        // Between four pixels, in steps of 1/256
+        struct Place
+        {
+            qint32 at;
+            quint16 right;
+            quint16 down;
+        };
+        struct Point
+        {
+            qint32 at;
+            qint32 cover;
+            Place green;
+            Place blue;
+            Place red;
+        };
+        struct Run
+        {
+            int at;
+            int length;
+        };
+        QSize size;
+        std::vector<Point> points;
+        std::vector<Run> runs;
+
+        Bend(const QSize& area, float ratio, const QRectF& shape, qreal radius, const Lens& lens)
+            : size(area)
+        {
+            if (size.width() < 2 || size.height() < 2) {
+                return;
+            }
+            throughLens(
+                size,
+                ratio,
+                shape,
+                radius,
+                lens,
+                [&](int x, int y, const Seen& seen) {
+                    points.push_back({y * size.width() + x,
+                                      qRound(seen.cover * 256),
+                                      place(seen.x, seen.y),
+                                      place(seen.x + seen.fringeX, seen.y + seen.fringeY),
+                                      place(seen.x - seen.fringeX, seen.y - seen.fringeY)});
+                },
+                [&](int y, int from, int to) { runs.push_back({y * size.width() + from, to - from}); });
+        }
+
+        Place place(float x, float y) const
+        {
+            x = std::clamp(x - 0.5f, 0.0f, float(size.width() - 1));
+            y = std::clamp(y - 0.5f, 0.0f, float(size.height() - 1));
+            const int left = std::min(int(x), size.width() - 2);
+            const int top = std::min(int(y), size.height() - 2);
+            return {top * size.width() + left, quint16(qRound((x - left) * 256)), quint16(qRound((y - top) * 256))};
+        }
+
+        // Two of the four channels at a time
+        static quint32 mix(quint32 a, quint32 b, quint32 share)
+        {
+            constexpr quint32 Two = 0x00ff00ff;
+            constexpr quint32 Half = 0x00800080;
+            const quint32 low = (((a & Two) * (256 - share) + (b & Two) * share + Half) >> 8) & Two;
+            const quint32 high = (((a >> 8) & Two) * (256 - share) + ((b >> 8) & Two) * share + Half) & ~Two;
+            return low | high;
+        }
+
+        // The lines of a 32 bit picture follow each other without a gap
+        QImage apply(const QImage& source) const
+        {
+            auto result = emptyLike(source);
+            if (source.size() != size) {
+                return result;
+            }
+            const auto* from = reinterpret_cast<const quint32*>(source.constBits());
+            auto* to = reinterpret_cast<quint32*>(result.bits());
+            for (const auto& run : runs) {
+                std::memcpy(to + run.at, from + run.at, size_t(run.length) * 4);
+            }
+            const int width = size.width();
+            const auto seen = [&](const Place& place) {
+                const auto* pixel = from + place.at;
+                return mix(
+                    mix(pixel[0], pixel[1], place.right), mix(pixel[width], pixel[width + 1], place.right), place.down);
+            };
+            for (const auto& point : points) {
+                auto color =
+                    (seen(point.green) & 0xff00ff00) | (seen(point.blue) & 0x000000ff) | (seen(point.red) & 0x00ff0000);
+                if (point.cover < 256) {
+                    color = mix(0, color, quint32(point.cover));
+                }
+                to[point.at] = color;
+            }
+            return result;
+        }
+    };
 
     Frost::Frost(const QPixmap& picture)
         : m_ratio(picture.devicePixelRatio())
@@ -745,20 +887,50 @@ namespace Glass
                     QRectF(m_rim.rect()).adjusted(in, in, -in, -in), radius * m_ratio, radius * m_ratio);
             }
         }
-        auto mixed = m_soft.copy(device);
+        if (m_tint != tint) {
+            // Colored and mixed for the middle once, so that a dialog can be dragged without much work
+            m_tint = tint;
+            m_tintedClear = m_clear;
+            QPainter(&m_tintedClear).fillRect(m_clear.rect(), tint);
+            m_tintedSoft = m_soft;
+            QPainter(&m_tintedSoft).fillRect(m_soft.rect(), tint);
+            m_middle = m_tintedSoft;
+            QPainter painter(&m_middle);
+            painter.setOpacity(qAlpha(m_rim.pixel(m_rim.rect().center())) / 255.0);
+            painter.drawImage(0, 0, m_tintedClear);
+        }
+        auto mixed = m_middle.copy(device);
         {
-            auto edge = m_clear.copy(device);
-            QPainter cut(&edge);
-            cut.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            cut.drawImage(0, 0, m_rim);
-            cut.end();
+            const auto all = mixed.rect();
+            const int wide = std::min(qCeil((30 + radius) * m_ratio), std::min(all.width(), all.height()) / 2);
+            const int high = all.height() - 2 * wide;
             QPainter painter(&mixed);
-            painter.drawImage(0, 0, edge);
-            painter.fillRect(mixed.rect(), tint);
+            for (const auto& strip : {QRect(0, 0, all.width(), wide),
+                                      QRect(0, all.height() - wide, all.width(), wide),
+                                      QRect(0, wide, wide, high),
+                                      QRect(all.width() - wide, wide, wide, high)}) {
+                if (strip.isEmpty()) {
+                    continue;
+                }
+                const auto from = strip.translated(device.topLeft());
+                auto edge = m_tintedClear.copy(from);
+                QPainter cut(&edge);
+                cut.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+                cut.drawImage(QPoint(0, 0), m_rim, strip);
+                cut.end();
+                painter.setCompositionMode(QPainter::CompositionMode_Source);
+                painter.drawImage(strip.topLeft(), m_tintedSoft, from);
+                painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+                painter.drawImage(strip.topLeft(), edge);
+            }
         }
         mixed.setDevicePixelRatio(m_ratio);
         const QRectF shape(QPointF(0, 0), QSizeF(area.size()));
-        auto result = refract(mixed, shape, radius, {26, 40, 1, 0.08});
+        if (!m_bend || m_bendSize != device.size()) {
+            m_bendSize = device.size();
+            m_bend = std::make_shared<const Bend>(m_bendSize, float(m_ratio), shape, radius, Lens{26, 40, 1, 0.08});
+        }
+        auto result = m_bend->apply(mixed);
         QPainter painter(&result);
         rim(painter, shape, radius, isDark() ? 0.8 : 1.0);
         return result;

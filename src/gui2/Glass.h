@@ -26,6 +26,7 @@
 #include <QTimer>
 
 #include <functional>
+#include <memory>
 
 class QPainter;
 
@@ -63,6 +64,8 @@ namespace Glass
     void rim(QPainter& painter, const QRectF& rect, qreal radius, qreal strength);
 
     // A pane over a picture: blurred in the middle, clear and bent along the edge. It can move over the picture.
+    struct Bend;
+
     class Frost
     {
     public:
@@ -73,7 +76,13 @@ namespace Glass
         qreal m_ratio;
         QImage m_clear;
         QImage m_soft;
+        QColor m_tint;
+        QImage m_tintedClear;
+        QImage m_tintedSoft;
+        QImage m_middle;
         QImage m_rim;
+        std::shared_ptr<const Bend> m_bend;
+        QSize m_bendSize;
     };
 } // namespace Glass
 

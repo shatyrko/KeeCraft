@@ -9,7 +9,7 @@ Copy `keewarden-glass.glsl` to a folder of your choice and add, with the full pa
 ```toml
 [effects.preset.keewarden-glass]
 kind = "backdrop"
-shader = "/home/you/.config/umbriel/keewarden-glass.glsl"
+shader = "/path/to/keewarden-glass.glsl"
 
 [[window_rule]]
 match.app_id = "^io[.]github[.]shatyrko[.]KeeWarden$"

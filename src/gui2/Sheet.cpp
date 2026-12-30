@@ -144,6 +144,115 @@ private:
     bool m_repeated = false;
 };
 
+// Stands in for the dialog while it is dragged: a picture of the window and one of the dialog. To paint all the
+// controls again at every step takes too long. The dialog itself waits below and keeps the mouse.
+class Sheet::Dragged final : public QWidget
+{
+public:
+    explicit Dragged(Sheet* sheet)
+        : QWidget(sheet)
+        , m_sheet(sheet)
+        , m_area(sheet->m_frame->geometry())
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        // Nothing below has to be painted
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setGeometry(sheet->rect());
+
+        const auto* host = sheet->window();
+        m_window = empty(size());
+        sheet->window()->render(&m_window, {}, QRegion(), QWidget::DrawWindowBackground);
+        for (auto* object : host->children()) {
+            if (object == sheet) {
+                break;
+            }
+            auto* child = qobject_cast<QWidget*>(object);
+            if (child && !child->isWindow() && !child->isHidden()) {
+                child->render(&m_window, child->pos(), QRegion(), QWidget::DrawChildren);
+            }
+        }
+        QPainter(&m_window).fillRect(rect(), dimmed());
+
+        // The frame is one unit larger than the dialog, which lies on whole pixels of the screen
+        m_before = wholePixels(devicePixelRatioF()) - 1;
+        const QPoint inset(m_before, m_before);
+        const auto size = m_area.size() + QSize(m_before, m_before);
+        m_dialog = empty(size);
+        sheet->m_frame->render(&m_dialog, inset, QRegion(), QWidget::DrawChildren);
+        if (!sheet->m_frost) {
+            auto round = empty(size);
+            QPainter painter(&round);
+            painter.setRenderHint(QPainter::Antialiasing);
+            const auto frame = QRectF(inset, m_area.size());
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::black);
+            painter.drawRoundedRect(frame, radius(), radius());
+            painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+            painter.drawPixmap(0, 0, m_dialog);
+            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+            painter.setPen(ModernTheme::colors(QApplication::palette()).cardBorder);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRoundedRect(frame.adjusted(0.5, 0.5, -0.5, -0.5), radius() - 0.5, radius() - 0.5);
+            painter.end();
+            m_dialog = round;
+        }
+    }
+
+    void moveTo(const QRect& area)
+    {
+        if (area != m_area) {
+            constexpr int Shadow = 20;
+            update(m_area.adjusted(-Shadow, -Shadow, Shadow, Shadow));
+            m_area = area;
+            update(m_area.adjusted(-Shadow, -Shadow, Shadow, Shadow));
+        }
+    }
+
+    QRect area() const
+    {
+        return m_area;
+    }
+
+    // Where the dialog was when the drag began
+    QPoint start() const
+    {
+        return m_start;
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        // The window may be see-through, so its picture replaces what was there
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.drawPixmap(0, 0, m_window);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        if (m_sheet->m_frost) {
+            painter.setRenderHint(QPainter::Antialiasing);
+            paintShadow(painter, m_area);
+            painter.drawImage(m_area.topLeft(), m_sheet->paneAt(m_area));
+        }
+        painter.drawPixmap(m_area.topLeft() - QPoint(m_before, m_before), m_dialog);
+    }
+
+private:
+    QPixmap empty(const QSize& size) const
+    {
+        const auto ratio = devicePixelRatioF();
+        QPixmap pixmap(QSize(qCeil(size.width() * ratio), qCeil(size.height() * ratio)));
+        pixmap.setDevicePixelRatio(ratio);
+        pixmap.fill(Qt::transparent);
+        return pixmap;
+    }
+
+    Sheet* m_sheet;
+    QRect m_area;
+    const QPoint m_start = m_area.topLeft();
+    QPixmap m_window;
+    QPixmap m_dialog;
+    int m_before = 0;
+};
+
 // The shortcuts of the main window do not work while something is in front of it
 class Sheet::Shortcuts final : public QObject
 {
@@ -310,6 +419,7 @@ void Sheet::place()
     if (m_placing || !m_dialog) {
         return;
     }
+    drop();
     m_placing = true;
     setGeometry(window()->rect());
     const auto room = size() - QSize(2 * Margin, 2 * Margin);
@@ -363,7 +473,7 @@ void Sheet::place()
     m_placing = false;
 }
 
-void Sheet::putAt(const QPoint& start)
+QRect Sheet::areaAt(const QPoint& start) const
 {
     const int step = wholePixels(devicePixelRatioF());
     const auto dialog = m_dialog->size();
@@ -372,31 +482,61 @@ void Sheet::putAt(const QPoint& start)
     constexpr int Handle = 160;
     const int x = std::clamp(start.x(), std::min(0, Handle - dialog.width()), std::max(0, width() - dialog.width()));
     const int y = std::clamp(start.y(), 0, std::max(0, height() - Title));
-    const auto area =
-        QRect(QPoint(qRound(x / qreal(step)) * step, qRound(y / qreal(step)) * step), dialog).adjusted(-1, -1, 1, 1);
+    return QRect(QPoint(qRound(x / qreal(step)) * step, qRound(y / qreal(step)) * step), dialog).adjusted(-1, -1, 1, 1);
+}
+
+void Sheet::putAt(const QPoint& start)
+{
+    const auto area = areaAt(start);
     m_frame->setGeometry(area);
     m_corners->setGeometry(area.adjusted(-Corners::Beyond, -Corners::Beyond, Corners::Beyond, Corners::Beyond));
     m_corners->update();
     if (m_frost) {
-        const bool dark = ModernTheme::colors(QApplication::palette()).dark;
-        m_pane = m_frost->pane(area, radius(), dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 170));
+        m_pane = paneAt(area);
     }
     update();
 }
 
-bool Sheet::moveBy(const QWidget* dialog, const QPoint& way)
+QImage Sheet::paneAt(const QRect& area) const
+{
+    const bool dark = ModernTheme::colors(QApplication::palette()).dark;
+    return m_frost->pane(area, radius(), dark ? QColor(24, 24, 32, 150) : QColor(250, 250, 255, 170));
+}
+
+bool Sheet::drag(const QWidget* dialog, const QPoint& way)
 {
     for (auto* sheet : sheets()) {
         if (sheet->m_dialog == dialog) {
-            const auto before = sheet->m_frame->pos();
-            sheet->putAt(before + QPoint(1, 1) + way);
-            if (sheet->m_frame->pos() != before) {
-                sheet->m_spot = sheet->m_frame->pos() + QPoint(1, 1);
+            if (!sheet->m_dragged) {
+                sheet->m_dragged = new Dragged(sheet);
+                sheet->m_dragged->show();
             }
+            sheet->m_dragged->moveTo(sheet->areaAt(sheet->m_dragged->start() + QPoint(1, 1) + way));
             return true;
         }
     }
     return false;
+}
+
+void Sheet::drop(const QWidget* dialog)
+{
+    for (auto* sheet : sheets()) {
+        if (sheet->m_dialog == dialog) {
+            sheet->drop();
+        }
+    }
+}
+
+void Sheet::drop()
+{
+    if (!m_dragged) {
+        return;
+    }
+    const auto spot = m_dragged->area().topLeft() + QPoint(1, 1);
+    delete m_dragged;
+    m_dragged = nullptr;
+    m_spot = spot;
+    putAt(spot);
 }
 
 // What the dialog itself does not use must not reach the window, which would let itself be moved by it
@@ -480,6 +620,21 @@ bool Sheet::eventFilter(QObject* object, QEvent* event)
     return QWidget::eventFilter(object, event);
 }
 
+void Sheet::paintShadow(QPainter& painter, const QRect& area)
+{
+    const int Radius = radius();
+    painter.save();
+    // The pane covers the middle
+    painter.setClipRegion(QRegion(area.adjusted(-20, -20, 20, 20)) - area.adjusted(Radius, Radius, -Radius, -Radius),
+                          Qt::IntersectClip);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(0, 0, 0, 12));
+    for (int i = 14; i >= 2; i -= 2) {
+        painter.drawRoundedRect(QRectF(area).adjusted(-i, -i + 4, i, i + 4), Radius + i, Radius + i);
+    }
+    painter.restore();
+}
+
 void Sheet::paintEvent(QPaintEvent*)
 {
     QPainter painter(this);
@@ -488,10 +643,7 @@ void Sheet::paintEvent(QPaintEvent*)
     const int Radius = radius();
     painter.setPen(Qt::NoPen);
     if (m_frost) {
-        for (int i = 14; i >= 2; i -= 2) {
-            painter.setBrush(QColor(0, 0, 0, 12));
-            painter.drawRoundedRect(QRectF(m_frame->geometry()).adjusted(-i, -i + 4, i, i + 4), Radius + i, Radius + i);
-        }
+        paintShadow(painter, m_frame->geometry());
         painter.drawImage(QPointF(m_frame->pos()), m_pane);
         return;
     }

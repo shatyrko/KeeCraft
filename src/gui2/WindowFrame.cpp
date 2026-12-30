@@ -327,8 +327,8 @@ void TitleBar::mouseMoveEvent(QMouseEvent* event)
         || (!m_moving && (event->pos() - m_pressed).manhattanLength() < QApplication::startDragDistance())) {
         return;
     }
-    // This strip moves along, so what is left is always the way from where it was pressed
-    if (Sheet::moveBy(m_window, event->pos() - m_pressed)) {
+    // This strip stays where it was until the dialog is dropped
+    if (Sheet::drag(m_window, event->pos() - m_pressed)) {
         m_moving = true;
         return;
     }
@@ -341,6 +341,7 @@ void TitleBar::mouseMoveEvent(QMouseEvent* event)
 void TitleBar::mouseReleaseEvent(QMouseEvent*)
 {
     m_dragging = m_moving = false;
+    Sheet::drop(m_window);
 }
 
 namespace WindowFrame

@@ -41,8 +41,10 @@ public:
     static int exec(QDialog* dialog);
     // The dialog in front, if there is one
     static QDialog* active();
-    // Moves the dialog over the main window. False if it is a window of its own.
-    static bool moveBy(const QWidget* dialog, const QPoint& way);
+    // Moves the dialog over the main window, that far from where it was, until it is dropped. False if it is a window
+    // of its own.
+    static bool drag(const QWidget* dialog, const QPoint& way);
+    static void drop(const QWidget* dialog);
 
     ~Sheet() override;
 
@@ -55,6 +57,7 @@ protected:
 
 private:
     class Corners;
+    class Dragged;
     class Shortcuts;
 
     Sheet(QWidget* window, QDialog* dialog, bool executing);
@@ -62,8 +65,12 @@ private:
     void open();
     void release();
     void place();
-    // Puts the dialog there, or as near as it can be reached with the pointer
+    // There, or as near as the dialog can still be reached with the pointer
+    QRect areaAt(const QPoint& start) const;
     void putAt(const QPoint& start);
+    void drop();
+    QImage paneAt(const QRect& area) const;
+    static void paintShadow(QPainter& painter, const QRect& area);
     void keepFocus(const QWidget* now);
     void focusEdge(bool last);
     QPixmap behind() const;
@@ -77,6 +84,7 @@ private:
     std::optional<QPoint> m_spot; // Where the user moved it
     QWidget* m_frame = nullptr;
     Corners* m_corners = nullptr;
+    Dragged* m_dragged = nullptr;
     bool m_executing;
     bool m_ownSize;
     bool m_placing = false;
