@@ -295,6 +295,15 @@ namespace ModernTheme
         return known && !file.completeBaseName().isEmpty() ? file.completeBaseName() : file.fileName();
     }
 
+    void makeHeading(QAction* action)
+    {
+        action->setEnabled(false);
+        auto font = QApplication::font("QMenu");
+        font.setPointSizeF(8.5);
+        font.setWeight(QFont::DemiBold);
+        action->setFont(font);
+    }
+
     QString plainActionText(QString text)
     {
         return text.replace(QLatin1Char('&'), QLatin1String("&&"));
@@ -781,8 +790,11 @@ namespace ModernTheme
                 color: %15;
                 border: 1px solid %12;
                 border-radius: 6px;
-                padding: 5px 12px;
+            }
+            /* Not for every default button: the one that is pressed becomes it, and would no longer have room */
+            QPushButton[role="primaryAction"] {
                 font-weight: 600;
+                padding: 5px 12px;
             }
             QPushButton[role="primaryAction"]:hover, QPushButton:default:hover {
                 background: %16;
@@ -922,9 +934,6 @@ namespace ModernTheme
             }
             QMenu::item:disabled {
                 color: %4;
-                font-weight: 600;
-                font-size: 8.5pt;
-                padding: 4px 10px 2px 10px;
             }
             QMenu::separator {
                 height: 1px;
@@ -1878,7 +1887,7 @@ namespace ModernTheme
             QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateTimeEdit { padding: 2px 7px; }
             QPlainTextEdit { padding: 3px 7px; }
             QPushButton, QPushButton[role="subtleAction"], QPushButton[role="dangerAction"] { padding: 2px 9px; }
-            QPushButton[role="primaryAction"], QPushButton:default { padding: 3px 11px; }
+            QPushButton[role="primaryAction"] { padding: 3px 11px; }
             QMenu::item { padding: 3px 24px 3px 10px; }
             QMenu::item:disabled { padding: 2px 10px 1px 10px; }
             QMenu::separator { margin: 3px 8px; }

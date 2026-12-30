@@ -779,7 +779,7 @@ void AutoTypeQuickDialog::showItemContextMenu(const QPoint& pos)
     menu->setAttribute(Qt::WA_DeleteOnClose);
 
     auto* typeHeader = menu->addAction(tr("Auto-Type"));
-    typeHeader->setEnabled(false);
+    ModernTheme::makeHeading(typeHeader);
 
     menu->addAction(icons()->icon(QStringLiteral("auto-type")),
                     tr("Auto-Type Default"),
@@ -804,7 +804,7 @@ void AutoTypeQuickDialog::showItemContextMenu(const QPoint& pos)
 
     menu->addSeparator();
     auto* copyHeader = menu->addAction(tr("Copy"));
-    copyHeader->setEnabled(false);
+    ModernTheme::makeHeading(copyHeader);
 
     auto* userCopy = menu->addAction(icons()->icon(QStringLiteral("username-copy")), tr("Copy Username"), this, [this] {
         copyFieldAndClose(CopyUsername);

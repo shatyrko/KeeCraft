@@ -1699,7 +1699,7 @@ void ModernWindow::rebuildSyncMenu()
 
     if (!m_remoteSyncProfiles.isEmpty()) {
         auto* header = m_syncMenu->addAction(tr("Remote Sync"));
-        header->setEnabled(false);
+        ModernTheme::makeHeading(header);
         for (const auto& profile : asConst(m_remoteSyncProfiles)) {
             const auto pRec = m_syncRecord.profiles.value(profile);
             QString actionText;
@@ -1771,7 +1771,7 @@ void ModernWindow::rebuildNewTemplateMenu()
     if (!customTemplates.isEmpty()) {
         m_newTemplateMenu->addSeparator();
         auto* header = m_newTemplateMenu->addAction(tr("Your Types"));
-        header->setEnabled(false);
+        ModernTheme::makeHeading(header);
         for (const auto& tmpl : customTemplates) {
             const auto icon = resolveIcon(tmpl.iconNumber, tmpl.iconUuid, false, IconSize::Default);
             auto* action = m_newTemplateMenu->addAction(QIcon(icon), ModernTheme::plainActionText(tmpl.name));
@@ -1783,7 +1783,7 @@ void ModernWindow::rebuildNewTemplateMenu()
     if (!builtIn.isEmpty()) {
         m_newTemplateMenu->addSeparator();
         auto* header = m_newTemplateMenu->addAction(tr("Standard Types"));
-        header->setEnabled(false);
+        ModernTheme::makeHeading(header);
         for (const auto& tmpl : builtIn) {
             const auto icon = resolveIcon(tmpl.iconNumber, tmpl.iconUuid, false, IconSize::Default);
             auto* action = m_newTemplateMenu->addAction(QIcon(icon), ModernTheme::plainActionText(tmpl.name));
@@ -1814,7 +1814,7 @@ void ModernWindow::buildThemeMenu()
     };
 
     auto* lookHeader = m_themeMenu->addAction(tr("Look"));
-    lookHeader->setEnabled(false);
+    ModernTheme::makeHeading(lookHeader);
 
     m_lookActions = new QActionGroup(m_themeMenu);
     m_lookActions->setExclusive(true);
@@ -1833,7 +1833,7 @@ void ModernWindow::buildThemeMenu()
     m_themeMenu->addSeparator();
 
     auto* themeHeader = m_themeMenu->addAction(tr("Color Theme"));
-    themeHeader->setEnabled(false);
+    ModernTheme::makeHeading(themeHeader);
 
     m_themeActions = new QActionGroup(m_themeMenu);
     m_themeActions->setExclusive(true);
@@ -1870,7 +1870,7 @@ void ModernWindow::buildThemeMenu()
     m_themeMenu->addSeparator();
 
     auto* viewHeader = m_themeMenu->addAction(tr("View"));
-    viewHeader->setEnabled(false);
+    ModernTheme::makeHeading(viewHeader);
 
     m_alwaysOnTopAction = m_themeMenu->addAction(tr("Always on Top"));
     m_alwaysOnTopAction->setObjectName(QStringLiteral("actionAlwaysOnTop"));
@@ -1918,7 +1918,7 @@ void ModernWindow::buildThemeMenu()
     m_themeMenu->addSeparator();
 
     auto* barHeader = m_themeMenu->addAction(tr("Tray and Widget"));
-    barHeader->setEnabled(false);
+    ModernTheme::makeHeading(barHeader);
     const auto addBarOption =
         [&](const QString& title, const QString& name, const QString& icon, Config::ConfigKey key) {
             auto* action = m_themeMenu->addAction(title);
@@ -3581,6 +3581,7 @@ QWidget* ModernWindow::createVaultPage()
 
     m_entries = new EntryDragListWidget(listPane);
     m_entries->setObjectName(QStringLiteral("entryList"));
+    m_entries->setProperty("scrollBarInset", 0);
     m_entries->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_entries->setUniformItemSizes(true);
     m_entries->setFrameShape(QFrame::NoFrame);
@@ -7895,6 +7896,8 @@ void ModernWindow::updateDetail()
         // A secure note is a page of text, not a card of fields
         const bool isNote = !details.isTemplateDefinition && NotePanel::isNoteType(details.templateName);
         if (isNote) {
+            // All the room there is, unlike the column of fields
+            column->setMaximumWidth(QWIDGETSIZE_MAX);
             addNotePage(layout, id, details, editable);
         }
 
@@ -9953,7 +9956,7 @@ void ModernWindow::showEntryContextMenu(const QPoint& pos)
         menu->setAttribute(Qt::WA_DeleteOnClose);
 
         auto* headerAction = menu->addAction(tr("%n entries selected", "", selectedIds.size()));
-        headerAction->setEnabled(false);
+        ModernTheme::makeHeading(headerAction);
         menu->addSeparator();
 
         const bool isDark = ModernTheme::colors(QApplication::palette()).dark;

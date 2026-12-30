@@ -148,6 +148,8 @@ namespace ModernTheme
     // Menus and buttons use "&" to mark a shortcut key and hide it. Pass vault/file-derived names through this so
     // they are shown as they are. Labels, window titles and item views show "&" already.
     QString plainActionText(QString text);
+    // A small title above a group of a menu. Other lines that cannot be chosen now keep their size.
+    void makeHeading(QAction* action);
     // The file name without .kdbx
     QString vaultName(const QString& path);
 } // namespace ModernTheme
