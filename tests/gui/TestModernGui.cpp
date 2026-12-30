@@ -100,6 +100,7 @@
 #include <QInputDialog>
 #include <QNetworkAccessManager>
 #include <QNetworkProxy>
+#include <QShortcut>
 #include <QSlider>
 #include <QTabWidget>
 #include <QTcpServer>
@@ -910,9 +911,17 @@ void TestModernGui::testInPaneNewEntryWithGeneratorAndReopen()
     QVERIFY(!path.isEmpty());
     m_window->openDatabase(path, QStringLiteral("disposable"));
 
+    // The plus button opens the menu with the types, right below it
     auto* newButton = m_window->findChild<QPushButton*>(QStringLiteral("newEntryButton"));
-    QVERIFY(newButton);
+    auto* newMenu = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    QVERIFY(newButton && newMenu);
     newButton->click();
+    QVERIFY(newMenu->isVisible() && newButton->isDown());
+    auto* login = newMenu->findChild<QAction*>(QStringLiteral("actionNewTemplate_default"));
+    QVERIFY(login);
+    newMenu->close();
+    QVERIFY(!newButton->isDown());
+    login->trigger();
 
     auto* editor = m_window->findChild<EntryEditorWidget*>();
     QVERIFY(editor);
@@ -1639,10 +1648,9 @@ void TestModernGui::testCreditCardEmptyFieldsAndTemplates()
     cvvReveal->click();
     QCOMPARE(cvvVal->text(), QStringLiteral("512"));
 
-    // 2. Create new entry from Template -> Credit Card via newTemplateButton menu
-    auto* templateButton = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
-    QVERIFY(templateButton && templateButton->menu());
-    auto* templateMenu = templateButton->menu();
+    // 2. Create new entry from Template -> Credit Card via the menu of the plus button
+    auto* templateMenu = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    QVERIFY(templateMenu);
     QMetaObject::invokeMethod(templateMenu, "aboutToShow", Qt::DirectConnection);
     auto* creditCardAction = templateMenu->findChild<QAction*>(QStringLiteral("actionNewTemplate_Credit Card"));
     QVERIFY(creditCardAction);
@@ -4754,9 +4762,8 @@ void TestModernGui::testTemplateCreateEditCustomizeAndSaveFromEntry()
     auto* pages = m_window->findChild<QStackedWidget*>();
     QTRY_COMPARE(pages->currentIndex(), 1);
 
-    auto* templateButton = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
-    QVERIFY(templateButton && templateButton->menu());
-    auto* templateMenu = templateButton->menu();
+    auto* templateMenu = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    QVERIFY(templateMenu);
     QMetaObject::invokeMethod(templateMenu, "aboutToShow", Qt::DirectConnection);
     auto* newTemplateAction = templateMenu->findChild<QAction*>(QStringLiteral("actionNewTemplateDefinition"));
     QVERIFY(newTemplateAction != nullptr);
@@ -5149,9 +5156,8 @@ void TestModernGui::testSecurityPlainTextLockAndLockedShortcuts()
     m_window->openDatabase(path, QStringLiteral("disposable"));
     QTRY_COMPARE(pages->currentIndex(), 1);
 
-    auto* templateButton = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
-    QVERIFY(templateButton && templateButton->menu());
-    auto* templateMenu = templateButton->menu();
+    auto* templateMenu = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    QVERIFY(templateMenu);
     QMetaObject::invokeMethod(templateMenu, "aboutToShow", Qt::DirectConnection);
     auto* newTemplateAction = templateMenu->findChild<QAction*>(QStringLiteral("actionNewTemplateDefinition"));
     QVERIFY(newTemplateAction);
@@ -5366,10 +5372,10 @@ void TestModernGui::testBrowserReliabilityTrayCloseAndTemplateListLayout()
 
     // 3. TemplateManagerDialog list uses custom QStyledItemDelegate with non-overlapping item rects
     {
-        auto* newTmplBtn = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
-        QVERIFY(newTmplBtn && newTmplBtn->menu());
-        QMetaObject::invokeMethod(newTmplBtn->menu(), "aboutToShow", Qt::DirectConnection);
-        auto* manageAct = newTmplBtn->menu()->findChild<QAction*>(QStringLiteral("actionManageTemplates"));
+        auto* newTmplBtn = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+        QVERIFY(newTmplBtn);
+        QMetaObject::invokeMethod(newTmplBtn, "aboutToShow", Qt::DirectConnection);
+        auto* manageAct = newTmplBtn->findChild<QAction*>(QStringLiteral("actionManageTemplates"));
         QVERIFY(manageAct);
 
         bool checkedLayout = false;
@@ -6054,10 +6060,10 @@ void TestModernGui::testLockClosesAndScrubsAllOpenModalVaultDialogs()
         m_window->openDatabase(vaultPath, QStringLiteral("disposable"));
         QTRY_COMPARE(pages->currentIndex(), 1);
 
-        auto* newTmplBtn = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
-        QVERIFY(newTmplBtn && newTmplBtn->menu());
-        QMetaObject::invokeMethod(newTmplBtn->menu(), "aboutToShow", Qt::DirectConnection);
-        auto* manageAct = newTmplBtn->menu()->findChild<QAction*>(QStringLiteral("actionManageTemplates"));
+        auto* newTmplBtn = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+        QVERIFY(newTmplBtn);
+        QMetaObject::invokeMethod(newTmplBtn, "aboutToShow", Qt::DirectConnection);
+        auto* manageAct = newTmplBtn->findChild<QAction*>(QStringLiteral("actionManageTemplates"));
         QVERIFY(manageAct);
 
         bool lockedInsideNestedEditor = false;
@@ -6981,12 +6987,17 @@ void TestModernGui::testQuickFilterChipsFavoritesAndContextAwareNew()
     auto* groups = m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"));
     auto* entries = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
     auto* chipScroll = m_window->findChild<QScrollArea*>(QStringLiteral("quickFilterChipScroll"));
-    auto* splitGroup = m_window->findChild<QFrame*>(QStringLiteral("newEntrySplitGroup"));
     auto* newBtn = m_window->findChild<QPushButton*>(QStringLiteral("newEntryButton"));
-    auto* newTmplBtn = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
-    QVERIFY(groups && entries && chipScroll && splitGroup && newBtn && newTmplBtn);
-    QCOMPARE(newBtn->parentWidget(), splitGroup);
-    QCOMPARE(newTmplBtn->parentWidget(), splitGroup);
+    auto* newTmplBtn = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    QVERIFY(groups && entries && chipScroll && newBtn && newTmplBtn);
+    QCOMPARE(newBtn->width(), newBtn->height());
+    const auto newWithKeyboard = [this] {
+        for (auto* shortcut : m_window->findChildren<QShortcut*>()) {
+            if (shortcut->key() == QKeySequence::New) {
+                emit shortcut->activated();
+            }
+        }
+    };
     QVERIFY(!chipScroll->isHidden());
 
     // 1. Quick Filter Chip Bar includes active templates only and supports single-select + deselect to All
@@ -7076,13 +7087,13 @@ void TestModernGui::testQuickFilterChipsFavoritesAndContextAwareNew()
     favSidebar = findSidebarItem(groups, QStringLiteral("Favorites"));
     QCOMPARE(favSidebar->data(0, ModernTheme::CountRole).toInt(), 2);
 
-    // 3. Context-aware + New split button uses active template (and materializes 0-count built-in cleanly)
+    // 3. Ctrl+N uses the active template (and materializes 0-count built-in cleanly)
     auto* cardSidebar = findSidebarItem(groups, QStringLiteral("Credit Card"));
     QVERIFY(cardSidebar);
     groups->setCurrentItem(cardSidebar);
     QTRY_COMPARE(entries->count(), 0);
 
-    newBtn->click();
+    newWithKeyboard();
     QApplication::processEvents();
     auto* editor = m_window->findChild<EntryEditorWidget*>();
     QVERIFY(editor);
@@ -7102,10 +7113,10 @@ void TestModernGui::testQuickFilterChipsFavoritesAndContextAwareNew()
     QVERIFY(cardSidebar);
     QCOMPARE(cardSidebar->data(0, ModernTheme::CountRole).toInt(), 1);
 
-    // Clicking "Login (Standard)" from split dropdown still creates standard Login
-    QVERIFY(newTmplBtn->menu());
-    QMetaObject::invokeMethod(newTmplBtn->menu(), "aboutToShow", Qt::DirectConnection);
-    auto* stdLoginAct = newTmplBtn->menu()->findChild<QAction*>(QStringLiteral("actionNewTemplate_default"));
+    // Clicking "Login (Standard)" from the menu still creates standard Login
+    QVERIFY(newTmplBtn);
+    QMetaObject::invokeMethod(newTmplBtn, "aboutToShow", Qt::DirectConnection);
+    auto* stdLoginAct = newTmplBtn->findChild<QAction*>(QStringLiteral("actionNewTemplate_default"));
     QVERIFY(stdLoginAct);
     QCOMPARE(stdLoginAct->text(), QStringLiteral("Login (Standard)"));
     stdLoginAct->trigger();
@@ -7118,14 +7129,14 @@ void TestModernGui::testQuickFilterChipsFavoritesAndContextAwareNew()
     editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
     QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
 
-    // Selecting Wi-Fi quick chip under All Items also primes + New with Wi-Fi Network template
+    // Selecting Wi-Fi quick chip under All Items also primes Ctrl+N with Wi-Fi Network template
     allSidebar = findSidebarItem(groups, QStringLiteral("All Items"));
     QVERIFY(allSidebar);
     groups->setCurrentItem(allSidebar);
     QTRY_VERIFY(m_window->findChild<QPushButton*>(QStringLiteral("quickChip_template_builtin:wifi")) != nullptr);
     m_window->findChild<QPushButton*>(QStringLiteral("quickChip_template_builtin:wifi"))->click();
     QTRY_COMPARE(entries->count(), 1);
-    newBtn->click();
+    newWithKeyboard();
     QApplication::processEvents();
     editor = m_window->findChild<EntryEditorWidget*>();
     QVERIFY(editor);
@@ -8757,18 +8768,17 @@ void TestModernGui::testVaultSwitch()
     const auto second = createDisposableVault(QStringLiteral("second.kdbx"));
     auto* host = GuiFrontendHost::activeHost();
     auto* area = m_window->findChild<QFrame*>(QStringLiteral("vaultSwitch"));
-    auto* arrow = m_window->findChild<QPushButton*>(QStringLiteral("vaultSwitchButton"));
     const auto menu = [this] { return m_window->findChild<QMenu*>(QStringLiteral("vaultSwitchMenu")); };
 
     // One vault: just a name
     m_window->openDatabase(first, QStringLiteral("disposable"));
     QTRY_VERIFY(host->isDatabaseOpened() && area->isVisible());
-    QVERIFY(!arrow->isVisible());
+    QVERIFY(area->toolTip().isEmpty());
     QTest::mouseClick(area, Qt::LeftButton);
     QVERIFY(!menu());
 
     m_window->openDatabase(second, QStringLiteral("disposable"));
-    QTRY_VERIFY(host->isDatabaseOpened() && arrow->isVisible());
+    QTRY_VERIFY(host->isDatabaseOpened() && !area->toolTip().isEmpty());
     QTest::mouseClick(area, Qt::LeftButton);
     QTRY_VERIFY(menu() && menu()->isVisible());
     QVERIFY(area->property("active").toBool());
@@ -11117,15 +11127,15 @@ void TestModernGui::testSshKeyTemplateWorkflow()
 
     auto* pages = m_window->findChild<QStackedWidget*>();
     auto* groups = m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"));
-    auto* tmplBtn = m_window->findChild<QPushButton*>(QStringLiteral("newTemplateButton"));
+    auto* tmplBtn = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
     auto* saveDbBtn = m_window->findChild<QPushButton*>(QStringLiteral("saveButton"));
-    QVERIFY(pages && groups && tmplBtn && tmplBtn->menu() && saveDbBtn);
+    QVERIFY(pages && groups && tmplBtn && saveDbBtn);
     QTRY_COMPARE(pages->currentIndex(), 1);
 
     // 1. Sidebar lists SSH Key type and + New dropdown includes SSH Key template action
     QVERIFY(findSidebarItem(groups, QStringLiteral("SSH Key")) != nullptr);
-    QMetaObject::invokeMethod(tmplBtn->menu(), "aboutToShow", Qt::DirectConnection);
-    auto* sshAction = tmplBtn->menu()->findChild<QAction*>(QStringLiteral("actionNewTemplate_SSH Key"));
+    QMetaObject::invokeMethod(tmplBtn, "aboutToShow", Qt::DirectConnection);
+    auto* sshAction = tmplBtn->findChild<QAction*>(QStringLiteral("actionNewTemplate_SSH Key"));
     QVERIFY(sshAction != nullptr);
     sshAction->trigger();
     QApplication::processEvents();
@@ -11605,6 +11615,10 @@ void TestModernGui::testNewEntryDetailsShownWhileAutoSaving()
     QTRY_COMPARE(entries->count(), entryCount);
 
     newButton->click();
+    auto* newMenu = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    auto* login = newMenu->findChild<QAction*>(QStringLiteral("actionNewTemplate_default"));
+    newMenu->close();
+    login->trigger();
     auto* editor = m_window->findChild<EntryEditorWidget*>();
     QVERIFY(editor);
     editor->findChild<QLineEdit*>(QStringLiteral("editorTitle"))->setText(QStringLiteral("Zz Created"));

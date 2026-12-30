@@ -946,8 +946,9 @@ int main(int argc, char* argv[])
         captureLinkShots(outDir + QStringLiteral("/modern_04c_links_light.png"),
                          outDir + QStringLiteral("/modern_04d_links_edit_light.png"));
         selectDemoEntry();
-        if (auto* newBtn = window.findChild<QPushButton*>(QStringLiteral("newEntryButton"))) {
-            newBtn->click();
+        if (auto* newBtn = window.findChild<QMenu*>(QStringLiteral("newTemplateMenu"))) {
+            QMetaObject::invokeMethod(newBtn, "aboutToShow", Qt::DirectConnection);
+            newBtn->findChild<QAction*>(QStringLiteral("actionNewTemplate_default"))->trigger();
         }
         pumpUi(60);
         if (auto* editor = window.findChild<EntryEditorWidget*>()) {
@@ -1015,8 +1016,8 @@ int main(int argc, char* argv[])
             dlg->accept();
             pumpUi(60);
         }
-        if (auto* tmplBtn = window.findChild<QPushButton*>(QStringLiteral("newTemplateButton"))) {
-            if (auto* tmplMenu = tmplBtn->menu()) {
+        if (auto* tmplBtn = window.findChild<QMenu*>(QStringLiteral("newTemplateMenu"))) {
+            if (auto* tmplMenu = tmplBtn; tmplMenu) {
                 QMetaObject::invokeMethod(tmplMenu, "aboutToShow", Qt::DirectConnection);
                 if (auto* manageAct = tmplMenu->findChild<QAction*>(QStringLiteral("actionManageTemplates"))) {
                     QTimer::singleShot(140, [&]() {
@@ -1228,8 +1229,8 @@ int main(int argc, char* argv[])
         RemoteHandler::setRemoteProcessFunc(
             [](QObject* parent) { return QScopedPointer<RemoteProcess>(new RemoteProcess(parent)); });
 
-        if (auto* tmplBtn = window.findChild<QPushButton*>(QStringLiteral("newTemplateButton"))) {
-            if (auto* tmplMenu = tmplBtn->menu()) {
+        if (auto* tmplBtn = window.findChild<QMenu*>(QStringLiteral("newTemplateMenu"))) {
+            if (auto* tmplMenu = tmplBtn; tmplMenu) {
                 QMetaObject::invokeMethod(tmplMenu, "aboutToShow", Qt::DirectConnection);
                 if (auto* manageAct = tmplMenu->findChild<QAction*>(QStringLiteral("actionManageTemplates"))) {
                     QTimer::singleShot(140, [&]() {

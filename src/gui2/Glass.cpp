@@ -406,15 +406,12 @@ namespace Glass
         const bool on = button->isEnabled();
         const bool down = button->isDown() || (push && push->menu() && push->menu()->isVisible());
         const bool over = on && button->underMouse();
-        const bool left = role == QLatin1String("splitPrimaryLeft");
-        const bool right = role == QLatin1String("splitPrimaryRight");
         const bool icon = role == QLatin1String("iconAction");
         const bool focused = button->hasFocus() && button->window()->testAttribute(Qt::WA_KeyboardFocusChange);
         const auto c = ModernTheme::colors(QApplication::palette());
 
         QColor tint;
-        if (left || right || (!icon && button->isChecked()) || (push && push->isDefault())
-            || role == QLatin1String("primaryAction")) {
+        if ((!icon && button->isChecked()) || (push && push->isDefault()) || role == QLatin1String("primaryAction")) {
             tint = c.accent;
         } else if (name == QLatin1String("lockButton") || role == QLatin1String("dangerAction")) {
             tint = c.dangerText;
@@ -424,11 +421,7 @@ namespace Glass
         }
 
         QPainter painter(button);
-        // Both halves of a split button are one piece of glass
-        QRectF area(button->rect());
-        if ((left || right) && button->parentWidget()) {
-            area = QRectF(button->parentWidget()->rect()).translated(-button->pos());
-        }
+        const QRectF area(button->rect());
         if (!on) {
             painter.setOpacity(0.45);
         }
@@ -458,25 +451,13 @@ namespace Glass
             line.setColorAt(1, withAlpha(Qt::black, down ? 0.14 : 0.26));
         }
         shape(painter, area, radius, fill, focused ? QBrush(c.accent) : QBrush(line));
-        if (right) {
-            // A groove between the halves
-            const auto edge = snapped(painter, QRectF(button->rect()));
-            const qreal thin = hairline(painter);
-            const qreal in = area.height() * 0.24;
-            painter.fillRect(QRectF(edge.left(), in, thin, edge.height() - 2 * in),
-                             withAlpha(Qt::black, dark ? 0.40 : 0.22));
-            painter.fillRect(QRectF(edge.left() + thin, in, thin, edge.height() - 2 * in),
-                             withAlpha(Qt::white, dark ? 0.24 : 0.6));
-        }
     }
 
     void control(QWidget* widget)
     {
         if (auto* push = qobject_cast<QPushButton*>(widget)) {
-            static const QSet<QString> plain{QStringLiteral("syncButton"),
-                                             QStringLiteral("vaultSwitchButton"),
-                                             QStringLiteral("editorIconButton"),
-                                             QStringLiteral("aboutTab")};
+            static const QSet<QString> plain{
+                QStringLiteral("syncButton"), QStringLiteral("editorIconButton"), QStringLiteral("aboutTab")};
             const auto role = push->property("role").toString();
             if (!plain.contains(push->objectName()) && role != QLatin1String("linkAction") && !push->isFlat()
                 && !dynamic_cast<Padlock*>(push) && !dynamic_cast<CloseButton*>(push)

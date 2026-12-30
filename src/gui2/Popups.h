@@ -19,10 +19,15 @@
 #ifndef KEEPASSXC_GUI2_POPUPS_H
 #define KEEPASSXC_GUI2_POPUPS_H
 
+class QMenu;
+class QWidget;
+
 // Nested menus open next to their parent, with a small gap, and drop-down lists look and work like the other menus.
 namespace Popups
 {
     void install();
+    // In the middle below the widget and at least as wide
+    void openBelow(QMenu* menu, QWidget* widget);
 } // namespace Popups
 
 #endif // KEEPASSXC_GUI2_POPUPS_H

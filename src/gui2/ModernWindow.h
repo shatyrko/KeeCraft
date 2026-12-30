@@ -288,7 +288,6 @@ private:
 
     void rebuildQuickFilterChips();
     void setQuickFilter(QuickFilterKind kind, const QString& templateId = {});
-    void updateNewEntryButtonContext();
     void restoreSortOrder();
     void updateEntries(const QUuid& selectEntryId = {}, bool forceDetailRefresh = true, bool preferAsync = false);
     QPixmap resolveEntryListIcon(int iconNumber, const QUuid& iconUuid, bool expired);
@@ -509,7 +508,8 @@ private:
     QStackedWidget* m_pages = nullptr;
     QLabel* m_fileLabel = nullptr;
     QFrame* m_vaultSwitch = nullptr;
-    QPushButton* m_vaultSwitchButton = nullptr;
+    QFrame* m_vaultBar = nullptr;
+    bool m_canSwitchVault = false;
     QPointer<QMenu> m_vaultSwitchMenu;
     QPixmap m_vaultPicture; // Only while it is being locked
     QPointer<QDialog> m_widgetNotice;
@@ -615,9 +615,7 @@ private:
     QPushButton* m_lockButton = nullptr;
     QPushButton* m_saveButton = nullptr;
     QPushButton* m_newGroupButton = nullptr;
-    QFrame* m_newEntrySplitGroup = nullptr;
     QPushButton* m_newEntryButton = nullptr;
-    QPushButton* m_newTemplateButton = nullptr;
     QMenu* m_newTemplateMenu = nullptr;
     QSplitter* m_splitter = nullptr;
     QTreeWidget* m_groups = nullptr;

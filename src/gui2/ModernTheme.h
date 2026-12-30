@@ -141,7 +141,8 @@ namespace ModernTheme
     // For something that opens below it, or closes
     QIcon chevron(bool up);
     // The arrow on accent-colored buttons
-    QIcon chevronOnAccent(const ModernColors& c);
+    // A plus with thick, round lines
+    QIcon plusIcon(const QColor& color);
     // QToolTip auto-detects rich text. Wrap vault/file-derived strings with this so markup is shown literally.
     QString plainToolTip(const QString& text);
     // Menus and buttons use "&" to mark a shortcut key and hide it. Pass vault/file-derived names through this so

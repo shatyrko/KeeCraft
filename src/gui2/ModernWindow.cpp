@@ -1438,6 +1438,8 @@ void ModernWindow::buildVaultMenu()
     m_quitAction->setObjectName(QStringLiteral("actionQuit"));
     m_quitAction->setShortcut(QKeySequence::Quit);
     m_quitAction->setShortcutContext(Qt::WindowShortcut);
+    // The shortcut would only make the menu wider than what it hangs from
+    m_quitAction->setShortcutVisibleInContextMenu(false);
     addAction(m_quitAction);
 }
 
@@ -1483,7 +1485,15 @@ QPushButton* ModernWindow::createMainMenuButton(QWidget* parent)
     auto* button = iconButton(tr("Menu"), parent, QStringLiteral("ui-burger"));
     button->setObjectName(QStringLiteral("mainMenuButton"));
     connect(button, &QPushButton::clicked, this, [this, button] {
-        m_mainMenu->popup(button->mapToGlobal(QPoint(0, button->height() + 8)));
+        if (m_vaultBar && button->parentWidget() == m_vaultBar) {
+            Popups::openBelow(m_mainMenu, m_vaultBar);
+        } else {
+            m_mainMenu->setProperty("openBelow", {});
+            m_mainMenu->popup(button->mapToGlobal(QPoint(0, button->height() + 8)));
+        }
+        button->setDown(true);
+        connect(
+            m_mainMenu, &QMenu::aboutToHide, button, [button] { button->setDown(false); }, Qt::SingleShotConnection);
     });
     return button;
 }
@@ -1728,9 +1738,10 @@ void ModernWindow::rebuildSyncMenu()
 
 void ModernWindow::buildNewTemplateMenu()
 {
-    m_newTemplateMenu = new QMenu(m_newTemplateButton);
+    m_newTemplateMenu = new QMenu(m_body);
     m_newTemplateMenu->setObjectName(QStringLiteral("newTemplateMenu"));
     connect(m_newTemplateMenu, &QMenu::aboutToShow, this, &ModernWindow::rebuildNewTemplateMenu);
+    connect(m_newTemplateMenu, &QMenu::aboutToHide, m_newEntryButton, [this] { m_newEntryButton->setDown(false); });
 }
 
 void ModernWindow::rebuildNewTemplateMenu()
@@ -1953,14 +1964,8 @@ void ModernWindow::applyThemeStyles()
         if (m_body) {
             m_body->setStyleSheet(stylesheet);
         }
-        if (m_newTemplateButton) {
-            m_newTemplateButton->setIcon(Glass::on() ? ModernTheme::chevron(false)
-                                                     : ModernTheme::chevronOnAccent(ModernTheme::colors(palette())));
-            m_newTemplateButton->setIconSize(QSize(10, 10));
-        }
         if (m_newEntryButton) {
-            m_newEntryButton->setIcon(icons()->icon(
-                QStringLiteral("entry-new"), true, ModernTheme::onAccent(ModernTheme::colors(palette()))));
+            m_newEntryButton->setIcon(ModernTheme::plusIcon(ModernTheme::onAccent(ModernTheme::colors(palette()))));
         }
         m_resolvedIconCache.clear();
         updateActionIcons();
@@ -3084,9 +3089,6 @@ void ModernWindow::updateActionIcons()
                                                       m_lockButton->iconSize(),
                                                       ModernTheme::colors(QApplication::palette()).dangerText));
     }
-    if (m_vaultSwitchButton) {
-        m_vaultSwitchButton->setIcon(ModernTheme::chevron(false));
-    }
     if (m_searchAction) {
         m_searchAction->setIcon(icons()->icon(QStringLiteral("system-search")));
     }
@@ -3401,13 +3403,13 @@ QWidget* ModernWindow::createVaultPage()
     navLayout->setSpacing(8);
 
     // The open vault: its menu, its name and the lock
-    auto* vaultBar = new QFrame(navigation);
-    vaultBar->setObjectName(QStringLiteral("vaultBar"));
-    auto* barLayout = new QHBoxLayout(vaultBar);
+    m_vaultBar = new QFrame(navigation);
+    m_vaultBar->setObjectName(QStringLiteral("vaultBar"));
+    auto* barLayout = new QHBoxLayout(m_vaultBar);
     barLayout->setContentsMargins(5, 4, 5, 4);
     barLayout->setSpacing(2);
-    barLayout->addWidget(createMainMenuButton(vaultBar));
-    m_vaultSwitch = new QFrame(vaultBar);
+    barLayout->addWidget(createMainMenuButton(m_vaultBar));
+    m_vaultSwitch = new QFrame(m_vaultBar);
     m_vaultSwitch->setObjectName(QStringLiteral("vaultSwitch"));
     m_vaultSwitch->installEventFilter(this);
     auto* switchLayout = new QHBoxLayout(m_vaultSwitch);
@@ -3418,17 +3420,10 @@ QWidget* ModernWindow::createVaultPage()
     barText->addWidget(m_fileLabel);
     barText->addWidget(m_syncButton);
     switchLayout->addLayout(barText, 1);
-    m_vaultSwitchButton = iconButton(tr("Switch to another vault"), m_vaultSwitch);
-    m_vaultSwitchButton->setObjectName(QStringLiteral("vaultSwitchButton"));
-    m_vaultSwitchButton->setFixedSize(18, 26);
-    m_vaultSwitchButton->setIconSize(QSize(12, 12));
-    m_vaultSwitchButton->hide();
-    connect(m_vaultSwitchButton, &QPushButton::clicked, this, &ModernWindow::showVaultSwitchMenu);
-    switchLayout->addWidget(m_vaultSwitchButton);
     barLayout->addWidget(m_vaultSwitch, 1);
     barLayout->addWidget(m_saveButton);
     barLayout->addWidget(m_lockButton);
-    navLayout->addWidget(vaultBar);
+    navLayout->addWidget(m_vaultBar);
 
     // The same command as "New Folder…" in the menu of the folders
     m_newGroupButton = new QPushButton(tr("+ Folder"), m_menuControls);
@@ -3479,31 +3474,14 @@ QWidget* ModernWindow::createVaultPage()
     listLayout->setContentsMargins(10, 12, 10, 0);
     listLayout->setSpacing(10);
 
-    m_newEntrySplitGroup = new QFrame(listPane);
-    m_newEntrySplitGroup->setObjectName(QStringLiteral("newEntrySplitGroup"));
-    auto* splitLayout = new QHBoxLayout(m_newEntrySplitGroup);
-    splitLayout->setContentsMargins(0, 0, 0, 0);
-    splitLayout->setSpacing(0);
-
-    m_newEntryButton = new QPushButton(m_newEntrySplitGroup);
+    m_newEntryButton = new QPushButton(listPane);
     m_newEntryButton->setAccessibleName(tr("New entry"));
-    m_newEntryButton->setIconSize(QSize(17, 17));
+    m_newEntryButton->setIconSize(QSize(16, 16));
     m_newEntryButton->setFixedSize(32, 32);
     m_newEntryButton->setObjectName(QStringLiteral("newEntryButton"));
-    m_newEntryButton->setProperty("role", QStringLiteral("splitPrimaryLeft"));
-
-    m_newTemplateButton = new QPushButton(QString(), m_newEntrySplitGroup);
-    m_newTemplateButton->setObjectName(QStringLiteral("newTemplateButton"));
-    m_newTemplateButton->setProperty("role", QStringLiteral("splitPrimaryRight"));
-    m_newTemplateButton->setProperty("hasMenu", true);
-    m_newTemplateButton->setFixedSize(22, 32);
-    m_newTemplateButton->setToolTip(tr("New entry of a type"));
-    m_newTemplateButton->setAccessibleName(tr("New entry of a type"));
+    m_newEntryButton->setToolTip(tr("New entry (Ctrl+N makes one right away)"));
+    m_newEntryButton->setProperty("role", QStringLiteral("primaryAction"));
     buildNewTemplateMenu();
-    m_newTemplateButton->setMenu(m_newTemplateMenu);
-
-    splitLayout->addWidget(m_newEntryButton);
-    splitLayout->addWidget(m_newTemplateButton);
 
     m_search = new QLineEdit(listPane);
     m_search->setObjectName(QStringLiteral("searchLineEdit"));
@@ -3527,7 +3505,7 @@ QWidget* ModernWindow::createVaultPage()
     searchRow->setContentsMargins(2, 0, 2, 0);
     searchRow->setSpacing(8);
     searchRow->addWidget(m_search, 1);
-    searchRow->addWidget(m_newEntrySplitGroup);
+    searchRow->addWidget(m_newEntryButton);
     listLayout->addLayout(searchRow);
 
     auto* listHeader = new QHBoxLayout;
@@ -3715,7 +3693,11 @@ QWidget* ModernWindow::createVaultPage()
         startEditEntry(id);
     });
     connect(m_entries, &QWidget::customContextMenuRequested, this, &ModernWindow::showEntryContextMenu);
-    connect(m_newEntryButton, &QPushButton::clicked, this, &ModernWindow::startNewEntry);
+    connect(m_newEntryButton, &QPushButton::clicked, this, [this] {
+        rebuildNewTemplateMenu();
+        Popups::openBelow(m_newTemplateMenu, m_newEntryButton);
+        m_newEntryButton->setDown(true);
+    });
 
     auto* find = new QShortcut(QKeySequence::Find, listPane);
     connect(find, &QShortcut::activated, this, [this] {
@@ -3994,15 +3976,17 @@ void ModernWindow::updateVaultSwitch()
     const auto vaults = knownVaults();
     const bool others =
         std::any_of(vaults.cbegin(), vaults.cend(), [this](const auto& path) { return path != m_path; });
-    m_vaultSwitchButton->setVisible(others);
+    m_canSwitchVault = others;
+    m_vaultSwitch->setToolTip(others ? tr("Switch to another vault") : QString());
     const auto lockText = m_openVaults.isEmpty() ? tr("Lock vault (Ctrl+L)") : tr("Lock all vaults (Ctrl+L)");
     m_lockButton->setToolTip(lockText);
     m_lockButton->setAccessibleName(lockText);
     m_vaultSwitch->setCursor(others ? Qt::PointingHandCursor : Qt::ArrowCursor);
     m_vaultSwitch->setAttribute(Qt::WA_Hover, others);
     m_vaultSwitch->setProperty("active", others && (m_vaultSwitch->underMouse() || m_vaultSwitchMenu));
-    m_vaultSwitch->style()->polish(m_vaultSwitch);
-    m_vaultSwitch->parentWidget()->update();
+    m_vaultBar->setProperty("active", m_vaultSwitch->property("active"));
+    m_vaultBar->style()->polish(m_vaultBar);
+    m_vaultBar->update();
 }
 
 // An open padlock for what needs no password now
@@ -4017,7 +4001,7 @@ QIcon ModernWindow::vaultIcon(const QString& path)
 
 void ModernWindow::showVaultSwitchMenu()
 {
-    if (m_vaultSwitchButton->isHidden() || m_vaultSwitchMenu) {
+    if (!m_canSwitchVault || m_vaultSwitchMenu) {
         return;
     }
     auto* menu = new QMenu(m_body);
@@ -4060,12 +4044,11 @@ void ModernWindow::showVaultSwitchMenu()
         menu->addSeparator();
     }
     menu->addAction(
-        icons()->icon(QStringLiteral("document-open")), tr("Open Another Vault…"), m_openAction, &QAction::trigger);
+        icons()->icon(QStringLiteral("document-open")), tr("Open Another…"), m_openAction, &QAction::trigger);
     m_vaultSwitchMenu = menu;
     connect(menu, &QObject::destroyed, this, &ModernWindow::updateVaultSwitch, Qt::QueuedConnection);
     updateVaultSwitch();
-    menu->setMinimumWidth(m_vaultSwitch->width());
-    menu->popup(m_vaultSwitch->mapToGlobal(QPoint(0, m_vaultSwitch->height() + 6)));
+    Popups::openBelow(menu, m_vaultBar);
 }
 
 void ModernWindow::rebuildRecentDatabasesMenu()
@@ -5156,7 +5139,6 @@ void ModernWindow::syncWithRemote(const QString& profileName)
         m_saveButton->setEnabled(false);
         m_newGroupButton->setEnabled(false);
         m_newEntryButton->setEnabled(false);
-        m_newTemplateButton->setEnabled(false);
         updateSyncUi();
         showSyncBanner(
             QStringLiteral("syncing"), tr("Syncing '%1'…").arg(targetProfile), tr("Preparing…"), true, false);
@@ -5210,7 +5192,6 @@ void ModernWindow::syncWithRemote(const QString& profileName)
         m_syncButton->setEnabled(editable);
         m_newGroupButton->setEnabled(editable);
         m_newEntryButton->setEnabled(editable);
-        m_newTemplateButton->setEnabled(editable);
         m_customIconCache.clear();
         m_resolvedIconCache.clear();
         m_session->invalidateSnapshot();
@@ -5301,7 +5282,6 @@ void ModernWindow::mergeFromDatabase()
         m_saveButton->setEnabled(false);
         m_newGroupButton->setEnabled(false);
         m_newEntryButton->setEnabled(false);
-        m_newTemplateButton->setEnabled(false);
 
         const auto shareDb = m_session->legacyDatabase();
         const bool sharingPaused = KeeShare::instance()->setSharingEnabled(shareDb, false);
@@ -5319,7 +5299,6 @@ void ModernWindow::mergeFromDatabase()
         m_syncButton->setEnabled(editable);
         m_newGroupButton->setEnabled(editable);
         m_newEntryButton->setEnabled(editable);
-        m_newTemplateButton->setEnabled(editable);
         m_customIconCache.clear();
         m_resolvedIconCache.clear();
         m_session->invalidateSnapshot();
@@ -6189,7 +6168,6 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
     }
     updateSearchPlaceholder();
     rebuildQuickFilterChips();
-    updateNewEntryButtonContext();
     if (!weakCountComplete) {
         scheduleAsyncWeakPasswordScan();
     }
@@ -6433,7 +6411,6 @@ void ModernWindow::selectSidebarItem(VaultSession::SmartFilter smart,
     m_quickFilter = QuickFilterKind::All;
     m_quickFilterTemplateId.clear();
     rebuildQuickFilterChips();
-    updateNewEntryButtonContext();
     updateSearchPlaceholder();
 }
 
@@ -6461,7 +6438,6 @@ void ModernWindow::onSidebarItemClicked(QTreeWidgetItem* item, int /*column*/)
         m_quickFilter = QuickFilterKind::All;
         m_quickFilterTemplateId.clear();
         rebuildQuickFilterChips();
-        updateNewEntryButtonContext();
         updateEntries({}, false);
         if (m_entries) {
             m_entries->scrollToTop();
@@ -6573,7 +6549,6 @@ void ModernWindow::onGroupChanged(QTreeWidgetItem* current, QTreeWidgetItem* pre
     m_quickFilter = QuickFilterKind::All;
     m_quickFilterTemplateId.clear();
     rebuildQuickFilterChips();
-    updateNewEntryButtonContext();
     updateSearchPlaceholder();
     updateEntries({}, false);
 }
@@ -6849,7 +6824,6 @@ void ModernWindow::updateSession(bool unlocked)
     m_syncButton->setEnabled(canEdit && !m_syncing);
     m_newGroupButton->setEnabled(canEdit);
     m_newEntryButton->setEnabled(canEdit);
-    m_newTemplateButton->setEnabled(canEdit);
     if (m_saveAsAction) {
         m_saveAsAction->setEnabled(unlocked && m_session->canEdit() && !m_session->isBusy());
     }
@@ -6972,7 +6946,6 @@ void ModernWindow::updateSession(bool unlocked)
         m_entries->setFocus();
     } else {
         rebuildQuickFilterChips();
-        updateNewEntryButtonContext();
         if (selected) {
             m_password->setFocus();
         }
@@ -7093,45 +7066,7 @@ void ModernWindow::setQuickFilter(QuickFilterKind kind, const QString& templateI
             chip->setChecked(active);
         }
     }
-    updateNewEntryButtonContext();
     updateEntries({}, false);
-}
-
-void ModernWindow::updateNewEntryButtonContext()
-{
-    if (!m_newEntryButton) {
-        return;
-    }
-    if (!m_session->isUnlocked()) {
-        m_newEntryButton->setToolTip(tr("Create a new entry"));
-        return;
-    }
-
-    QString activeTemplateId;
-    if (m_activeSmartFilter == VaultSession::SmartFilter::Template && !m_activeTemplateId.isEmpty()) {
-        activeTemplateId = m_activeTemplateId;
-    } else if (m_activeSmartFilter == VaultSession::SmartFilter::AllItems && m_quickFilter == QuickFilterKind::Template
-               && !m_quickFilterTemplateId.isEmpty()) {
-        activeTemplateId = m_quickFilterTemplateId;
-    }
-
-    if (!activeTemplateId.isEmpty()) {
-        for (const auto& tmpl : m_session->templates()) {
-            if (tmpl.id == activeTemplateId) {
-                m_newEntryButton->setToolTip(tr("New %1 entry").arg(tmpl.name));
-                return;
-            }
-        }
-    }
-
-    if (m_activeSmartFilter == VaultSession::SmartFilter::None && !m_currentGroupId.isNull()) {
-        if (const auto* rawGroup = m_session->legacyGroup(m_currentGroupId); rawGroup && !rawGroup->isRecycled()) {
-            m_newEntryButton->setToolTip(tr("New Login entry in %1").arg(rawGroup->name()));
-            return;
-        }
-    }
-
-    m_newEntryButton->setToolTip(tr("New Login entry"));
 }
 
 void ModernWindow::cancelPendingEntryUpdates()
@@ -12425,7 +12360,7 @@ bool ModernWindow::eventFilter(QObject* obj, QEvent* event)
             QTimer::singleShot(0, this, &ModernWindow::updateVaultSwitch);
             break;
         case QEvent::MouseButtonPress:
-            if (static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton && !m_vaultSwitchButton->isHidden()) {
+            if (static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton && m_canSwitchVault) {
                 showVaultSwitchMenu();
                 return true;
             }

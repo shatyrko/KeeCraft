@@ -203,8 +203,7 @@ namespace
                                     dark ? QColor(255, 255, 255, 62) : QColor(0, 0, 0, 42));
                     } else {
                         // With the pointer on the name the edge lights up, nothing appears inside
-                        const auto* name = widget->findChild<QWidget*>(QStringLiteral("vaultSwitch"));
-                        const bool active = name && name->property("active").toBool();
+                        const bool active = widget->property("active").toBool();
                         auto edge = QApplication::palette().color(QPalette::Highlight);
                         edge.setAlpha(dark ? 190 : 230);
                         Glass::pane(widget,
@@ -485,11 +484,23 @@ namespace ModernTheme
                               colors(QApplication::palette()).dark ? QStringLiteral("dark") : QStringLiteral("light")));
     }
 
-    QIcon chevronOnAccent(const ModernColors& c)
+    QIcon plusIcon(const QColor& color)
     {
-        ensureModernResources();
-        return QIcon(c.accentText.lightnessF() < 0.5 ? QStringLiteral(":/modern/icons/chevron-down-black.svg")
-                                                     : QStringLiteral(":/modern/icons/chevron-down-white.svg"));
+        constexpr int Size = 16;
+        QIcon icon;
+        for (const int ratio : {1, 2, 3}) {
+            QPixmap pixmap(QSize(Size, Size) * ratio);
+            pixmap.setDevicePixelRatio(ratio);
+            pixmap.fill(Qt::transparent);
+            QPainter painter(&pixmap);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(color, 2.6, Qt::SolidLine, Qt::RoundCap));
+            painter.drawLine(QPointF(8, 2.3), QPointF(8, 13.7));
+            painter.drawLine(QPointF(2.3, 8), QPointF(13.7, 8));
+            painter.end();
+            icon.addPixmap(pixmap);
+        }
+        return icon;
     }
 
     QColor onAccent(const ModernColors& c)
@@ -844,55 +855,6 @@ namespace ModernTheme
                 background: transparent;
                 border: none;
             }
-            QFrame#newEntrySplitGroup {
-                background: transparent;
-                border: none;
-            }
-            QPushButton[role="splitPrimaryLeft"] {
-                background: %12;
-                color: %15;
-                border: 1px solid %12;
-                border-right: none;
-                border-top-left-radius: 6px;
-                border-bottom-left-radius: 6px;
-                border-top-right-radius: 0px;
-                border-bottom-right-radius: 0px;
-                padding: 4px 10px 4px 12px;
-                font-weight: 600;
-            }
-            QPushButton[role="splitPrimaryLeft"]:hover {
-                background: %16;
-                border: 1px solid %16;
-                border-right: none;
-            }
-            QPushButton[role="splitPrimaryLeft"]:disabled {
-                background: %10;
-                color: %4;
-                border: 1px solid %9;
-                border-right: none;
-            }
-            QPushButton[role="splitPrimaryRight"] {
-                background: %12;
-                color: %15;
-                border: 1px solid %12;
-                border-left: 1px solid %19;
-                border-top-left-radius: 0px;
-                border-bottom-left-radius: 0px;
-                border-top-right-radius: 6px;
-                border-bottom-right-radius: 6px;
-                padding: 4px 0px;
-                font-weight: 600;
-            }
-            QPushButton[role="splitPrimaryRight"]:hover {
-                background: %16;
-                border: 1px solid %16;
-                border-left: 1px solid %19;
-            }
-            QPushButton[role="splitPrimaryRight"]:disabled {
-                background: %10;
-                color: %4;
-                border: 1px solid %9;
-            }
             QPushButton#viewFavoriteButton[favorite="true"] {
                 background: transparent;
                 border-color: %17;
@@ -955,7 +917,7 @@ namespace ModernTheme
                 left: 8px;
             }
             QMenu::item:selected {
-                background: %20;
+                background: %19;
                 color: %2;
             }
             QMenu::item:disabled {
@@ -988,7 +950,6 @@ namespace ModernTheme
                                       (c.dark ? c.accent.lighter(114) : c.accent.darker(108)).name(),
                                       rgbaCss(QColor(QStringLiteral("#f59e0b")), c.dark ? 0.18 : 0.14),
                                       c.dark ? QStringLiteral("#f59e0b") : QStringLiteral("#d97706"),
-                                      blend(c.accentText, c.accent, 0.18).name(),
                                       blend(c.primaryText, c.cardBg, c.dark ? 0.12 : 0.08).name());
 
         const auto controlsCss =
@@ -1158,13 +1119,6 @@ namespace ModernTheme
                 width: 10px;
                 height: 10px;
                 right: 6px;
-            }
-            QPushButton[role="splitPrimaryRight"][hasMenu="true"] {
-                padding: 5px 0px;
-            }
-            QPushButton[role="splitPrimaryRight"]::menu-indicator {
-                image: none;
-                width: 0px;
             }
         )")
                 .arg(chevronDown,
@@ -1668,7 +1622,8 @@ namespace ModernTheme
                 border-radius: 6px;
                 padding: 0px;
             }
-            QPushButton[role="iconAction"]:hover, QPushButton[role="iconAction"]:checked {
+            QPushButton[role="iconAction"]:hover, QPushButton[role="iconAction"]:checked,
+            QPushButton[role="iconAction"]:pressed {
                 background: %2;
             }
             QPushButton[role="iconAction"]:focus {
@@ -1699,22 +1654,13 @@ namespace ModernTheme
             QFrame#vaultBar QPushButton[role="iconAction"] {
                 border-radius: 14px;
             }
-            QFrame#vaultBar QPushButton#mainMenuButton {
-                /* The lowest line of the icon on the baseline of the name */
-                padding-bottom: 2px;
-            }
             QFrame#vaultSwitch {
                 background: transparent;
                 border: none;
                 border-radius: 8px;
             }
-            QFrame#vaultSwitch[active="true"] {
+            QFrame#vaultBar[active="true"] {
                 background: %2;
-            }
-            QPushButton#vaultSwitchButton, QPushButton#vaultSwitchButton:hover, QPushButton#vaultSwitchButton:focus {
-                background: transparent;
-                border: none;
-                padding: 0px;
             }
             QPushButton#lockButton[role="iconAction"] {
                 background: %10;
@@ -1726,7 +1672,8 @@ namespace ModernTheme
                 color: %4;
                 font-weight: 600;
             }
-            QPushButton#newEntryButton, QPushButton#newTemplateButton {
+            QPushButton#newEntryButton {
+                border-radius: 16px;
                 padding: 0px;
             }
             QPushButton#syncButton[syncState], QPushButton#syncButton[syncState]:hover,
@@ -1932,8 +1879,6 @@ namespace ModernTheme
             QPlainTextEdit { padding: 3px 7px; }
             QPushButton, QPushButton[role="subtleAction"], QPushButton[role="dangerAction"] { padding: 2px 9px; }
             QPushButton[role="primaryAction"], QPushButton:default { padding: 3px 11px; }
-            QPushButton[role="splitPrimaryLeft"] { padding: 2px 9px 2px 11px; }
-            QPushButton[role="splitPrimaryRight"] { padding: 2px 0px; }
             QMenu::item { padding: 3px 24px 3px 10px; }
             QMenu::item:disabled { padding: 2px 10px 1px 10px; }
             QMenu::separator { margin: 3px 8px; }
@@ -1952,13 +1897,12 @@ namespace ModernTheme
             QPushButton[role="filterChip"]:checked, QPushButton[role="subtleAction"]:checked {
                 color: %1;
             }
-            QFrame#vaultSwitch[active="true"] { background: transparent; }
             QDialog[onGlass="true"], QDialog#modernDialog[onGlass="true"] { background: transparent; }
             QMenu { background: transparent; border: 1px solid transparent; border-radius: 12px; }
             QMenu::item { border-radius: 7px; }
             QMenu::item:selected { background: %2; }
             QFrame#toast { background: %3; }
-            QFrame#vaultBar { background: transparent; border: 1px solid transparent; }
+            QFrame#vaultBar, QFrame#vaultBar[active="true"] { background: transparent; border: 1px solid transparent; }
             QLineEdit#searchLineEdit { padding: 5px 10px; }
         )")
                       .arg(c.primaryText.name(),
