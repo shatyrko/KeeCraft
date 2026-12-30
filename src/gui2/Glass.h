@@ -50,9 +50,9 @@ namespace Glass
     };
 
     // Asks the compositor to blur what is behind this window, or no longer to do it
-    void attach(QWidget* window, int radius, int marginY = 0);
+    void attach(QWidget* window, int radius, int margin = 0);
     // The rounded pane of a menu or bar, with an even hairline
-    void pane(QWidget* widget, qreal radius, qreal marginY, const QColor& fill, const QColor& line);
+    void pane(QWidget* widget, qreal radius, qreal margin, const QColor& fill, const QColor& line);
     // The glass of a button or field, below what the widget itself paints
     void control(QWidget* widget);
     // The row under the pointer

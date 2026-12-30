@@ -20,6 +20,7 @@
 #include "ModernTheme.h"
 #include "Glass.h"
 #include "gui/KMessageWidget.h"
+#include "gui2/Popups.h"
 
 #include "gui/Icons.h"
 
@@ -27,6 +28,7 @@
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCheckBox>
+#include <QElapsedTimer>
 #include <QEvent>
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -42,12 +44,15 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QPixmapCache>
 #include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStyle>
 #include <QStyleOptionButton>
 #include <QTextDocument>
+#include <QTimer>
+#include <QWindow>
 
 #include <algorithm>
 #include <cmath>
@@ -59,6 +64,11 @@ static void ensureModernResources()
 
 namespace
 {
+    int menuRadius()
+    {
+        return Glass::on() ? 12 : 10;
+    }
+
     // Styled menus ask for the "active" look of an icon, which is colored for buttons and not for the highlight.
     class MenuIconEngine : public QIconEngine
     {
@@ -285,6 +295,42 @@ namespace
         }
     }
 
+    // Drawn once for each size, it is needed again with every step of the pointer
+    void paintMenuShadow(QPainter& painter, const QWidget* menu)
+    {
+        const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
+        const qreal ratio = menu->devicePixelRatioF();
+        const auto key = QStringLiteral("menuShadow|%1|%2|%3|%4")
+                             .arg(menu->width())
+                             .arg(menu->height())
+                             .arg(ratio)
+                             .arg((dark ? 1 : 0) + 2 * menuRadius());
+        QPixmap shadow;
+        if (!QPixmapCache::find(key, &shadow)) {
+            shadow = QPixmap((QSizeF(menu->size()) * ratio).toSize());
+            shadow.setDevicePixelRatio(ratio);
+            shadow.fill(Qt::transparent);
+            constexpr int M = Popups::Shadow;
+            const auto panel = QRectF(menu->rect()).adjusted(M, M, -M, -M);
+            QPainter soft(&shadow);
+            soft.setRenderHint(QPainter::Antialiasing);
+            soft.setPen(Qt::NoPen);
+            soft.setBrush(QColor(0, 0, 0, dark ? 11 : 5));
+            for (int i = 0; i < M - 3; ++i) {
+                soft.drawRoundedRect(panel.adjusted(-i, -i + 3, i, i + 3), menuRadius() + i, menuRadius() + i);
+            }
+            // The narrow dark line between two menus
+            soft.setBrush(QColor(0, 0, 0, dark ? 90 : 12));
+            soft.drawRoundedRect(panel.adjusted(-1, -1, 1, 1), menuRadius() + 1, menuRadius() + 1);
+            // Nothing below the menu itself, which may be see-through
+            soft.setCompositionMode(QPainter::CompositionMode_Clear);
+            soft.drawRoundedRect(panel.adjusted(0.5, 0.5, -0.5, -0.5), menuRadius(), menuRadius());
+            soft.end();
+            QPixmapCache::insert(key, shadow);
+        }
+        painter.drawPixmap(0, 0, shadow);
+    }
+
     class MenuPolish : public QObject
     {
     public:
@@ -304,18 +350,47 @@ namespace
                     restyleNotice(content, notice);
                 }
             }
+            if (event->type() == QEvent::Paint && isMenu(object)) {
+                auto* menu = static_cast<QWidget*>(object);
+                if (m_rendered != menu && paintFading(menu)) {
+                    return true;
+                }
+                QPainter painter(menu);
+                paintMenuShadow(painter, menu);
+                if (!qobject_cast<QMenu*>(menu) && !Glass::on()) {
+                    // Style sheets leave out the background of a see-through window that is no menu
+                    const auto c = ModernTheme::colors(QApplication::palette());
+                    constexpr qreal M = Popups::Shadow + 0.5;
+                    painter.setRenderHint(QPainter::Antialiasing);
+                    painter.setPen(c.cardBorder);
+                    painter.setBrush(c.cardBg);
+                    painter.drawRoundedRect(QRectF(menu->rect()).adjusted(M, M, -M, -M), menuRadius(), menuRadius());
+                }
+            }
+            if ((event->type() == QEvent::Show || event->type() == QEvent::Resize) && isMenu(object)) {
+                auto* menu = static_cast<QWidget*>(object);
+                constexpr int M = Popups::Shadow;
+                if (auto* handle = menu->windowHandle()) {
+                    // The shadow lies over other things that can be clicked
+                    handle->setMask(QRegion(menu->rect().adjusted(M, M, -M, -M)));
+                }
+                if (event->type() == QEvent::Show) {
+                    Glass::attach(menu, menuRadius(), M);
+                    fadeIn(menu);
+                }
+            }
             if (event->type() == QEvent::Paint) {
                 if (!object->isWidgetType() || !Glass::on()) {
                     return false;
                 }
-                auto* menu = qobject_cast<QMenu*>(object);
+                const bool menu = isMenu(object);
                 if (menu || object->objectName() == QLatin1String("vaultBar")) {
                     const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
                     auto* widget = static_cast<QWidget*>(object);
                     if (menu) {
                         Glass::pane(widget,
-                                    12,
-                                    menu->property("dropDown").toBool() ? 4 : 0,
+                                    menuRadius(),
+                                    Popups::Shadow,
                                     dark ? QColor(24, 24, 32, 165) : QColor(255, 255, 255, 178),
                                     dark ? QColor(255, 255, 255, 62) : QColor(0, 0, 0, 42));
                     } else {
@@ -350,13 +425,9 @@ namespace
             if (event->type() == QEvent::Polish) {
                 // Without this the area outside of the rounded corners is filled
                 menu->setAttribute(Qt::WA_TranslucentBackground);
-                // Drop-down menus get a see-through margin, because Wayland decides where the menu itself goes
-                auto* button = qobject_cast<QPushButton*>(menu->parentWidget());
-                menu->setProperty("dropDown", button && button->menu() == menu);
                 return false;
             }
 
-            Glass::attach(menu, 12, menu->property("dropDown").toBool() ? 4 : 0);
             for (auto* action : menu->actions()) {
                 const auto icon = action->icon();
                 // Only single-color icons take the color of the text
@@ -372,6 +443,73 @@ namespace
 
     private:
         static constexpr const char* IconKey = "menuIconKey";
+        static constexpr const char* FadeKey = "menuFadeStart";
+
+        // Also the help of the search, which opens like one
+        static bool isMenu(const QObject* object)
+        {
+            if (!object->isWidgetType()) {
+                return false;
+            }
+            return (qobject_cast<const QMenu*>(object)
+                    && static_cast<const QWidget*>(object)->style()->inherits("QStyleSheetStyle"))
+                   || object->objectName() == QLatin1String("searchHelpPopup");
+        }
+
+        // Wayland has no opacity for windows, so the first pictures are painted fainter. The menu works all the time.
+        void fadeIn(QWidget* menu)
+        {
+            if (!menu->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, menu)) {
+                return;
+            }
+            if (!m_clock.isValid()) {
+                m_clock.start();
+            }
+            menu->setProperty(FadeKey, m_clock.elapsed());
+            auto* timer = menu->findChild<QTimer*>(QStringLiteral("menuFade"), Qt::FindDirectChildrenOnly);
+            if (!timer) {
+                timer = new QTimer(menu);
+                timer->setObjectName(QStringLiteral("menuFade"));
+                timer->setInterval(4);
+                connect(timer, &QTimer::timeout, menu, [this, menu, timer] {
+                    if (faded(menu) >= 1 || !menu->isVisible()) {
+                        timer->stop();
+                        menu->setProperty(FadeKey, {});
+                    }
+                    menu->update();
+                });
+            }
+            timer->start();
+        }
+
+        qreal faded(const QWidget* menu) const
+        {
+            constexpr qreal Duration = 150;
+            const auto start = menu->property(FadeKey);
+            return start.isValid() ? qreal(m_clock.elapsed() - start.toLongLong()) / Duration : 1.0;
+        }
+
+        bool paintFading(QWidget* menu)
+        {
+            const qreal opacity = faded(menu);
+            if (opacity >= 1) {
+                return false;
+            }
+            const qreal ratio = menu->devicePixelRatioF();
+            QPixmap picture((QSizeF(menu->size()) * ratio).toSize());
+            picture.setDevicePixelRatio(ratio);
+            picture.fill(Qt::transparent);
+            m_rendered = menu;
+            menu->render(&picture, {}, {}, QWidget::DrawChildren);
+            m_rendered = nullptr;
+            QPainter painter(menu);
+            painter.setOpacity(opacity);
+            painter.drawPixmap(0, 0, picture);
+            return true;
+        }
+
+        QElapsedTimer m_clock;
+        const QWidget* m_rendered = nullptr;
     };
 
     QColor blend(const QColor& a, const QColor& b, qreal weightA)
@@ -1055,12 +1193,9 @@ namespace ModernTheme
                 background: %8;
                 color: %2;
                 border: 1px solid %7;
-                border-radius: 8px;
+                border-radius: 10px;
+                margin: 14px; /* Popups::Shadow */
                 padding: 5px;
-            }
-            QMenu[dropDown="true"] {
-                margin: 4px 0px;
-                padding: 9px 5px;
             }
             QMenu::item {
                 padding: 6px 24px 6px 10px;
@@ -1366,6 +1501,7 @@ namespace ModernTheme
                 background: %8;
                 border: 1px solid %2;
                 border-radius: 10px;
+                margin: 14px;
             }
         )")
                                    .arg(c.pillBg.name(QColor::HexArgb),
@@ -2031,7 +2167,6 @@ namespace ModernTheme
             QPushButton, QPushButton[role="subtleAction"], QPushButton[role="dangerAction"] { padding: 2px 9px; }
             QPushButton[role="primaryAction"] { padding: 3px 11px; }
             QMenu::item { padding: 3px 24px 3px 10px; }
-            QMenu::item:disabled { padding: 2px 10px 1px 10px; }
             QMenu::separator { margin: 3px 8px; }
         )");
 
@@ -2050,6 +2185,7 @@ namespace ModernTheme
             }
             QDialog[onGlass="true"], QDialog#modernDialog[onGlass="true"] { background: transparent; }
             QMenu { background: transparent; border: 1px solid transparent; border-radius: 12px; }
+            QFrame#searchHelpPopup { background: transparent; border: 1px solid transparent; border-radius: 12px; }
             QMenu::item { border-radius: 7px; }
             QMenu::item:selected { background: %2; }
             QFrame#toast { background: %3; }

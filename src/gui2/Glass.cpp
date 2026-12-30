@@ -140,13 +140,13 @@ namespace
             drop();
         }
 
-        void setShape(int radius, int marginY)
+        void setShape(int radius, int margin)
         {
-            if (m_radius == radius && m_marginY == marginY) {
+            if (m_radius == radius && m_margin == margin) {
                 return;
             }
             m_radius = radius;
-            m_marginY = marginY;
+            m_margin = margin;
             apply();
         }
 
@@ -209,11 +209,12 @@ namespace
             const qreal scale = ownScale();
             // One pixel less on each side of a menu, or steps would show outside of its round corners
             const int in = m_radius > 0 ? 1 : 0;
-            const QRect area = QRect(QPoint(0, 0), m_window->size()).adjusted(in, in, -in, -in);
+            const int inset = in + m_margin;
+            const QRect area = QRect(QPoint(0, 0), m_window->size()).adjusted(inset, inset, -inset, -inset);
             const int left = qRound(area.x() * scale);
             const int width = qRound(area.width() * scale);
-            const int top = qRound((area.y() + m_marginY) * scale);
-            const int height = qRound((area.height() - 2 * m_marginY) * scale);
+            const int top = qRound(area.y() * scale);
+            const int height = qRound(area.height() * scale);
             const int radius = std::max(0, std::min({qRound(m_radius * scale), width / 2, height / 2}));
             wl_region* region = wl_compositor_create_region(compositor.regions);
             if (m_on) {
@@ -221,9 +222,9 @@ namespace
             }
             for (int row = 0; m_on && row < radius; ++row) {
                 const double up = radius - row - 0.5;
-                const int inset = int(std::ceil(radius - std::sqrt(radius * radius - up * up)));
-                wl_region_add(region, left + inset, top + row, width - 2 * inset, 1);
-                wl_region_add(region, left + inset, top + height - row - 1, width - 2 * inset, 1);
+                const int side = int(std::ceil(radius - std::sqrt(radius * radius - up * up)));
+                wl_region_add(region, left + side, top + row, width - 2 * side, 1);
+                wl_region_add(region, left + side, top + height - row - 1, width - 2 * side, 1);
             }
             ext_background_effect_surface_v1_set_blur_region(m_effect, region);
             wl_region_destroy(region);
@@ -234,7 +235,7 @@ namespace
         QPointer<WaylandWindow> m_native;
         ext_background_effect_surface_v1* m_effect = nullptr;
         int m_radius = 0;
-        int m_marginY = 0;
+        int m_margin = 0;
         bool m_on = true;
     };
 
@@ -307,7 +308,7 @@ namespace Glass
         return s_wanted && isDark() && available();
     }
 
-    void attach(QWidget* widget, int radius, int marginY)
+    void attach(QWidget* widget, int radius, int margin)
     {
 #ifdef KPXC_GLASS
         auto* window = widget->windowHandle();
@@ -316,20 +317,20 @@ namespace Glass
         }
         for (auto* child : window->children()) {
             if (auto* glass = dynamic_cast<WindowGlass*>(child)) {
-                glass->setShape(radius, marginY);
+                glass->setShape(radius, margin);
                 glass->setOn(on());
                 return;
             }
         }
         if (available()) {
             auto* glass = new WindowGlass(window);
-            glass->setShape(radius, marginY);
+            glass->setShape(radius, margin);
             glass->setOn(on());
         }
 #else
         Q_UNUSED(widget)
         Q_UNUSED(radius)
-        Q_UNUSED(marginY)
+        Q_UNUSED(margin)
 #endif
     }
 
@@ -365,10 +366,10 @@ namespace Glass
         painter.fillPath(outer.subtracted(inner), line);
     }
 
-    void pane(QWidget* widget, qreal radius, qreal marginY, const QColor& fill, const QColor& line)
+    void pane(QWidget* widget, qreal radius, qreal margin, const QColor& fill, const QColor& line)
     {
         QPainter painter(widget);
-        shape(painter, QRectF(widget->rect()).adjusted(0, marginY, 0, -marginY), radius, fill, line);
+        shape(painter, QRectF(widget->rect()).adjusted(margin, margin, -margin, -margin), radius, fill, line);
     }
 
     static QColor withAlpha(QColor color, qreal alpha)

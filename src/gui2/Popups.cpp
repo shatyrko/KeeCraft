@@ -27,13 +27,16 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QPushButton>
 #include <QWindow>
 
 #include <algorithm>
 
 namespace
 {
+    using Popups::Shadow;
     constexpr int Gap = 4;
+    constexpr int NestedGap = 2;
     constexpr int BelowGap = 6;
     constexpr int LongestList = 420;
     constexpr const char* BelowKey = "openBelow";
@@ -71,12 +74,23 @@ namespace
             const int inset = menu->actions().isEmpty() ? 0 : menu->actionGeometry(menu->actions().first()).top();
             anchor(menu,
                    parent,
-                   QRect(0, item.top() - inset, parent->width(), item.height()),
+                   QRect(Shadow, item.top() - inset, parent->width() - 2 * Shadow, item.height()),
                    Qt::TopEdge | Qt::RightEdge,
                    Qt::BottomEdge | Qt::RightEdge,
-                   {Gap, 0});
+                   {NestedGap - Shadow, 0});
+            // Everywhere else the menu says itself where it goes
+            const bool right = menu->x() > parent->x();
+            menu->move(right ? parent->x() + parent->width() + NestedGap - 2 * Shadow
+                             : parent->x() - menu->width() - NestedGap + 2 * Shadow,
+                       menu->y());
             return;
         }
+        // Qt counts from the edge of the window, which is further out than the menu that is seen
+        const auto* button = qobject_cast<QPushButton*>(menu->parentWidget());
+        const bool dropDown = button && button->menu() == menu;
+        const bool above = dropDown && menu->y() < button->mapToGlobal(QPoint(0, 0)).y();
+        const int gap = dropDown ? Gap : 0;
+        menu->move(menu->pos() + QPoint(-Shadow, above ? Shadow - gap : gap - Shadow));
     }
 
     void openList(QComboBox* combo)
@@ -111,10 +125,10 @@ namespace
             delete menu;
             return;
         }
-        menu->setMinimumWidth(combo->width());
-        menu->setMaximumHeight(LongestList);
+        menu->setMinimumWidth(combo->width() + 2 * Shadow);
+        menu->setMaximumHeight(LongestList + 2 * Shadow);
         menu->setActiveAction(current);
-        menu->popup(combo->mapToGlobal(QPoint(0, combo->height() + Gap)));
+        menu->popup(combo->mapToGlobal(QPoint(-Shadow, combo->height() + Gap - Shadow)));
     }
 
     class Installer final : public QObject
@@ -134,9 +148,9 @@ namespace
                                combo->rect(),
                                Qt::BottomEdge | Qt::LeftEdge,
                                Qt::BottomEdge | Qt::RightEdge,
-                               {0, Gap});
+                               {-Shadow, Gap - Shadow});
                     } else if (const auto* below = menu->property(BelowKey).value<QWidget*>()) {
-                        anchor(menu, below, below->rect(), Qt::BottomEdge, Qt::BottomEdge, {0, BelowGap});
+                        anchor(menu, below, below->rect(), Qt::BottomEdge, Qt::BottomEdge, {0, BelowGap - Shadow});
                     } else {
                         placeNestedMenu(menu);
                     }
@@ -186,8 +200,8 @@ namespace Popups
     {
         menu->setProperty(BelowKey, QVariant::fromValue(widget));
         menu->ensurePolished();
-        menu->setMinimumWidth(widget->width());
-        const int width = std::max(widget->width(), menu->sizeHint().width());
-        menu->popup(widget->mapToGlobal(QPoint((widget->width() - width) / 2, widget->height() + BelowGap)));
+        menu->setMinimumWidth(widget->width() + 2 * Shadow);
+        const int width = std::max(widget->width() + 2 * Shadow, menu->sizeHint().width());
+        menu->popup(widget->mapToGlobal(QPoint((widget->width() - width) / 2, widget->height() + BelowGap - Shadow)));
     }
 } // namespace Popups

@@ -71,6 +71,7 @@
 #include "gui2/NoteEdit.h"
 #include "gui2/NotePanel.h"
 #include "gui2/PasswordGeneratorPanel.h"
+#include "gui2/Popups.h"
 #include "gui2/QuickUnlockDialog.h"
 #include "gui2/RemoteSyncState.h"
 #include "gui2/SettingsView.h"
@@ -3910,15 +3911,17 @@ void TestModernGui::testDropDownMenuCornersGapAndIcons()
     QVERIFY(menu && open);
     menu->popup(m_window->mapToGlobal(QPoint(20, 60)));
     QVERIFY(QTest::qWaitForWindowExposed(menu));
+    QTest::qWait(250); // It fades in
 
-    // The corners and the strip next to the button stay see-through, the middle is painted
+    // Around the menu there is only its shadow, and the menu itself is painted
     QVERIFY(menu->testAttribute(Qt::WA_TranslucentBackground));
     QImage shot(menu->size(), QImage::Format_ARGB32_Premultiplied);
     shot.fill(Qt::transparent);
     menu->render(&shot, QPoint(), QRegion(), QWidget::DrawChildren);
-    QCOMPARE(qAlpha(shot.pixel(menu->width() / 2, 1)), 0);
-    QCOMPARE(qAlpha(shot.pixel(0, 4)), 0);
-    QCOMPARE(qAlpha(shot.pixel(menu->width() / 2, 7)), 255);
+    QCOMPARE(qAlpha(shot.pixel(0, 0)), 0);
+    QVERIFY(qAlpha(shot.pixel(menu->width() / 2, menu->height() - Popups::Shadow + 2)) > 0);
+    QVERIFY(qAlpha(shot.pixel(menu->width() / 2, menu->height() - Popups::Shadow + 2)) < 200);
+    QCOMPARE(qAlpha(shot.pixel(menu->width() / 2, Popups::Shadow + 3)), 255);
 
     // Styled menus paint the icon of the highlighted item as "active". The highlight is only a shade, so that the
     // icon keeps the color it has in the other rows.
@@ -8457,7 +8460,7 @@ void TestModernGui::testVaultBarAndFolderMenu()
     auto* mainMenu = m_window->findChild<QMenu*>(QStringLiteral("mainMenu"));
     burger->click();
     QTRY_VERIFY(mainMenu->isVisible());
-    QVERIFY(mainMenu->y() >= burger->mapToGlobal(QPoint(0, burger->height())).y());
+    QVERIFY(mainMenu->y() + Popups::Shadow >= burger->mapToGlobal(QPoint(0, burger->height())).y());
     mainMenu->close();
     QCOMPARE(tree->verticalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
 

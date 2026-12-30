@@ -6702,8 +6702,8 @@ void ModernWindow::toggleSearchHelp()
     if (!m_searchHelpPopup) {
         m_searchHelpPopup = new QFrame(this, Qt::Popup);
         m_searchHelpPopup->setObjectName(QStringLiteral("searchHelpPopup"));
-        m_searchHelpPopup->setMinimumWidth(360);
-        m_searchHelpPopup->setMaximumWidth(420);
+        m_searchHelpPopup->setAttribute(Qt::WA_TranslucentBackground); // The corners are round
+        m_searchHelpPopup->setFixedWidth(690 + 2 * Popups::Shadow);
 
         auto* layout = new QVBoxLayout(m_searchHelpPopup);
         layout->setContentsMargins(14, 12, 14, 12);
@@ -6729,7 +6729,7 @@ void ModernWindow::toggleSearchHelp()
         for (int i = 0; i < rows.size(); ++i) {
             auto* syntax = label(rows.at(i).first, m_searchHelpPopup, QStringLiteral("fieldLabel"));
             syntax->setFont(mono);
-            syntax->setWordWrap(true);
+            syntax->setWordWrap(false);
             auto* desc = wrapLabel(rows.at(i).second, m_searchHelpPopup, QStringLiteral("infoText"));
             grid->addWidget(syntax, i, 0, Qt::AlignTop);
             grid->addWidget(desc, i, 1, Qt::AlignTop);
@@ -6742,9 +6742,10 @@ void ModernWindow::toggleSearchHelp()
         m_searchHelpPopup->setStyleSheet(m_lastAppliedStylesheet);
     }
     m_searchHelpPopup->ensurePolished();
-    m_searchHelpPopup->adjustSize();
+    m_searchHelpPopup->layout()->activate();
+    m_searchHelpPopup->setFixedHeight(m_searchHelpPopup->layout()->totalHeightForWidth(m_searchHelpPopup->width()));
     if (m_search) {
-        auto pos = m_search->mapToGlobal(QPoint(0, m_search->height() + 4));
+        auto pos = m_search->mapToGlobal(QPoint(-Popups::Shadow, m_search->height() + 4 - Popups::Shadow));
         const auto winRect = frameGeometry();
         if (pos.x() + m_searchHelpPopup->width() > winRect.right() - 8) {
             pos.setX(std::max(winRect.left() + 8, winRect.right() - m_searchHelpPopup->width() - 8));

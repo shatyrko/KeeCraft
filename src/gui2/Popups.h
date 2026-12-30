@@ -25,6 +25,9 @@ class QWidget;
 // Nested menus open next to their parent, with a small gap, and drop-down lists look and work like the other menus.
 namespace Popups
 {
+    // Around every menu, see-through, for its shadow. It takes no clicks.
+    constexpr int Shadow = 14;
+
     void install();
     // In the middle below the widget and at least as wide
     void openBelow(QMenu* menu, QWidget* widget);
