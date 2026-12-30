@@ -20,12 +20,12 @@
 
 #include "Glass.h"
 #include "ModernTheme.h"
+#include "Padlock.h"
 
 #include <QApplication>
 #include <QEasingCurve>
 #include <QEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QStyle>
 #include <QTimer>
 
@@ -41,84 +41,66 @@ namespace
     {
         return qBound(0.0, (value - from) / (to - from), 1.0);
     }
-
-    // "open" goes from a closed shackle to one that is lifted and turned away
-    void drawPadlock(QPainter& painter, const QPointF& center, qreal open, const ModernColors& c)
-    {
-        const auto circle = c.dark ? c.cardBg.lighter(125) : c.cardBg;
-        painter.setPen(QPen(c.cardBorder, 1));
-        painter.setBrush(circle);
-        painter.drawEllipse(center, 44, 44);
-
-        const auto closedColor = c.dangerText;
-        const auto openColor = c.strengthExcellent;
-        const auto mix = [open](int a, int b) { return qRound(a + (b - a) * open); };
-        const QColor color(mix(closedColor.red(), openColor.red()),
-                           mix(closedColor.green(), openColor.green()),
-                           mix(closedColor.blue(), openColor.blue()));
-        const QPen pen(color, 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        painter.setPen(pen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(QRectF(center.x() - 15, center.y() - 3, 30, 21), 4, 4);
-
-        painter.save();
-        // The right leg stays in the body, the left one comes out
-        const QPointF hinge(center.x() + 9, center.y() - 3);
-        painter.translate(hinge);
-        painter.rotate(24 * open);
-        painter.translate(-hinge);
-        QPainterPath shackle;
-        shackle.moveTo(center.x() - 9, center.y() - 3);
-        shackle.lineTo(center.x() - 9, center.y() - 9);
-        shackle.arcTo(QRectF(center.x() - 9, center.y() - 18, 18, 18), 180, -180);
-        shackle.lineTo(hinge);
-        painter.drawPath(shackle);
-        painter.restore();
-    }
 } // namespace
 
-bool Curtain::isWanted(const QWidget* content)
+bool Curtain::isWanted(const QWidget* body)
 {
-    // Its doors are pictures, which cannot be seen through
-    return !Glass::on() && content->isVisible() && !content->window()->isMinimized() && !content->size().isEmpty()
-           && content->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, content);
+    return body->isVisible() && !body->window()->isMinimized() && !body->size().isEmpty()
+           && body->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, body);
 }
 
-// The pages have no background of their own, and grab() would put a gray one behind them
-QPixmap Curtain::picture(QWidget* content)
+// As it is on the screen, but without the padlock. What can be seen through stays that way.
+QPixmap Curtain::picture(QWidget* body)
 {
-    const qreal ratio = content->devicePixelRatioF();
-    QPixmap result((QSizeF(content->size()) * ratio).toSize());
+    const qreal ratio = body->devicePixelRatioF();
+    QPixmap result((QSizeF(body->size()) * ratio).toSize());
     result.setDevicePixelRatio(ratio);
-    result.fill(ModernTheme::colors(QApplication::palette()).paneBg);
-    content->render(&result, {}, {}, QWidget::DrawChildren);
+    result.fill(Glass::on() ? QColor(Qt::transparent) : ModernTheme::colors(QApplication::palette()).paneBg);
+    Padlock::setHiddenInPictures(true);
+    body->render(&result, {}, {}, QWidget::DrawChildren | QWidget::DrawWindowBackground);
+    Padlock::setHiddenInPictures(false);
     return result;
 }
 
-void Curtain::open(QWidget* content)
+void Curtain::open(QWidget* body)
 {
-    if (!isWanted(content)) {
+    if (!isWanted(body)) {
         return;
     }
-    const auto doors = picture(content);
-    auto* curtain = new Curtain(content, true);
+    const auto doors = picture(body);
+    auto* curtain = new Curtain(body, true);
     curtain->m_doors = doors;
+    curtain->findPadlock();
     curtain->run();
 }
 
-void Curtain::close(QWidget* content, const QPixmap& vault)
+void Curtain::close(QWidget* body, const QPixmap& vault)
 {
-    if (vault.isNull() || !isWanted(content)) {
+    if (vault.isNull() || !isWanted(body)) {
         return;
     }
-    auto* curtain = new Curtain(content, false);
+    auto* curtain = new Curtain(body, false);
     curtain->m_vault = vault;
     curtain->run();
 }
 
-Curtain::Curtain(QWidget* content, bool opening)
-    : QWidget(content->parentWidget())
-    , m_content(content)
+// The doors have it where the page does
+void Curtain::findPadlock()
+{
+    m_padlock = QRectF(rect()).center();
+    const auto* padlock = m_body->findChild<Padlock*>();
+    if (padlock && padlock->isVisibleTo(m_body)) {
+        const auto at = padlock->mapTo(m_body, QRectF(padlock->rect()).center());
+        if (QRectF(rect()).contains(at)) {
+            m_padlock = at;
+            m_lifted = m_opening ? padlock->lifted() : 0.0;
+        }
+    }
+}
+
+Curtain::Curtain(QWidget* body, bool opening)
+    : QWidget(body)
+    , m_body(body)
     , m_opening(opening)
 {
     setObjectName(QStringLiteral("curtain"));
@@ -126,20 +108,23 @@ Curtain::Curtain(QWidget* content, bool opening)
     setAttribute(Qt::WA_TransparentForMouseEvents);
     setFocusPolicy(Qt::NoFocus);
     // A second one takes over at once, for example after locking right after unlocking
-    for (auto* other : content->parentWidget()->findChildren<Curtain*>(Qt::FindDirectChildrenOnly)) {
+    for (auto* other : body->findChildren<Curtain*>(Qt::FindDirectChildrenOnly)) {
         if (other != this) {
             other->hide();
             other->deleteLater();
         }
     }
-    setGeometry(content->geometry());
-    content->installEventFilter(this);
+    setGeometry(body->rect());
+    body->installEventFilter(this);
 
     m_animation.setDuration(DurationMs);
     m_animation.setStartValue(0.0);
     m_animation.setEndValue(1.0);
     connect(&m_animation, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
     connect(&m_animation, &QVariantAnimation::finished, this, [this] {
+        if (auto* padlock = m_opening ? nullptr : m_body->findChild<Padlock*>()) {
+            padlock->settle();
+        }
         hide();
         deleteLater();
     });
@@ -151,37 +136,55 @@ void Curtain::run()
     raise();
     // The new page is filled first, so that no picture gets lost to the work and the doors show it as it will be
     QTimer::singleShot(0, this, [this] {
-        if (!m_content) {
+        if (!m_body) {
             deleteLater();
             return;
         }
+        // What is still waiting to be arranged would be in the wrong place on the picture
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        m_away = true;
+        (m_opening ? m_vault : m_doors) = picture(m_body);
+        m_away = false;
         if (!m_opening) {
-            m_doors = picture(m_content);
+            findPadlock();
         }
+        // From now on nothing below has to be painted
+        setAttribute(Qt::WA_OpaquePaintEvent);
         m_animation.start();
     });
 }
 
 void Curtain::paintEvent(QPaintEvent*)
 {
+    if (m_away) {
+        return;
+    }
     QPainter painter(this);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
     const auto c = ModernTheme::colors(QApplication::palette());
+    const bool glass = Glass::on();
     const qreal time = m_animation.state() == QAbstractAnimation::Running ? m_animation.currentValue().toReal() : 0.0;
 
     // How far the doors are apart, how far the padlock is open, how much of it can be seen
     qreal gap;
     qreal lock;
     qreal seen;
+    qreal locked = 0;
     if (m_opening) {
         lock = QEasingCurve(QEasingCurve::OutBack).valueForProgress(part(time, 0.05, PadlockShare));
+        lock = m_lifted + (1 - m_lifted) * lock;
         gap = QEasingCurve(QEasingCurve::InOutCubic).valueForProgress(part(time, PadlockShare, 1.0));
-        seen = part(time, 0.0, 0.1) * (1 - part(time, PadlockShare, PadlockShare + 0.3));
+        // It takes over from the one of the page at once
+        seen = 1 - part(time, PadlockShare + 0.05, PadlockShare + 0.3);
     } else {
         gap = 1 - QEasingCurve(QEasingCurve::InOutCubic).valueForProgress(part(time, 0.0, 1 - PadlockShare));
         lock = 1 - QEasingCurve(QEasingCurve::OutCubic).valueForProgress(part(time, 1 - PadlockShare, 0.85));
-        seen = part(time, 0.45, 1 - PadlockShare) * (1 - part(time, 0.92, 1.0));
+        locked = part(time, 0.80, 0.90);
+        seen = part(time, 0.45, 1 - PadlockShare);
+    }
+
+    // The window may be see-through, so the pictures replace what was there
+    painter.setCompositionMode(QPainter::CompositionMode_Source);
+    if (!m_vault.isNull()) {
         painter.drawPixmap(QPointF(0, 0), m_vault);
     }
     if (m_doors.isNull()) {
@@ -190,8 +193,8 @@ void Curtain::paintEvent(QPaintEvent*)
 
     // Whole pixels of the screen, or the seam shows as a line
     const qreal ratio = m_doors.devicePixelRatio();
-    const int half = m_doors.width() / 2;
-    const int away = qRound(gap * (m_doors.width() - half));
+    const int half = qRound(m_padlock.x() * ratio);
+    const int away = qRound(gap * std::max(half, m_doors.width() - half));
     const QRectF left(0, 0, half, m_doors.height());
     const QRectF right(half, 0, m_doors.width() - half, m_doors.height());
     const auto target = [ratio](const QRectF& rect, int shift) {
@@ -199,12 +202,10 @@ void Curtain::paintEvent(QPaintEvent*)
     };
     const auto leftTarget = target(left, -away);
     const auto rightTarget = target(right, away);
-    painter.setRenderHint(QPainter::Antialiasing, false);
     painter.drawPixmap(leftTarget, m_doors, left);
     painter.drawPixmap(rightTarget, m_doors, right);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
     if (away > 0) {
-        painter.fillRect(QRectF(leftTarget.right() - 1, 0, 1, height()), c.cardBorder);
-        painter.fillRect(QRectF(rightTarget.left(), 0, 1, height()), c.cardBorder);
         constexpr int Shade = 18;
         const auto shade = [&painter, this](qreal from, qreal to) {
             QLinearGradient gradient(from, 0, to, 0);
@@ -214,17 +215,20 @@ void Curtain::paintEvent(QPaintEvent*)
         };
         shade(leftTarget.right(), leftTarget.right() + Shade);
         shade(rightTarget.left(), rightTarget.left() - Shade);
+        const auto edge = glass ? QColor(255, 255, 255, 90) : c.cardBorder;
+        painter.fillRect(QRectF(leftTarget.right() - 1, 0, 1, height()), edge);
+        painter.fillRect(QRectF(rightTarget.left(), 0, 1, height()), edge);
     }
     if (seen > 0) {
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setOpacity(seen);
-        drawPadlock(painter, QPointF(half / ratio, height() / 2.0), lock, c);
+        Padlock::paintForDoors(painter, m_padlock, lock, locked);
     }
 }
 
 bool Curtain::eventFilter(QObject* object, QEvent* event)
 {
-    if (object == m_content && (event->type() == QEvent::Resize || event->type() == QEvent::Hide)) {
+    if (object == m_body && (event->type() == QEvent::Resize || event->type() == QEvent::Hide)) {
         // The pictures no longer fit
         hide();
         deleteLater();

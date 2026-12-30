@@ -24,6 +24,7 @@
 #include "gui2/CloseButton.h"
 #include "gui2/EntryIconButton.h"
 #include "gui2/ModernTheme.h"
+#include "gui2/Padlock.h"
 
 #include <QAbstractButton>
 #include <QAbstractSpinBox>
@@ -417,8 +418,6 @@ namespace Glass
             tint = c.accent;
         } else if (name == QLatin1String("lockButton") || role == QLatin1String("dangerAction")) {
             tint = c.dangerText;
-        } else if (name == QLatin1String("unlockLockButton")) {
-            tint = c.strengthExcellent;
         }
         if (icon && !tint.isValid() && !button->isChecked() && !over && !down && !focused) {
             return;
@@ -480,7 +479,8 @@ namespace Glass
                                              QStringLiteral("aboutTab")};
             const auto role = push->property("role").toString();
             if (!plain.contains(push->objectName()) && role != QLatin1String("linkAction") && !push->isFlat()
-                && !dynamic_cast<CloseButton*>(push) && !dynamic_cast<EntryIconButton*>(push)) {
+                && !dynamic_cast<Padlock*>(push) && !dynamic_cast<CloseButton*>(push)
+                && !dynamic_cast<EntryIconButton*>(push)) {
                 button(push);
             }
         } else if (widget->objectName() == QLatin1String("transformBenchmarkButton")) {

@@ -2310,17 +2310,10 @@ void TestModernGui::testUnlockRecentDatabasesAndHardwareKeyUi()
     m_window->findChild<QPushButton*>(QStringLiteral("lockButton"))->click();
     QTRY_COMPARE(pages->currentIndex(), 0);
 
-    // 1. Recent Databases list & Vault submenu contain both unlocked vaults in MRU order
-    auto* recentSection = m_window->findChild<QWidget*>(QStringLiteral("unlockRecentSection"));
-    auto* recentList = m_window->findChild<QListWidget*>(QStringLiteral("recentDatabasesList"));
-    auto* clearRecentBtn = m_window->findChild<QPushButton*>(QStringLiteral("unlockClearRecentButton"));
+    // 1. The Vault submenu contains both unlocked vaults in MRU order, the unlock page has no list of its own
+    QVERIFY(!m_window->findChild<QListWidget*>(QStringLiteral("recentDatabasesList")));
     auto* recentMenu = m_window->findChild<QMenu*>(QStringLiteral("recentDatabasesMenu"));
-    QVERIFY(recentSection && recentList && clearRecentBtn && recentMenu);
-    QVERIFY(recentSection->isVisible());
-    QCOMPARE(recentList->count(), 2);
-    QCOMPARE(recentList->item(0)->data(Qt::UserRole).toString(), QDir::toNativeSeparators(db2Path));
-    QCOMPARE(recentList->item(1)->data(Qt::UserRole).toString(), QDir::toNativeSeparators(db1Path));
-
+    QVERIFY(recentMenu);
     emit recentMenu->aboutToShow();
     QApplication::processEvents();
     auto* recentAct0 = recentMenu->findChild<QAction*>(QStringLiteral("actionRecentDatabase_0"));
@@ -2342,7 +2335,7 @@ void TestModernGui::testUnlockRecentDatabasesAndHardwareKeyUi()
         QVERIFY(!hwCombo->isEnabled());
     }
 
-    // 3. Remembered LastChallengeResponse parsing + LastKeyFiles prefill via recentDatabasesList click
+    // 3. Remembered LastChallengeResponse parsing + LastKeyFiles prefill from the menu
     auto lastCr = config()->get(Config::LastChallengeResponse).toHash();
     lastCr.insert(QDir::toNativeSeparators(db2Path), QStringLiteral("987654:2"));
     config()->set(Config::LastChallengeResponse, lastCr);
@@ -2352,15 +2345,15 @@ void TestModernGui::testUnlockRecentDatabasesAndHardwareKeyUi()
     for (auto* edit : m_window->findChildren<QLineEdit*>()) {
         if (edit->echoMode() == QLineEdit::Password && edit->objectName().isEmpty()) {
             pwEdit = edit;
-        } else if (edit->parent() == recentSection->parentWidget() && edit->echoMode() == QLineEdit::Normal
-                   && edit->objectName().isEmpty()) {
+        } else if (edit->parent() == m_window->findChild<QWidget*>(QStringLiteral("unlockButton"))->parentWidget()
+                   && edit->echoMode() == QLineEdit::Normal && edit->objectName().isEmpty()) {
             keyFileEdit = edit;
         }
     }
     QVERIFY(pwEdit && keyFileEdit);
     keyFileEdit->clear();
 
-    emit recentList->itemClicked(recentList->item(0));
+    recentAct0->trigger();
     QTRY_COMPARE(keyFileEdit->text(), QDir::toNativeSeparators(keyFilePath));
     QCOMPARE(pages->currentIndex(), 0);
     pwEdit->setText(QStringLiteral("disposable"));
@@ -2371,9 +2364,9 @@ void TestModernGui::testUnlockRecentDatabasesAndHardwareKeyUi()
     m_window->findChild<QPushButton*>(QStringLiteral("lockButton"))->click();
     QTRY_COMPARE(pages->currentIndex(), 0);
 
-    clearRecentBtn->click();
-    QTRY_COMPARE(recentList->count(), 0);
-    QVERIFY(!recentSection->isVisible());
+    emit recentMenu->aboutToShow();
+    recentMenu->findChild<QAction*>(QStringLiteral("actionClearRecentDatabases"))->trigger();
+    QVERIFY(!recentMenu->findChild<QAction*>(QStringLiteral("actionRecentDatabase_0")));
     QVERIFY(config()->get(Config::LastDatabases).toStringList().isEmpty());
 }
 
@@ -2392,7 +2385,6 @@ void TestModernGui::testUnlockErrorLayoutAndBusyState()
     m_window->show();
     QVERIFY(QTest::qWaitForWindowExposed(m_window.get()));
 
-    // Ensure Recent Databases is populated alongside the unlock form
     m_window->openDatabase(dbPath, QStringLiteral("disposable"));
     auto* pages = m_window->findChild<QStackedWidget*>();
     QVERIFY(pages);
@@ -2401,23 +2393,12 @@ void TestModernGui::testUnlockErrorLayoutAndBusyState()
     QTRY_COMPARE(pages->currentIndex(), 0);
 
     auto* unlockScroll = m_window->findChild<QScrollArea*>(QStringLiteral("unlockScroll"));
-    auto* recentSection = m_window->findChild<QWidget*>(QStringLiteral("unlockRecentSection"));
     auto* statusLabel = m_window->findChild<QLabel*>(QStringLiteral("unlockStatusLabel"));
-    auto* progress = m_window->findChild<QProgressBar*>(QStringLiteral("unlockProgressBar"));
     auto* useHwCheck = m_window->findChild<QCheckBox*>(QStringLiteral("unlockUseHardwareKey"));
     auto* hwCombo = m_window->findChild<QComboBox*>(QStringLiteral("unlockHardwareKeyCombo"));
     auto* hwRefresh = m_window->findChild<QPushButton*>(QStringLiteral("unlockRefreshHardwareKeys"));
-    auto* openBtn = m_window->findChild<QPushButton*>(QStringLiteral("openDatabaseButton"));
-    QPushButton* unlockBtn = nullptr;
-    for (auto* btn : unlockScroll->findChildren<QPushButton*>()) {
-        if (btn->text() == tr("Unlock")) {
-            unlockBtn = btn;
-            break;
-        }
-    }
-    QVERIFY(unlockScroll && recentSection && statusLabel && progress && useHwCheck && hwCombo && hwRefresh && openBtn
-            && unlockBtn);
-    QVERIFY(recentSection->isVisible());
+    auto* unlockBtn = m_window->findChild<QPushButton*>(QStringLiteral("unlockButton"));
+    QVERIFY(unlockScroll && statusLabel && useHwCheck && hwCombo && hwRefresh && unlockBtn);
 
     QLineEdit* pwEdit = nullptr;
     for (auto* edit : m_window->findChildren<QLineEdit*>()) {
@@ -2435,7 +2416,6 @@ void TestModernGui::testUnlockErrorLayoutAndBusyState()
     QCOMPARE(pages->currentIndex(), 0);
     QCOMPARE(statusLabel->property("role").toString(), QStringLiteral("errorText"));
     QVERIFY(!statusLabel->text().isEmpty());
-    QVERIFY(!progress->isVisible());
     QCOMPARE(pwEdit->text(), QStringLiteral("wrong-password"));
     QCOMPARE(pwEdit->selectedText(), QStringLiteral("wrong-password"));
 
@@ -2452,12 +2432,9 @@ void TestModernGui::testUnlockErrorLayoutAndBusyState()
     QVERIFY(card);
     const auto rectInCard = [card](const QWidget* w) { return QRect(w->mapTo(card, QPoint(0, 0)), w->size()); };
     const QRect useHwRect = rectInCard(useHwCheck);
-    const QRect hwComboRect = rectInCard(hwCombo);
     const QRect hwRefreshRect = rectInCard(hwRefresh);
     const QRect unlockBtnRect = rectInCard(unlockBtn);
-    const QRect openBtnRect = rectInCard(openBtn);
     const QRect statusRect = rectInCard(statusLabel);
-    const QRect recentRect = rectInCard(recentSection);
 
     // The list of keys only shows once there is one to choose
     QVERIFY(hwCombo->isHidden());
@@ -2465,9 +2442,6 @@ void TestModernGui::testUnlockErrorLayoutAndBusyState()
     QVERIFY(hwRefreshRect.bottom() < unlockBtnRect.top());
     QVERIFY(rectInCard(pwEdit).bottom() < statusRect.top());
     QVERIFY(statusRect.bottom() < useHwRect.top());
-    QVERIFY(openBtnRect.bottom() < recentRect.top());
-    QVERIFY(!statusRect.intersects(recentRect));
-    QVERIFY(statusRect.bottom() < recentRect.top());
     QCOMPARE(unlockScroll->horizontalScrollBar()->maximum(), 0);
 
     // One line for a typo, and however long another error is, nothing below it is cut off
@@ -2476,7 +2450,7 @@ void TestModernGui::testUnlockErrorLayoutAndBusyState()
     const auto shortText = statusLabel->text();
     statusLabel->setText(QStringLiteral("A long explanation of what went wrong with this file. ").repeated(5));
     QTRY_VERIFY(statusLabel->height() >= statusLabel->heightForWidth(statusLabel->width()));
-    QTRY_VERIFY(card->rect().contains(rectInCard(recentSection)));
+    QTRY_VERIFY(card->rect().contains(rectInCard(unlockBtn)));
     QVERIFY(rectInCard(statusLabel).bottom() < rectInCard(useHwCheck).top());
     statusLabel->setText(shortText);
 
@@ -6624,7 +6598,6 @@ void TestModernGui::testCustomFieldsAndRecentListsDelegateLayout()
             QVERIFY(!css.contains(QStringLiteral("customFieldsList::item")));
             QVERIFY(!css.contains(QStringLiteral("recentDatabasesList::item")));
             QVERIFY(css.contains(QStringLiteral("QFrame#customFieldsListFrame")));
-            QVERIFY(css.contains(QStringLiteral("QFrame#recentDatabasesFrame")));
         }
     }
 
@@ -6738,38 +6711,6 @@ void TestModernGui::testCustomFieldsAndRecentListsDelegateLayout()
     QApplication::processEvents();
     QCOMPARE(list->item(0)->text(), QStringLiteral("Renamed Custom Field Tooltip"));
     QCOMPARE(list->item(0)->toolTip(), QStringLiteral("Renamed Custom Field Tooltip"));
-
-    // 3. Recent Databases list on unlock page shares the same non-overlapping delegate & frame structure
-    lockWindow();
-    QTRY_COMPARE(pages->currentIndex(), 0);
-
-    auto* recentFrame = m_window->findChild<QFrame*>(QStringLiteral("recentDatabasesFrame"));
-    auto* recentList = m_window->findChild<QListWidget*>(QStringLiteral("recentDatabasesList"));
-    QVERIFY(recentFrame && recentList);
-    QCOMPARE(recentList->parentWidget(), recentFrame);
-    QCOMPARE(recentList->frameShape(), QFrame::NoFrame);
-    QVERIFY(recentList->viewport() && !recentList->viewport()->autoFillBackground());
-    QVERIFY(recentList->uniformItemSizes());
-    QVERIFY(recentList->spacing() >= 2);
-    QCOMPARE(recentList->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
-    QVERIFY(recentList->hasMouseTracking());
-    QVERIFY(recentList->viewport()->hasMouseTracking());
-    QVERIFY(recentList->itemDelegate() != nullptr);
-    QVERIFY(typeid(*recentList->itemDelegate()) != typeid(QStyledItemDelegate));
-    QCOMPARE(recentList->count(), 2);
-
-    recentList->setCurrentRow(0);
-    QApplication::processEvents();
-    QTest::mouseMove(recentList->viewport(), recentList->visualItemRect(recentList->item(1)).center());
-    QApplication::processEvents();
-
-    const QRect r0 = recentList->visualItemRect(recentList->item(0));
-    const QRect r1 = recentList->visualItemRect(recentList->item(1));
-    QVERIFY(r0.height() >= 44);
-    QVERIFY(r1.height() >= 44);
-    QVERIFY2(r0.bottom() < r1.top(),
-             qPrintable(
-                 QStringLiteral("Overlap between recent db row 0 (%1) and row 1 (%2)").arg(r0.bottom()).arg(r1.top())));
 }
 
 void TestModernGui::testRedesignedTypeTemplateSidebarAndWatchtower()
@@ -9379,7 +9320,7 @@ void TestModernGui::testPadlockAndCurtain()
 {
     m_window->openDatabase(createDisposableVault(QStringLiteral("padlock.kdbx")));
     auto* host = GuiFrontendHost::activeHost();
-    auto* padlock = m_window->findChild<QPushButton*>(QStringLiteral("unlockLockButton"));
+    auto* padlock = m_window->findChild<QPushButton*>(QStringLiteral("unlockButton"));
     QTRY_VERIFY(padlock && padlock->isVisible() && padlock->isEnabled());
     QLineEdit* password = nullptr;
     for (auto* edit : m_window->findChildren<QLineEdit*>()) {
@@ -9388,9 +9329,6 @@ void TestModernGui::testPadlockAndCurtain()
         }
     }
     QVERIFY(password);
-    const auto left = [this](QWidget* widget) { return widget->mapTo(m_window.get(), QPoint(0, 0)).x(); };
-    QVERIFY(left(padlock) >= left(password) + password->width());
-
     // A wrong password moves nothing
     const auto curtain = [this] { return m_window->findChild<QWidget*>(QStringLiteral("curtain")); };
     password->setText(QStringLiteral("wrong"));

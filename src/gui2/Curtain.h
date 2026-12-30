@@ -25,31 +25,35 @@
 #include <QWidget>
 
 // The page with the password as two doors in front of the vault: they part when it is unlocked and meet when it is
-// locked, with a padlock in the middle that opens and closes. Only pictures move, the real page is already in place.
+// locked, with the padlock of that page, which opens and closes. Only pictures move, the real page is already in place.
 class Curtain final : public QWidget
 {
     Q_OBJECT
 
 public:
     // Both start while the old page is still shown. "vault" is how the vault looked before it was locked.
-    static void open(QWidget* content);
-    static void close(QWidget* content, const QPixmap& vault);
-    static QPixmap picture(QWidget* content);
-    static bool isWanted(const QWidget* content);
+    static void open(QWidget* body);
+    static void close(QWidget* body, const QPixmap& vault);
+    static QPixmap picture(QWidget* body);
+    static bool isWanted(const QWidget* body);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     bool eventFilter(QObject* object, QEvent* event) override;
 
 private:
-    Curtain(QWidget* content, bool opening);
+    Curtain(QWidget* body, bool opening);
     void run();
+    void findPadlock();
 
-    QPointer<QWidget> m_content;
+    QPointer<QWidget> m_body;
     QPixmap m_doors;
     QPixmap m_vault;
     QVariantAnimation m_animation;
+    QPointF m_padlock;
+    qreal m_lifted = 0;
     bool m_opening;
+    bool m_away = false; // While a picture is taken of what is behind it
 };
 
 #endif // KEEPASSXC_GUI2_CURTAIN_H

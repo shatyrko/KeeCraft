@@ -65,6 +65,7 @@ class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
 class QMenu;
+class Padlock;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
@@ -110,6 +111,7 @@ private:
     void buildVaultMenu();
     void rebuildRecentDatabasesMenu();
     void refreshRecentDatabases();
+    void updatePadlock();
     void clearRecentDatabases();
     void pollHardwareKeys();
     void onHardwareKeysDetected(bool found);
@@ -512,17 +514,13 @@ private:
     QPixmap m_vaultPicture; // Only while it is being locked
     QPointer<QDialog> m_widgetNotice;
     QLabel* m_status = nullptr;
-    QProgressBar* m_unlockProgress = nullptr;
     QLineEdit* m_password = nullptr;
     QLineEdit* m_keyFile = nullptr;
     QPushButton* m_keyFileBrowseButton = nullptr;
     QCheckBox* m_useHardwareKey = nullptr;
     QComboBox* m_hardwareKeyCombo = nullptr;
     QPushButton* m_refreshHardwareKeys = nullptr;
-    QWidget* m_recentSection = nullptr;
-    QPushButton* m_clearRecentButton = nullptr;
     QPushButton* m_lockAllButton = nullptr;
-    QListWidget* m_recentList = nullptr;
     QPushButton* m_vaultMenuButton = nullptr;
     QMenu* m_vaultMenu = nullptr;
     QMenu* m_recentMenu = nullptr;
@@ -612,10 +610,7 @@ private:
     QAction* m_updateAction = nullptr;
     QPushButton* m_generatorButton = nullptr;
     QPushButton* m_settingsButton = nullptr;
-    QPushButton* m_openButton = nullptr;
-    QPushButton* m_newDatabaseButton = nullptr;
-    QPushButton* m_unlockButton = nullptr;
-    QPushButton* m_unlockLockButton = nullptr;
+    Padlock* m_unlockButton = nullptr;
     QLabel* m_unlockTitle = nullptr;
     QPushButton* m_lockButton = nullptr;
     QPushButton* m_saveButton = nullptr;

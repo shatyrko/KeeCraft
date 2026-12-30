@@ -608,12 +608,12 @@ namespace ModernTheme
                 padding: 0px;
                 outline: 0;
             }
-            QFrame#customFieldsListFrame, QFrame#recentDatabasesFrame {
+            QFrame#customFieldsListFrame {
                 background: %6;
                 border: 1px solid %7;
                 border-radius: 8px;
             }
-            QListWidget#customFieldsList, QListWidget#recentDatabasesList {
+            QListWidget#customFieldsList {
                 background: transparent;
                 color: %2;
                 border: none;
@@ -901,14 +901,14 @@ namespace ModernTheme
                 background: %10;
                 border-color: %18;
             }
-            QProgressBar#totpProgressBar, QProgressBar#strengthProgressBar, QProgressBar#unlockProgressBar,
+            QProgressBar#totpProgressBar, QProgressBar#strengthProgressBar,
             QProgressBar#quickUnlockProgressBar {
                 background: %9;
                 border: none;
                 border-radius: 3px;
             }
             QProgressBar#totpProgressBar::chunk, QProgressBar#strengthProgressBar::chunk,
-            QProgressBar#unlockProgressBar::chunk, QProgressBar#quickUnlockProgressBar::chunk {
+            QProgressBar#quickUnlockProgressBar::chunk {
                 background: %12;
                 border-radius: 3px;
             }
@@ -1716,16 +1716,6 @@ namespace ModernTheme
                 border: none;
                 padding: 0px;
             }
-            QPushButton#unlockLockButton[role="iconAction"] {
-                background: %12;
-                border-radius: 17px;
-            }
-            QPushButton#unlockLockButton[role="iconAction"]:hover {
-                background: %13;
-            }
-            QPushButton#unlockLockButton[role="iconAction"]:disabled {
-                background: %1;
-            }
             QPushButton#lockButton[role="iconAction"] {
                 background: %10;
             }
@@ -1781,9 +1771,7 @@ namespace ModernTheme
                      c.cardBorder.name(QColor::HexArgb),
                      c.dark ? QStringLiteral("dark") : QStringLiteral("light"))
                 .arg(blend(c.dangerText, c.cardBg, c.dark ? 0.20 : 0.12).name(),
-                     blend(c.dangerText, c.cardBg, c.dark ? 0.36 : 0.24).name(),
-                     blend(c.strengthExcellent, c.cardBg, c.dark ? 0.20 : 0.14).name(),
-                     blend(c.strengthExcellent, c.cardBg, c.dark ? 0.36 : 0.26).name());
+                     blend(c.dangerText, c.cardBg, c.dark ? 0.36 : 0.24).name());
 
         const QString templateCss =
             QStringLiteral(
@@ -1968,15 +1956,12 @@ namespace ModernTheme
             QDialog[onGlass="true"], QDialog#modernDialog[onGlass="true"] { background: transparent; }
             QMenu { background: transparent; border: 1px solid transparent; border-radius: 12px; }
             QMenu::item { border-radius: 7px; }
-            QMenu::item:selected { background: %4; }
-            QFrame#toast { background: %5; }
+            QMenu::item:selected { background: %2; }
+            QFrame#toast { background: %3; }
             QFrame#vaultBar { background: transparent; border: 1px solid transparent; }
-            QFrame#recentDatabasesFrame { background: %2; border: 1px solid %3; }
             QLineEdit#searchLineEdit { padding: 5px 10px; }
         )")
                       .arg(c.primaryText.name(),
-                           c.dark ? QStringLiteral("rgba(0,0,0,0.26)") : QStringLiteral("rgba(255,255,255,0.55)"),
-                           c.dark ? QStringLiteral("rgba(255,255,255,0.24)") : QStringLiteral("rgba(0,0,0,0.16)"),
                            c.dark ? QStringLiteral("rgba(255,255,255,0.10)") : QStringLiteral("rgba(0,0,0,0.07)"),
                            c.dark ? QStringLiteral("rgba(30,30,38,0.94)") : QStringLiteral("rgba(255,255,255,0.94)"));
 

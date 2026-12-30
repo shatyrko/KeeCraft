@@ -33,6 +33,7 @@
 #include "ModernFrontend.h"
 #include "ModernTheme.h"
 #include "NotePanel.h"
+#include "Padlock.h"
 #include "PasswordGeneratorPanel.h"
 #include "Popups.h"
 #include "QuickUnlockDialog.h"
@@ -569,15 +570,6 @@ namespace
         return entry.groupName;
     }
 
-    QColor blendColor(const QColor& a, const QColor& b, qreal weightA)
-    {
-        const qreal t = std::clamp(weightA, 0.0, 1.0);
-        return QColor::fromRgbF(a.redF() * t + b.redF() * (1.0 - t),
-                                a.greenF() * t + b.greenF() * (1.0 - t),
-                                a.blueF() * t + b.blueF() * (1.0 - t),
-                                a.alphaF() * t + b.alphaF() * (1.0 - t));
-    }
-
     QPixmap tintPixmapMonochrome(const QPixmap& src, const QColor& color)
     {
         if (src.isNull()) {
@@ -705,92 +697,6 @@ namespace
         }
         return icon;
     }
-
-    class RecentDatabaseListDelegate final : public QStyledItemDelegate
-    {
-    public:
-        explicit RecentDatabaseListDelegate(QObject* parent = nullptr)
-            : QStyledItemDelegate(parent)
-        {
-        }
-
-        void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
-        {
-            painter->save();
-            painter->setRenderHint(QPainter::Antialiasing, true);
-
-            const auto c = ModernTheme::colors(QApplication::palette());
-            const bool selected = option.state.testFlag(QStyle::State_Selected);
-            const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
-            const QRect pillRect = option.rect.adjusted(2, 1, -2, -1);
-
-            if (selected) {
-                const auto fill =
-                    option.state.testFlag(QStyle::State_Active) ? c.accent : blendColor(c.accent, c.paneBg, 0.72);
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(fill);
-                painter->drawRoundedRect(pillRect, ModernTheme::RadiusControl, ModernTheme::RadiusControl);
-            } else if (hovered) {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(c.hoverBg);
-                painter->drawRoundedRect(pillRect, ModernTheme::RadiusControl, ModernTheme::RadiusControl);
-            }
-
-            const QRect contentRect = pillRect.adjusted(8, 5, -8, -5);
-            int textLeft = contentRect.left();
-
-            const auto icon = index.data(Qt::DecorationRole).value<QIcon>();
-            if (!icon.isNull()) {
-                const QSize iconSize(18, 18);
-                const QRect iconRect(
-                    textLeft, contentRect.center().y() - iconSize.height() / 2, iconSize.width(), iconSize.height());
-                icon.paint(painter, iconRect, Qt::AlignCenter, selected ? QIcon::Selected : QIcon::Normal);
-                textLeft += iconSize.width() + 8;
-            }
-
-            const QString display = index.data(Qt::DisplayRole).toString();
-            const int nl = display.indexOf(QLatin1Char('\n'));
-            const QString title = nl >= 0 ? display.left(nl) : display;
-            const QString subtitle = nl >= 0 ? display.mid(nl + 1) : index.data(Qt::UserRole).toString();
-
-            const int textWidth = std::max(0, contentRect.right() - textLeft);
-            auto titleFont = option.font;
-            titleFont.setWeight(QFont::DemiBold);
-            auto subFont = option.font;
-            subFont.setPointSizeF(std::max(7.5, subFont.pointSizeF() - 0.8));
-
-            const QFontMetrics titleFm(titleFont);
-            const QFontMetrics subFm(subFont);
-            const int totalTextH = subtitle.isEmpty() ? titleFm.height() : (titleFm.height() + subFm.height() + 2);
-            const int topY = contentRect.center().y() - totalTextH / 2;
-
-            painter->setFont(titleFont);
-            painter->setPen(selected ? c.accentText : c.primaryText);
-            const QRect titleRect(textLeft, topY, textWidth, titleFm.height());
-            painter->drawText(
-                titleRect, Qt::AlignLeft | Qt::AlignVCenter, titleFm.elidedText(title, Qt::ElideRight, textWidth));
-
-            if (!subtitle.isEmpty()) {
-                painter->setFont(subFont);
-                painter->setPen(selected ? blendColor(c.accentText, c.accent, 0.82) : c.infoText);
-                const QRect subRect(textLeft, titleRect.bottom() + 2, textWidth, subFm.height());
-                painter->drawText(
-                    subRect, Qt::AlignLeft | Qt::AlignVCenter, subFm.elidedText(subtitle, Qt::ElideMiddle, textWidth));
-            }
-
-            painter->restore();
-        }
-
-        QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& /*index*/) const override
-        {
-            auto titleFont = option.font;
-            titleFont.setWeight(QFont::DemiBold);
-            auto subFont = option.font;
-            subFont.setPointSizeF(std::max(7.5, subFont.pointSizeF() - 0.8));
-            const int height = std::max(44, QFontMetrics(titleFont).height() + QFontMetrics(subFont).height() + 14);
-            return QSize(option.rect.width(), height);
-        }
-    };
 
     class EntryDragListWidget final : public QListWidget
     {
@@ -1196,8 +1102,6 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
             &QShortcut::activated,
             this,
             &ModernWindow::openApplicationSettings);
-    connect(m_openButton, &QPushButton::clicked, this, &ModernWindow::chooseDatabase);
-    connect(m_newDatabaseButton, &QPushButton::clicked, this, &ModernWindow::createNewDatabase);
     connect(new QShortcut(QKeySequence::Open, this), &QShortcut::activated, this, &ModernWindow::chooseDatabase);
     connect(m_lockButton, &QPushButton::clicked, this, &ModernWindow::lock);
     connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_L), this), &QShortcut::activated, this, &ModernWindow::lock);
@@ -3180,11 +3084,7 @@ void ModernWindow::updateActionIcons()
                                                       m_lockButton->iconSize(),
                                                       ModernTheme::colors(QApplication::palette()).dangerText));
     }
-    if (m_unlockLockButton) {
-        m_unlockLockButton->setIcon(
-            ModernTheme::tintedIcon(icons()->icon(QStringLiteral("lock-open")),
-                                    m_unlockLockButton->iconSize(),
-                                    ModernTheme::colors(QApplication::palette()).strengthExcellent));
+    if (m_vaultSwitchButton) {
         m_vaultSwitchButton->setIcon(ModernTheme::chevron(false));
     }
     if (m_searchAction) {
@@ -3350,8 +3250,6 @@ QWidget* ModernWindow::createUnlockPage()
     m_unlockTitle->setProperty("role", QStringLiteral("entryTitle"));
     m_unlockTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     cardLayout->addWidget(m_unlockTitle);
-    cardLayout->addWidget(
-        label(tr("Enter your master password or key file to unlock this vault."), card, QStringLiteral("infoText")));
 
     const auto addFieldGroup = [card, cardLayout](const QString& titleText, QWidget* fieldWidget) {
         auto* box = new QVBoxLayout;
@@ -3418,92 +3316,25 @@ QWidget* ModernWindow::createUnlockPage()
     hwBox->addLayout(hwRow);
     hwBox->addWidget(m_hardwareKeyCombo);
 
-    m_unlockButton = new QPushButton(tr("Unlock"), card);
-    m_unlockButton->setProperty("role", QStringLiteral("primaryAction"));
-    m_unlockButton->setFixedHeight(38);
-    m_unlockButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_unlockProgress = new QProgressBar(card);
-    m_unlockProgress->setObjectName(QStringLiteral("unlockProgressBar"));
-    m_unlockProgress->setRange(0, 0);
-    m_unlockProgress->setTextVisible(false);
-    m_unlockProgress->setFixedHeight(4);
-    m_unlockProgress->setVisible(false);
+    m_unlockButton = new Padlock(card);
+    m_unlockButton->setAccessibleName(tr("Unlock"));
+    m_unlockButton->setToolTip(tr("Unlock (Enter)"));
 
-    m_unlockLockButton = iconButton(tr("Unlock"), card);
-    m_unlockLockButton->setObjectName(QStringLiteral("unlockLockButton"));
-    m_unlockLockButton->setFixedSize(34, 34);
-    auto* passwordRow = new QHBoxLayout;
-    passwordRow->setSpacing(8);
-    passwordRow->addWidget(m_password, 1);
-    passwordRow->addWidget(m_unlockLockButton);
-    connect(m_unlockLockButton, &QPushButton::clicked, m_unlockButton, &QPushButton::click);
-    addFieldLayout(tr("Password"), passwordRow);
-    cardLayout->addWidget(m_status);
-    addFieldLayout(tr("Key file"), keyRow);
-    cardLayout->addLayout(hwBox);
-    cardLayout->addWidget(m_unlockButton);
-    cardLayout->addWidget(m_unlockProgress);
-
-    auto* cardActions = new QHBoxLayout;
-    cardActions->setSpacing(8);
-    m_openButton = new QPushButton(tr("Open database…"), card);
-    m_openButton->setObjectName(QStringLiteral("openDatabaseButton"));
-    m_openButton->setProperty("role", QStringLiteral("subtleAction"));
-    m_openButton->setFixedHeight(34);
-    m_openButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    m_newDatabaseButton = new QPushButton(tr("New database…"), card);
-    m_newDatabaseButton->setObjectName(QStringLiteral("newDatabaseButton"));
-    m_newDatabaseButton->setProperty("role", QStringLiteral("subtleAction"));
-    m_newDatabaseButton->setFixedHeight(34);
-    m_newDatabaseButton->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    cardActions->addWidget(m_openButton, 1);
-    cardActions->addWidget(m_newDatabaseButton, 1);
-    cardLayout->addLayout(cardActions);
-
-    m_recentSection = new QWidget(card);
-    m_recentSection->setObjectName(QStringLiteral("unlockRecentSection"));
-    auto* recentLayout = new QVBoxLayout(m_recentSection);
-    recentLayout->setContentsMargins(0, 4, 0, 0);
-    recentLayout->setSpacing(6);
-
-    auto* recentHeader = new QHBoxLayout;
-    recentHeader->addWidget(label(tr("Recent databases"), m_recentSection, QStringLiteral("sectionHeader")), 1);
-    m_clearRecentButton = new QPushButton(tr("Clear"), m_recentSection);
-    m_clearRecentButton->setObjectName(QStringLiteral("unlockClearRecentButton"));
-    m_clearRecentButton->setProperty("role", QStringLiteral("linkAction"));
-    m_lockAllButton = new QPushButton(tr("Lock all"), m_recentSection);
+    // Only while another vault is still open
+    m_lockAllButton = new QPushButton(tr("Lock all"), card);
     m_lockAllButton->setObjectName(QStringLiteral("unlockLockAllButton"));
     m_lockAllButton->setProperty("role", QStringLiteral("linkAction"));
     m_lockAllButton->setToolTip(tr("Lock the vaults that are still open (Ctrl+L)"));
     m_lockAllButton->hide();
     connect(m_lockAllButton, &QPushButton::clicked, this, &ModernWindow::lock);
-    recentHeader->addWidget(m_lockAllButton);
-    recentHeader->addSpacing(10);
-    recentHeader->addWidget(m_clearRecentButton);
-    recentLayout->addLayout(recentHeader);
 
-    auto* recentFrame = new QFrame(m_recentSection);
-    recentFrame->setObjectName(QStringLiteral("recentDatabasesFrame"));
-    recentFrame->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    auto* recentFrameLayout = new QVBoxLayout(recentFrame);
-    recentFrameLayout->setContentsMargins(4, 4, 4, 4);
-    recentFrameLayout->setSpacing(0);
-
-    m_recentList = new QListWidget(recentFrame);
-    m_recentList->setObjectName(QStringLiteral("recentDatabasesList"));
-    m_recentList->setFrameShape(QFrame::NoFrame);
-    m_recentList->viewport()->setAutoFillBackground(false);
-    m_recentList->setItemDelegate(new RecentDatabaseListDelegate(m_recentList));
-    m_recentList->setUniformItemSizes(true);
-    m_recentList->setSpacing(2);
-    m_recentList->setMouseTracking(true);
-    m_recentList->viewport()->setMouseTracking(true);
-    m_recentList->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_recentList->setTextElideMode(Qt::ElideMiddle);
-    recentFrameLayout->addWidget(m_recentList);
-    recentLayout->addWidget(recentFrame);
-    m_recentSection->setVisible(false);
-    cardLayout->addWidget(m_recentSection);
+    addFieldGroup(tr("Password"), m_password);
+    cardLayout->addWidget(m_status);
+    addFieldLayout(tr("Key file"), keyRow);
+    cardLayout->addLayout(hwBox);
+    cardLayout->addSpacing(4);
+    cardLayout->addWidget(m_unlockButton, 0, Qt::AlignHCenter);
+    cardLayout->addWidget(m_lockAllButton, 0, Qt::AlignHCenter);
 
     // Not an alignment: the height of wrapped text would then be worked out for the width of the whole page
     auto* cardRow = new QHBoxLayout;
@@ -3521,6 +3352,9 @@ QWidget* ModernWindow::createUnlockPage()
     scroll->setWidget(page);
 
     connect(m_password, &QLineEdit::returnPressed, m_unlockButton, &QPushButton::click);
+    connect(m_password, &QLineEdit::textChanged, this, &ModernWindow::updatePadlock);
+    connect(m_keyFile, &QLineEdit::textChanged, this, &ModernWindow::updatePadlock);
+    connect(m_useHardwareKey, &QCheckBox::toggled, this, &ModernWindow::updatePadlock);
     connect(m_unlockButton, &QPushButton::clicked, this, [this] { unlock(m_password->text()); });
     connect(m_keyFileBrowseButton, &QPushButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(this, tr("Select key file"));
@@ -3536,16 +3370,6 @@ QWidget* ModernWindow::createUnlockPage()
         }
     });
     connect(m_refreshHardwareKeys, &QPushButton::clicked, this, &ModernWindow::pollHardwareKeys);
-    connect(m_clearRecentButton, &QPushButton::clicked, this, &ModernWindow::clearRecentDatabases);
-    connect(m_recentList, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        if (!item || m_unlocking) {
-            return;
-        }
-        const auto dbPath = item->data(Qt::UserRole).toString();
-        if (!dbPath.isEmpty()) {
-            openDatabase(dbPath);
-        }
-    });
     auto* escapeUnlockShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), scroll);
     escapeUnlockShortcut->setContext(Qt::WidgetWithChildrenShortcut);
     connect(escapeUnlockShortcut, &QShortcut::activated, this, [this] {
@@ -4263,6 +4087,7 @@ void ModernWindow::rebuildRecentDatabasesMenu()
             ModernTheme::plainActionText(QStringLiteral("%1 — %2").arg(ModernTheme::vaultName(dbPath), dbPath)));
         action->setObjectName(QStringLiteral("actionRecentDatabase_%1").arg(i));
         action->setToolTip(ModernTheme::plainToolTip(dbPath));
+        action->setIcon(vaultIcon(dbPath));
         connect(action, &QAction::triggered, this, [this, dbPath] { openDatabase(dbPath); });
     }
     m_recentMenu->addSeparator();
@@ -4272,31 +4097,10 @@ void ModernWindow::rebuildRecentDatabasesMenu()
 
 void ModernWindow::refreshRecentDatabases()
 {
-    if (!m_recentList || !m_recentSection) {
+    if (!m_lockAllButton) {
         return;
     }
-    const QSignalBlocker blocker(m_recentList);
-    m_recentList->clear();
-
-    const auto existing = knownVaults();
-
-    for (const auto& dbPath : existing) {
-        auto* item =
-            new QListWidgetItem(QStringLiteral("%1\n%2").arg(ModernTheme::vaultName(dbPath), dbPath), m_recentList);
-        item->setData(Qt::UserRole, dbPath);
-        item->setToolTip(ModernTheme::plainToolTip(dbPath));
-        item->setIcon(vaultIcon(dbPath));
-        if (openVault(dbPath)) {
-            item->setToolTip(tr("Unlocked. Opens without the password."));
-        }
-    }
     m_lockAllButton->setVisible(!m_openVaults.isEmpty());
-    // As tall as its rows, up to three of them
-    if (const auto rows = std::min<qsizetype>(existing.size(), 3); rows > 0) {
-        const int rowHeight = m_recentList->sizeHintForRow(0) + 2 * m_recentList->spacing();
-        m_recentList->parentWidget()->setFixedHeight(static_cast<int>(rows) * rowHeight + 10);
-    }
-    m_recentSection->setVisible(!existing.isEmpty());
     updateVaultSwitch();
 }
 
@@ -4435,24 +4239,15 @@ void ModernWindow::setUnlockBusy(bool busy)
     }
     if (m_unlockButton) {
         m_unlockButton->setEnabled(interactive);
-        m_unlockButton->setText(busy ? tr("Unlocking…") : tr("Unlock"));
-        m_unlockLockButton->setEnabled(interactive);
+        m_unlockButton->setBusy(busy);
     }
-    if (m_openButton) {
-        m_openButton->setEnabled(!busy);
-    }
-    if (m_newDatabaseButton) {
-        m_newDatabaseButton->setEnabled(!busy);
-    }
-    if (m_recentList) {
-        m_recentList->setEnabled(!busy);
-    }
-    if (m_clearRecentButton) {
-        m_clearRecentButton->setEnabled(!busy);
-    }
-    if (m_unlockProgress) {
-        m_unlockProgress->setVisible(busy);
-    }
+}
+
+// Green as soon as there is something to unlock with
+void ModernWindow::updatePadlock()
+{
+    m_unlockButton->setReady(!m_password->text().isEmpty() || !m_keyFile->text().isEmpty()
+                             || m_useHardwareKey->isChecked());
 }
 
 void ModernWindow::saveLastDatabase()
@@ -4593,7 +4388,10 @@ bool ModernWindow::unlockWithCredentials(const QString& password,
 
     m_unlocking = true;
     setUnlockBusy(true);
-    setUnlockStatus(tr("Unlocking database…"), false);
+    // The padlock shows that it works. A line of text would only make the page jump.
+    if (!m_status->isHidden()) {
+        setUnlockStatus(tr("Unlocking database…"), false);
+    }
     if (fromQuickDialog && m_quickUnlockDialog) {
         m_quickUnlockDialog->setBusy(true, tr("Unlocking database…"));
     }
@@ -4618,6 +4416,7 @@ bool ModernWindow::unlockWithCredentials(const QString& password,
             error = tr("Wrong password or key file. Please try again.");
         }
         setUnlockStatus(error, true);
+        m_unlockButton->refuse();
         m_status->setToolTip(typo ? details : QString());
         if (fromQuickDialog && m_quickUnlockDialog) {
             m_quickUnlockDialog->setError(error);
@@ -4962,8 +4761,8 @@ void ModernWindow::lock()
 void ModernWindow::lockCurrentVault()
 {
     LargeTypeView::closeAll();
-    if (m_session->isUnlocked() && Curtain::isWanted(m_pages)) {
-        m_vaultPicture = Curtain::picture(m_pages);
+    if (m_session->isUnlocked() && Curtain::isWanted(m_body)) {
+        m_vaultPicture = Curtain::picture(m_body);
     }
     // Keep what was typed: the draft becomes part of the database, which is saved or copied below.
     const bool hadDraft = m_editor && m_editor->isDirty();
@@ -5031,8 +4830,8 @@ void ModernWindow::lockCurrentVault()
 // Ends the current session before another database takes its place. Applies the same cleanup as lock().
 void ModernWindow::closeCurrentDatabase(bool keepOpen)
 {
-    if (m_session->isUnlocked() && Curtain::isWanted(m_pages)) {
-        m_vaultPicture = Curtain::picture(m_pages);
+    if (m_session->isUnlocked() && Curtain::isWanted(m_body)) {
+        m_vaultPicture = Curtain::picture(m_body);
     }
     m_password->clear();
     clipboard()->clearCopiedText();
@@ -7086,7 +6885,7 @@ void ModernWindow::updateSession(bool unlocked)
     updateSaveAction();
     refreshRemoteSyncContext();
     if (m_pages->currentIndex() != (unlocked ? 1 : 0)) {
-        unlocked ? Curtain::open(m_pages) : Curtain::close(m_pages, m_vaultPicture);
+        unlocked ? Curtain::open(m_body) : Curtain::close(m_body, m_vaultPicture);
     }
     m_vaultPicture = {};
     m_pages->setCurrentIndex(unlocked ? 1 : 0);
