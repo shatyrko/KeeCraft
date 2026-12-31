@@ -523,6 +523,7 @@ private slots:
     void testSortButton();
     void testNumberStepper();
     void testListFadesBehindItsHeader();
+    void testArrowKeysStepOverSectionTitles();
     void testDragEntriesToFoldersAndTags();
     void testWindowWithoutTitleBar();
     void testSidebarSymmetryAndPaneMargins();
@@ -931,6 +932,22 @@ void TestModernGui::testLiveTotpAndLockClearsClipboard()
     auto* totpCopy = m_window->findChild<QPushButton*>(QStringLiteral("viewTotpCopy"));
     auto* lockButton = m_window->findChild<QPushButton*>(QStringLiteral("lockButton"));
     QVERIFY(totpCode && totpCopy && lockButton);
+    // The name, the code and the seconds stand on one line
+    auto* seconds = m_window->findChild<QProgressBar*>(QStringLiteral("totpProgressBar"));
+    QVERIFY(seconds);
+    const QLabel* totpName = nullptr;
+    for (const auto* label : totpCode->parentWidget()->findChildren<QLabel*>()) {
+        if (label->text() == QStringLiteral("One-time password")) {
+            totpName = label;
+        }
+    }
+    QVERIFY(totpName);
+    const auto lineOf = [this](const QLabel* label) {
+        return label->mapTo(m_window.get(), QPoint(0, label->contentsMargins().top() + label->fontMetrics().ascent()))
+            .y();
+    };
+    QTRY_COMPARE(lineOf(totpName), lineOf(totpCode));
+    QCOMPARE(seconds->mapTo(m_window.get(), QPoint(0, seconds->property("line").toInt())).y(), lineOf(totpCode));
 
     QCOMPARE(totpCode->text(), QStringLiteral("287 082"));
     totpCopy->click();
@@ -10977,6 +10994,40 @@ void TestModernGui::testListFadesBehindItsHeader()
     view.verticalScrollBar()->setValue(row * 5);
     drop.paintAbove(painter, row * 2);
     QCOMPARE(painted, QStringList({QStringLiteral("4"), QStringLiteral("3")}));
+}
+
+void TestModernGui::testArrowKeysStepOverSectionTitles()
+{
+    const auto path = createDisposableVault(QStringLiteral("arrows.kdbx"));
+    m_window->openDatabase(path, QStringLiteral("disposable"));
+    auto* groups = m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"));
+    QVERIFY(groups);
+    const auto title = [](const QModelIndex& index) {
+        return index.data(ModernTheme::KindRole).toInt() == static_cast<int>(ModernTheme::SidebarKind::SectionHeader);
+    };
+    int rows = 0;
+    int titles = 0;
+    QModelIndex last;
+    for (auto index = groups->model()->index(0, 0); index.isValid(); index = groups->indexBelow(index)) {
+        ++(title(index) ? titles : rows);
+        if (!title(index)) {
+            last = index;
+        }
+    }
+    QVERIFY(rows > 3);
+    QVERIFY(titles > 1);
+    const auto lastName = last.data().toString();
+    groups->setCurrentItem(groups->topLevelItem(0));
+    // Down through all of them and back. Something is always selected.
+    for (const auto key : {Qt::Key_Down, Qt::Key_Up}) {
+        for (int i = 1; i < rows; ++i) {
+            QTest::keyClick(groups, key);
+            QVERIFY(!title(groups->currentIndex()));
+            QVERIFY(groups->selectionModel()->isSelected(groups->currentIndex()));
+        }
+        QCOMPARE(groups->currentIndex().data().toString(),
+                 key == Qt::Key_Down ? lastName : groups->topLevelItem(0)->text(0));
+    }
 }
 
 void TestModernGui::testDragEntriesToFoldersAndTags()

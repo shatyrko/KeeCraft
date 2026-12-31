@@ -21,6 +21,7 @@
 
 #include <QAbstractItemView>
 #include <QElapsedTimer>
+#include <QEvent>
 #include <QImage>
 #include <QPersistentModelIndex>
 #include <QPixmap>
@@ -112,7 +113,16 @@ public:
     // The rows that have scrolled out above the view, up to this height. The painter counts like the view.
     void paintAbove(QPainter& painter, int height);
 
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
+    bool event(QEvent* event) override;
+
 private:
+    static constexpr auto AfterKey = QEvent::Type(QEvent::User + 71);
+
+    void follow();
+    void start();
+    bool animates() const;
     QModelIndex held() const;
     QRectF place() const;
     void tick();
@@ -129,6 +139,16 @@ private:
     qreal m_offset = 0;
     qreal m_speed = 0;
     bool m_inside = false;
+    qreal m_left = 0; // Seconds at an even speed
+    // While a key is held the view glides, too
+    QElapsedTimer m_sinceKey;
+    qreal m_pace = 0.04; // Seconds from one step to the next
+    bool m_repeated = false;
+    bool m_scrolling = false;
+    qreal m_scroll = 0;
+    int m_scrollBefore = 0;
+    int m_scrollSet = 0;
+    int m_scrollTarget = 0;
 };
 
 #endif // KEEPASSXC_GUI2_GLASS_H

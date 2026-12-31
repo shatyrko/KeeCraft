@@ -31,7 +31,10 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QEvent>
+#include <QItemSelectionModel>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
@@ -40,6 +43,7 @@
 #include <QPlatformSurfaceEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScrollBar>
 #include <QSet>
 #include <QStyle>
 #include <QTreeView>
@@ -47,6 +51,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #ifdef KPXC_GLASS
@@ -1028,6 +1033,12 @@ GlassDrop::GlassDrop(QAbstractItemView* view, qreal radius, RowPainter paintRow)
     m_timer.setInterval(7);
     connect(&m_timer, &QTimer::timeout, this, [this] { tick(); });
     view->setProperty("glassDrop", QVariant::fromValue<QObject*>(this));
+    view->installEventFilter(this);
+    view->viewport()->installEventFilter(this);
+    // All of it: the way there is longer than the two rows
+    const auto again = [view] { view->viewport()->update(); };
+    connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this, again);
+    connect(view->selectionModel(), &QItemSelectionModel::selectionChanged, this, again);
 }
 
 GlassDrop* GlassDrop::of(const QWidget* view)
@@ -1038,7 +1049,10 @@ GlassDrop* GlassDrop::of(const QWidget* view)
 void GlassDrop::settle()
 {
     m_timer.stop();
-    m_offset = m_speed = 0;
+    if (std::exchange(m_scrolling, false)) {
+        m_view->verticalScrollBar()->setValue(m_scrollTarget);
+    }
+    m_offset = m_speed = m_left = 0;
     m_index = held();
     m_last = place();
 }
@@ -1061,7 +1075,7 @@ QRectF GlassDrop::place() const
     const qreal stretch = std::min(10.0, std::abs(m_speed) * 0.006);
     return QRectF(row)
         .adjusted(0, 1, 0, -1)
-        .translated(0, m_offset)
+        .translated(0, m_offset + (m_scrolling ? m_scrollSet - m_scroll : 0)) // The view only scrolls in whole units
         .adjusted(stretch * 0.15, -stretch, -stretch * 0.15, stretch);
 }
 
@@ -1080,18 +1094,129 @@ bool GlassDrop::prepare(QPainter* painter, const QModelIndex& index) const
     return index != held();
 }
 
+// Before anything is painted: the rows leave out the place where the drop is
+void GlassDrop::follow()
+{
+    const auto index = held();
+    if (QModelIndex(m_index) == index) {
+        return;
+    }
+    const bool glide = m_index.isValid() && index.isValid() && !m_last.isEmpty();
+    const auto left = QRectF(glide ? m_view->visualRect(m_index) : QRect());
+    const qreal from = left.isEmpty() ? m_last.center().y() : left.center().y() + m_offset;
+    m_index = index;
+    const auto row = QRectF(index.isValid() ? m_view->visualRect(index) : QRect());
+    if (!glide || row.isEmpty()) {
+        return;
+    }
+    const qreal far = m_view->viewport()->height();
+    m_offset = std::clamp(from - row.center().y(), -far, far);
+    if (std::abs(m_offset) <= 1 || !animates()) {
+        m_offset = 0;
+        return;
+    }
+    if (m_repeated) {
+        m_left = 1.5 * m_pace;
+        m_speed = 0;
+    }
+    start();
+}
+
+void GlassDrop::start()
+{
+    if (!m_timer.isActive()) {
+        m_clock.start();
+        m_timer.start();
+    }
+    m_view->viewport()->update();
+}
+
+bool GlassDrop::animates() const
+{
+    return m_view->isVisible() && m_view->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, m_view);
+}
+
+bool GlassDrop::eventFilter(QObject* object, QEvent* event)
+{
+    if (!Glass::on()) {
+        return false;
+    }
+    if (object == m_view->viewport()) {
+        if (event->type() == QEvent::Paint) {
+            follow();
+        }
+    } else if (event->type() == QEvent::KeyPress) {
+        m_repeated = static_cast<QKeyEvent*>(event)->isAutoRepeat();
+        if (m_repeated && m_sinceKey.isValid()) {
+            m_pace = 0.7 * m_pace + 0.3 * std::clamp(m_sinceKey.elapsed() / 1000.0, 0.01, 0.08);
+        } else {
+            m_pace = 0.04;
+        }
+        m_sinceKey.start();
+        m_scrollBefore = m_view->verticalScrollBar()->value();
+        // As soon as the view has done what the key says, and before it is painted
+        QCoreApplication::postEvent(this, new QEvent(AfterKey), Qt::HighEventPriority);
+    }
+    return false;
+}
+
+bool GlassDrop::event(QEvent* event)
+{
+    if (event->type() != AfterKey) {
+        return QObject::event(event);
+    }
+    auto* bar = m_view->verticalScrollBar();
+    const int target = bar->value();
+    if (target != m_scrollBefore && Glass::on() && animates()) {
+        // The view has jumped there. It goes back and glides instead.
+        if (!m_scrolling) {
+            m_scroll = m_scrollBefore;
+        }
+        m_scrolling = true;
+        m_scrollTarget = target;
+        m_scrollSet = m_scrollBefore;
+        bar->setValue(m_scrollBefore);
+        m_left = m_repeated ? 1.5 * m_pace : 0.1;
+        m_speed = 0;
+        start();
+    } else if (m_scrolling && target == m_scrollSet && held().isValid()
+               && m_view->viewport()->rect().contains(m_view->visualRect(held()))) {
+        m_scrolling = false; // The other direction, and the row is already there
+    }
+    follow();
+    m_repeated = false;
+    return true;
+}
+
 void GlassDrop::tick()
 {
     const qreal step = std::min(0.03, m_clock.restart() / 1000.0);
-    // A spring that swings a little past the row
-    constexpr qreal Stiffness = 700;
-    constexpr qreal Damping = 40;
-    for (int i = 0; i < 4; ++i) {
-        m_speed += (-Stiffness * m_offset - Damping * m_speed) * step / 4;
-        m_offset += m_speed * step / 4;
+    auto* bar = m_view->verticalScrollBar();
+    if (m_scrolling && bar->value() != m_scrollSet) {
+        m_scrolling = false; // Somebody else scrolls
     }
-    if (std::abs(m_offset) < 0.3 && std::abs(m_speed) < 8) {
-        m_offset = m_speed = 0;
+    if (m_left > 0) {
+        // A held key: at an even speed, or each step would be seen as a jerk
+        const qreal share = std::min(1.0, step / m_left);
+        m_left -= step;
+        m_offset -= m_offset * share;
+        if (m_scrolling) {
+            m_scroll += (m_scrollTarget - m_scroll) * share;
+            m_scrollSet = qRound(m_scroll);
+            bar->setValue(m_scrollSet);
+            m_scrolling = share < 1;
+        }
+    } else {
+        // A spring that swings a little past the row
+        constexpr qreal Stiffness = 700;
+        constexpr qreal Damping = 40;
+        for (int i = 0; i < 4; ++i) {
+            m_speed += (-Stiffness * m_offset - Damping * m_speed) * step / 4;
+            m_offset += m_speed * step / 4;
+        }
+    }
+    if (!m_scrolling && std::abs(m_offset) < 0.3 && std::abs(m_speed) < 8) {
+        m_offset = m_speed = m_left = 0;
         m_timer.stop();
     }
     const auto now = place();
@@ -1100,24 +1225,6 @@ void GlassDrop::tick()
 
 void GlassDrop::paint()
 {
-    const auto index = held();
-    if (QModelIndex(m_index) != index) {
-        const bool glide = m_index.isValid() && index.isValid() && !m_last.isEmpty();
-        m_index = index;
-        const auto row = QRectF(index.isValid() ? m_view->visualRect(index) : QRect());
-        if (glide && !row.isEmpty()) {
-            const qreal far = m_view->viewport()->height();
-            m_offset = std::clamp(m_last.center().y() - row.center().y(), -far, far);
-            if (std::abs(m_offset) > 1 && m_view->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, m_view)) {
-                m_clock.start();
-                m_timer.start();
-            } else {
-                m_offset = 0;
-            }
-            // The rows of this frame left out the wrong place
-            m_view->viewport()->update();
-        }
-    }
     const auto drop = place();
     m_last = drop;
     auto* viewport = m_view->viewport();

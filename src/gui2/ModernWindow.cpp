@@ -403,21 +403,35 @@ namespace
             setTextVisible(false);
         }
 
-        // The seconds stand on the same line as the text of this label, which is beside it in the middle of the row
-        void standOnLineOf(const QLabel* text)
+        // The name of the row, the code and the seconds stand on one line
+        void standOnLineWith(QLabel* name, QLabel* code)
         {
-            m_text = text;
+            m_name = name;
+            m_code = code;
+            for (auto* text : {name, code}) {
+                text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+            }
         }
 
         void showEvent(QShowEvent* event) override
         {
             QProgressBar::showEvent(event);
-            if (m_text) {
-                m_text->ensurePolished();
-                const auto line = [](const QFontMetricsF& metrics) { return metrics.ascent() - metrics.height() / 2; };
-                m_lower = std::max(0, qRound(line(QFontMetricsF(m_text->font())) - line(QFontMetricsF(numbers()))));
-                setFixedSize(Size, Size + 2 * m_lower);
+            if (!m_name || !m_code) {
+                return;
             }
+            m_name->ensurePolished();
+            m_code->ensurePolished();
+            // From the top of the row to the line
+            const QFontMetrics small(numbers());
+            const int own = (Size - small.height()) / 2 + small.ascent();
+            const int nameAscent = m_name->fontMetrics().ascent();
+            const int codeAscent = m_code->fontMetrics().ascent();
+            const int line = std::max({m_name->contentsMargins().top() + nameAscent, codeAscent, own});
+            m_name->setContentsMargins(0, line - nameAscent, 12, 0);
+            m_code->setContentsMargins(0, line - codeAscent, 0, 0);
+            m_lower = line - own;
+            setProperty("line", line);
+            setFixedSize(Size, Size + m_lower);
         }
 
         void paintEvent(QPaintEvent*) override
@@ -425,7 +439,7 @@ namespace
             const auto c = ModernTheme::colors(QApplication::palette());
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing);
-            const QRectF area(0, 2 * m_lower, Size, Size);
+            const QRectF area(0, m_lower, Size, Size);
             const auto circle = area.adjusted(2, 2, -2, -2);
             const auto color = value() <= 5 ? c.dangerText : c.accentIcon();
             painter.setPen(QPen(c.cardBorder, 2));
@@ -447,7 +461,8 @@ namespace
             return small;
         }
 
-        QPointer<const QLabel> m_text;
+        QPointer<QLabel> m_name;
+        QPointer<QLabel> m_code;
         int m_lower = 0;
     };
 
@@ -952,6 +967,23 @@ namespace
         {
             const QScopedValueRollback<bool> byUser(m_byUser, true);
             QTreeWidget::keyPressEvent(event);
+        }
+
+        // The keys step over the titles of the sections, which cannot be chosen
+        QModelIndex moveCursor(CursorAction action, Qt::KeyboardModifiers modifiers) override
+        {
+            const auto isTitle = [](const QModelIndex& index) {
+                return index.isValid()
+                       && index.data(ModernTheme::KindRole).toInt()
+                              == static_cast<int>(ModernTheme::SidebarKind::SectionHeader);
+            };
+            const auto wanted = QTreeWidget::moveCursor(action, modifiers);
+            const bool up = action == MoveUp || action == MovePageUp || action == MovePrevious || action == MoveEnd;
+            auto index = wanted;
+            while (isTitle(index)) {
+                index = up ? indexAbove(index) : indexBelow(index);
+            }
+            return index.isValid() || !wanted.isValid() ? index : currentIndex();
         }
 
         void scrollContentsBy(int dx, int dy) override
@@ -8277,10 +8309,10 @@ void ModernWindow::updateDetail()
                 m_totpProgress->setObjectName(QStringLiteral("totpProgressBar"));
                 m_totpProgress->setRange(0, static_cast<int>(details.totp.step));
 
-                totpRow->addWidget(m_totpCodeLabel, 0, Qt::AlignVCenter);
+                totpRow->addWidget(m_totpCodeLabel, 0, Qt::AlignTop);
                 totpRow->addSpacing(12);
-                totpRow->addWidget(m_totpProgress, 0, Qt::AlignVCenter);
-                ring->standOnLineOf(m_totpCodeLabel);
+                totpRow->addWidget(m_totpProgress, 0, Qt::AlignTop);
+                ring->standOnLineWith(qobject_cast<QLabel*>(totpRow->itemAt(0)->widget()), m_totpCodeLabel);
                 totpRow->addStretch(1);
                 if (config()->get(Config::Security_HideTotpPreviewPanel).toBool()) {
                     m_totpCodeLabel->setProperty("concealed", true);

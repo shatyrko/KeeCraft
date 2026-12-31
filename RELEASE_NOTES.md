@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **A new icon**: a golden snake around a key, also in the tray and larger in "About".
 - **The form of an entry is new**: title, username, password and URL come first. No more big fields for folder, type, tags and expiration.
 - **Folder, type, tags and expiration are changed right on the page of the entry**, with a small button for each, and saved at once. Only a new entry has them in the form.
 - The menus for folder, type and tags show the icons of the sidebar, your own ones too. Tags are ticked in a menu that stays open, and a new one is typed right there.
@@ -31,6 +32,8 @@
 - Fixed: small gray corners in the light Glass look, most of all in full screen.
 - Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.
 - Fixed: the list of entries fell behind when an arrow key was held.
+- Glass: while an arrow key is held, the list and the selected row glide evenly.
+- Fixed: in the sidebar the arrow keys got stuck at the title of a section.
 - Fixed: round buttons were square in the compact view of the Simple look.
 - Fixed: a part of the form flashed when it was opened.
 - Fixed: "OK" was higher than "Cancel" beside it.
