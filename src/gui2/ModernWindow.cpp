@@ -9616,7 +9616,7 @@ bool ModernWindow::commitEdit()
         }
         QString syntaxError;
         if (!AutoType::verifyAutoTypeSyntax(*edit.defaultAutoTypeSequence, validationEntry, syntaxError)) {
-            m_editor->setError(tr("Invalid Auto-Type sequence: %1").arg(syntaxError));
+            m_editor->showAutoTypeError(tr("Invalid Auto-Type sequence: %1").arg(syntaxError));
             return false;
         }
     }
@@ -9649,7 +9649,7 @@ bool ModernWindow::commitEdit()
             m_editor->selectedGroupId().isNull() ? m_editingTargetGroupId : m_editor->selectedGroupId();
         const auto createdId = m_session->createEntry(targetGroup, edit, &error);
         if (createdId.isNull()) {
-            m_editor->setError(error);
+            m_editor->showProblem(error, m_session->editProblem());
             return false;
         }
 #ifdef KPXC_FEATURE_SSHAGENT
@@ -9716,7 +9716,7 @@ bool ModernWindow::commitEdit()
 
     const auto editedId = m_editingEntryId;
     if (!m_session->updateEntry(editedId, edit, &error)) {
-        m_editor->setError(error);
+        m_editor->showProblem(error, m_session->editProblem());
         return false;
     }
 #ifdef KPXC_FEATURE_SSHAGENT

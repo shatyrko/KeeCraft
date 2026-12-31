@@ -612,6 +612,19 @@ public:
     bool deleteHistoryItem(const QUuid& entryId, int historyIndex, QString* error);
     bool clearHistory(const QUuid& entryId, QString* error);
 
+    // What createEntry() or updateEntry() did not accept the last time, so that the message can be shown beside it
+    struct EditProblem
+    {
+        enum class Part
+        {
+            Other,
+            CustomField,
+            OneTimePassword
+        };
+        Part part = Part::Other;
+        CustomFieldEdit field; // The refused one, without its value
+    };
+    const EditProblem& editProblem() const;
     QUuid createEntry(const QUuid& group, const EntryEdit& edit, QString* error);
     bool updateEntry(const QUuid& entry, const EntryEdit& edit, QString* error);
     bool moveEntry(const QUuid& entryId, const QUuid& targetGroupId, QString* error);
@@ -687,6 +700,7 @@ private:
     QByteArray m_digestKey;
     mutable QSharedPointer<const VaultSnapshot> m_snapshotCache;
     QVector<QMetaObject::Connection> m_dbSnapshotConns;
+    EditProblem m_editProblem;
     bool m_busy = false;
     QString writeRecoveryCopy(QString* error);
 

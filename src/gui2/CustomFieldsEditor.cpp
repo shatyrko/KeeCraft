@@ -44,6 +44,8 @@
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
+#include <QTimer>
+
 #include <algorithm>
 
 namespace
@@ -466,13 +468,18 @@ CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
     controls->addWidget(m_up);
     controls->addWidget(m_down);
     m_body = new QWidget(this);
-    m_body->setMinimumHeight(170);
     auto* body = new QHBoxLayout(m_body);
     body->setContentsMargins(0, 0, 0, 0);
-    auto* listFrame = new QFrame(m_body);
+    // The list lies between the upper edge of the name and the lower edge of the last line, see alignList()
+    m_side = new QWidget(m_body);
+    m_side->setMinimumWidth(160);
+    m_side->setMaximumWidth(230);
+    m_saved = makeLabel(tr("Saved with the entry."), m_side, QStringLiteral("infoText"));
+    m_saved->setObjectName(QStringLiteral("customFieldsSaved"));
+    m_saved->setWordWrap(false);
+    auto* listFrame = new QFrame(m_side);
+    m_listFrame = listFrame;
     listFrame->setObjectName(QStringLiteral("customFieldsListFrame"));
-    listFrame->setMinimumWidth(160);
-    listFrame->setMaximumWidth(230);
     auto* listFrameLayout = new QVBoxLayout(listFrame);
     listFrameLayout->setContentsMargins(4, 4, 4, 4);
     listFrameLayout->setSpacing(0);
@@ -491,7 +498,8 @@ CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
     m_fields->setAccessibleName(tr("Custom fields"));
     listFrameLayout->addWidget(m_fields);
     setFocusProxy(m_fields);
-    body->addWidget(listFrame, 2);
+    body->addWidget(m_side, 2);
+    m_side->installEventFilter(this);
     m_forms = new QStackedWidget(m_body);
     m_forms->addWidget(new QWidget(m_forms)); // Shown for a moment while nothing is selected
     body->addWidget(m_forms, 3);
@@ -523,6 +531,7 @@ void CustomFieldsEditor::appendField(const VaultSession::Field* field, const QSt
     const auto untitled = tr("Unnamed field");
     auto* form = new FieldForm(field, initialSecretValue, m_forms);
     m_forms->addWidget(form);
+    form->installEventFilter(this);
     const QString displayText = field && !field->label.isEmpty() ? field->label : untitled;
     auto* item = new QListWidgetItem(displayText, m_fields);
     item->setToolTip(ModernTheme::plainToolTip(displayText));
@@ -577,10 +586,7 @@ void CustomFieldsEditor::updateSelection()
     const auto* item = m_fields->currentItem();
     const auto row = m_fields->currentRow();
     const bool any = m_fields->count() > 0;
-    m_hint->setText(
-        any ? tr("They are saved together with the entry.")
-            : tr("For anything else that belongs to this entry, for example a PIN, a security question or a "
-                 "customer number."));
+    m_hint->setVisible(!any);
     m_body->setVisible(any);
     m_remove->setVisible(any);
     m_up->setVisible(m_fields->count() > 1);
@@ -588,10 +594,62 @@ void CustomFieldsEditor::updateSelection()
     m_remove->setEnabled(item);
     m_up->setEnabled(row > 0);
     m_down->setEnabled(item && row + 1 < m_fields->count());
-    m_forms->setCurrentWidget(item ? fieldForm(item) : m_forms->widget(0));
+    auto* shown = item ? static_cast<QWidget*>(fieldForm(item)) : m_forms->widget(0);
+    // Only as high as the one that is shown, not as the highest of all
+    for (int i = 0; i < m_forms->count(); ++i) {
+        auto* page = m_forms->widget(i);
+        page->setSizePolicy(QSizePolicy::Preferred, page == shown ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+    }
+    m_forms->setCurrentWidget(shown);
+    m_forms->updateGeometry();
     if (isVisible()) {
         settleLayouts();
     }
+}
+
+bool CustomFieldsEditor::eventFilter(QObject* object, QEvent* event)
+{
+    if (event->type() == QEvent::Resize || event->type() == QEvent::Show || event->type() == QEvent::LayoutRequest) {
+        QTimer::singleShot(0, this, &CustomFieldsEditor::alignList);
+        alignList();
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void CustomFieldsEditor::alignList()
+{
+    const auto* item = m_fields->currentItem();
+    const auto* form = item ? fieldForm(item) : nullptr;
+    if (!form) {
+        return;
+    }
+    const auto* last = form->protectCheckBox();
+    const int top = form->nameEditor()->y();
+    const int bottom = last->y() + last->height();
+    if (bottom > top) {
+        m_listFrame->setGeometry(0, top, m_side->width(), bottom - top);
+    }
+    m_saved->setGeometry(0, 0, m_side->width(), m_saved->sizeHint().height());
+}
+
+QWidget* CustomFieldsEditor::showProblem(const VaultSession::CustomFieldEdit& refused)
+{
+    QListWidgetItem* found = nullptr;
+    for (int row = 0; row < m_fields->count(); ++row) {
+        const auto edit = fieldForm(m_fields->item(row))->edit();
+        if (edit.key != refused.key || edit.originalKey != refused.originalKey) {
+            continue;
+        }
+        found = m_fields->item(row);
+        if (refused.key.trimmed().isEmpty()) {
+            break; // The first one without a name, but the second one with the same name
+        }
+    }
+    if (!found) {
+        return nullptr;
+    }
+    m_fields->setCurrentItem(found);
+    return fieldForm(found)->nameEditor();
 }
 
 void CustomFieldsEditor::markDirty()

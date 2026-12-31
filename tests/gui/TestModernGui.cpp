@@ -148,6 +148,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QFile>
 #include <QFileInfo>
 #include <QFrame>
@@ -163,6 +165,7 @@
 #include <QLocalSocket>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
@@ -192,6 +195,7 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 
 #include <algorithm>
 #include <cmath>
@@ -505,6 +509,9 @@ private slots:
     void testCopyPasswordAndTotpNeedsOneTimeCode();
     void testCustomFieldsWithoutFields();
     void testFormShinesThroughItsHeader();
+    void testErrorsStandBesideTheirField();
+    void testMenusOpenInTheMiddle();
+    void testDragEntriesToFoldersAndTags();
     void testWindowWithoutTitleBar();
     void testSidebarSymmetryAndPaneMargins();
     void testAsyncSortFilterAndRapidCancellationOnLargeVault();
@@ -10426,6 +10433,173 @@ void TestModernGui::testFormShinesThroughItsHeader()
     Glass::setWanted(false);
 }
 
+void TestModernGui::testErrorsStandBesideTheirField()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("errors.kdbx")), QStringLiteral("disposable"));
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    QVERIFY(editor);
+    auto* error = editor->findChild<QLabel*>(QStringLiteral("editorError"));
+    auto* save = editor->findChild<QPushButton*>(QStringLiteral("editorSave"));
+    const auto placeOf = [editor](const QWidget* widget) {
+        return QRect(widget->mapTo(editor, QPoint(0, 0)), widget->size());
+    };
+    // At the right end and right above the field
+    const auto above = [&](const QWidget* field) {
+        const auto message = placeOf(error);
+        const auto place = placeOf(field);
+        return message.right() == place.right() && message.bottom() < place.top()
+               && place.top() - message.bottom() < 12;
+    };
+
+    editor->findChild<QPushButton*>(QStringLiteral("customFieldAdd"))->click();
+    save->click();
+    QTRY_VERIFY(error->isVisible());
+    auto* name = qobject_cast<QLineEdit*>(editor->focusWidget());
+    QVERIFY(name);
+    QVERIFY(name->text().isEmpty());
+    QTRY_VERIFY(above(name));
+
+    // The list is level with the name and with the box below the value
+    auto* list = editor->findChild<QWidget*>(QStringLiteral("customFieldsListFrame"));
+    QCOMPARE(placeOf(list).top(), placeOf(name).top());
+    const auto* form = name->parentWidget();
+    const auto* protect = form->findChild<QCheckBox*>();
+    QVERIFY(protect);
+    QCOMPARE(placeOf(list).bottom(), placeOf(protect).bottom());
+
+    // Gone as soon as something is typed
+    QTest::keyClicks(name, QStringLiteral("Colour"));
+    QVERIFY(!error->isVisible());
+
+    auto* set = editor->findChild<QAbstractButton*>(QStringLiteral("editorAddTotp"));
+    if (!set) {
+        set = editor->findChild<QAbstractButton*>(QStringLiteral("editorReplaceTotp"));
+    }
+    QVERIFY(set);
+    set->setChecked(true);
+    save->click();
+    QTRY_VERIFY(error->isVisible());
+    auto* secret = editor->findChild<QLineEdit*>(QStringLiteral("editorTotpSecret"));
+    QTRY_VERIFY(above(secret));
+    secret->setText(QStringLiteral("not base32 !"));
+    QTest::keyClicks(secret, QStringLiteral("1"));
+    save->click();
+    QTRY_VERIFY(error->isVisible());
+    QTRY_VERIFY(above(secret));
+}
+
+void TestModernGui::testMenusOpenInTheMiddle()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("menus.kdbx")), QStringLiteral("disposable"));
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    QVERIFY(editor);
+    auto* expiry = editor->findChild<QMenu*>(QStringLiteral("editorExpiryMenu"));
+    QVERIFY(expiry);
+    auto* button = qobject_cast<QPushButton*>(expiry->property("openBelow").value<QWidget*>());
+    QVERIFY(button);
+    const auto middle = [](const QWidget* widget) { return widget->mapToGlobal(QPoint(widget->width() / 2, 0)).x(); };
+    expiry->popup(button->mapToGlobal(QPoint(0, button->height())));
+    QTRY_VERIFY(expiry->isVisible());
+    QVERIFY(qAbs(middle(expiry) - middle(button)) <= 1);
+    auto* days = expiry->actions().last()->menu();
+    QVERIFY(days);
+    expiry->setActiveAction(days->menuAction()); // Which opens it
+    QTRY_VERIFY(days->isVisible());
+    QVERIFY(qAbs(middle(days) - middle(expiry)) <= 1);
+    QVERIFY(days->y() > expiry->y() + expiry->height() / 2);
+    days->close();
+    expiry->close();
+}
+
+void TestModernGui::testDragEntriesToFoldersAndTags()
+{
+    const auto path = createDisposableVault(QStringLiteral("drag.kdbx"));
+    QList<QUuid> ids;
+    {
+        Database db;
+        QString error;
+        QVERIFY2(db.open(path, m_key, &error), qPrintable(error));
+        auto* folder = new Group();
+        folder->setUuid(QUuid::createUuid());
+        folder->setName(QStringLiteral("Drop here"));
+        folder->setParent(db.rootGroup());
+        for (int i = 0; i < 3; ++i) {
+            auto* entry = new Entry();
+            entry->setUuid(QUuid::createUuid());
+            entry->setTitle(QStringLiteral("Dragged %1").arg(i));
+            entry->setGroup(db.rootGroup());
+            if (i == 2) {
+                entry->setTags(QStringLiteral("blue"));
+            } else {
+                ids << entry->uuid();
+            }
+        }
+        QVERIFY2(db.saveAs(path, Database::Atomic, {}, &error), qPrintable(error));
+    }
+    m_window->openDatabase(path, QStringLiteral("disposable"));
+    auto* tree = m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"));
+    auto* list = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
+    QVERIFY(tree && list);
+    const auto row = [tree](const QString& name, ModernTheme::SidebarKind kind) -> QTreeWidgetItem* {
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+            if ((*it)->text(0) == name && (*it)->data(0, ModernTheme::KindRole).toInt() == static_cast<int>(kind)) {
+                return *it;
+            }
+        }
+        return nullptr;
+    };
+    const auto dragTo = [&](QTreeWidgetItem* target) {
+        list->clearSelection();
+        for (int i = 0; i < list->count(); ++i) {
+            list->item(i)->setSelected(ids.contains(list->item(i)->data(Qt::UserRole).toUuid()));
+        }
+        QStringList texts;
+        for (const auto& id : ids) {
+            texts << id.toString(QUuid::WithoutBraces);
+        }
+        QMimeData sent;
+        sent.setData(QStringLiteral("application/x-keepassxc-entry-uuid"), texts.join(QLatin1Char(',')).toUtf8());
+        tree->scrollToItem(target);
+        const auto pos = tree->visualItemRect(target).center();
+        QDragEnterEvent enter(pos, Qt::MoveAction, &sent, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(tree->viewport(), &enter);
+        QDragMoveEvent move(pos, Qt::MoveAction, &sent, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(tree->viewport(), &move);
+        if (!move.isAccepted()) {
+            QDragLeaveEvent leave;
+            QApplication::sendEvent(tree->viewport(), &leave);
+            return false;
+        }
+        QDropEvent drop(pos, Qt::MoveAction, &sent, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(tree->viewport(), &drop);
+        return drop.isAccepted();
+    };
+    const auto count = [&](const QString& name, ModernTheme::SidebarKind kind) {
+        const auto* item = row(name, kind);
+        return item ? item->data(0, ModernTheme::CountRole).toInt() : -1;
+    };
+    using Kind = ModernTheme::SidebarKind;
+    QVERIFY(row(QStringLiteral("Drop here"), Kind::Group));
+    QVERIFY(dragTo(row(QStringLiteral("Drop here"), Kind::Group)));
+    QTRY_COMPARE(count(QStringLiteral("Drop here"), Kind::Group), 2);
+    QVERIFY(row(QStringLiteral("blue"), Kind::Tag));
+    QVERIFY(dragTo(row(QStringLiteral("blue"), Kind::Tag)));
+    QTRY_COMPARE(count(QStringLiteral("blue"), Kind::Tag), 3);
+    // A type is not something one can put an entry into
+    QTreeWidgetItem* type = nullptr;
+    for (QTreeWidgetItemIterator it(tree); *it && !type; ++it) {
+        if ((*it)->data(0, ModernTheme::KindRole).toInt() == static_cast<int>(Kind::SmartFilter)
+            && (*it)->text(0).contains(QStringLiteral("Logins"))) {
+            type = *it;
+        }
+    }
+    if (type) {
+        QVERIFY(!dragTo(type));
+    }
+}
+
 void TestModernGui::testCustomFieldsWithoutFields()
 {
     const auto path = createDisposableVault(QStringLiteral("no-fields.kdbx"));
@@ -10449,9 +10623,11 @@ void TestModernGui::testCustomFieldsWithoutFields()
     QVERIFY(hint->isVisibleTo(editor) && !hint->text().isEmpty());
     add->click();
     QVERIFY(list->isVisibleTo(editor));
-    const auto saving = hint->text();
+    // With a field it tells when that is saved
+    auto* saving = editor->findChild<QLabel*>(QStringLiteral("customFieldsSaved"));
+    QVERIFY(saving && saving->isVisibleTo(editor) && !hint->isVisibleTo(editor));
     editor->findChild<QPushButton*>(QStringLiteral("customFieldRemove"))->click();
-    QVERIFY(hint->text() != saving); // With a field it tells when that is saved
+    QVERIFY(!saving->isVisibleTo(editor));
     QVERIFY(hint->isVisibleTo(editor) && !list->isVisibleTo(editor));
     handleNextMessageBox([](QMessageBox* box) {
         if (auto* discard = box->button(QMessageBox::Discard)) {

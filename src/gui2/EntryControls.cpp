@@ -20,6 +20,7 @@
 #include "Glass.h"
 #include "ModernTheme.h"
 #include "PasswordGeneratorPanel.h"
+#include "Popups.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -73,6 +74,7 @@ ChoiceButton::ChoiceButton(const QString& name, QMenu* menu, QWidget* parent)
     setIconSize(QSize(16, 16));
     menu->setParent(this, menu->windowFlags());
     setMenu(menu);
+    Popups::centerBelow(menu, this);
 }
 
 void ChoiceButton::showChoice(const QIcon& icon, const QString& text, const QString& tip)

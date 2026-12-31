@@ -2056,6 +2056,12 @@ namespace ModernTheme
                 image: none;
                 width: 0px;
             }
+            QMenu#editorExpiryMenu::right-arrow {
+                image: url(:/modern/icons/chevron-down-%9.svg);
+                width: 12px;
+                height: 12px;
+                margin-right: 6px;
+            }
             QMenu::right-arrow {
                 image: url(:/modern/icons/chevron-right-%9.svg);
                 width: 12px;

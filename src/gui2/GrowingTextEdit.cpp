@@ -79,7 +79,7 @@ void GrowingTextEdit::fit()
     if (minimumHeight() == wanted && maximumHeight() == wanted) {
         return;
     }
-    setFixedHeight(wanted);
+    setFixedHeight(std::max(0, wanted));
     if (!hasFocus()) {
         return;
     }

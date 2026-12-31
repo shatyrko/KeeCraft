@@ -7,12 +7,15 @@
 - Expiration is chosen in words, such as "In 90 days", or in a calendar.
 - How strong a password is stands beside the word "Password", slim, and only while there is a password. A button shows the password in large type.
 - The plus beside the URL opens a field for another website or app of the same login.
-- Custom fields: name and value are equally high, and a line tells that they are saved together with the entry.
+- Custom fields: the list and the form beside it are level, name and value are equally high, and a line tells that they are saved together with the entry.
+- **Entries can be dragged** into a folder and onto a tag, also several at once. A small card goes along, and the line that takes the entry gets a frame.
+- When something is missing in the form, the message stands right beside that field and goes away while you type.
 - Auto-Type, browser and SSH agent open with a click on their title and say in plain words what they do.
 - Only one question, not two, when an entry is still being changed and the vault is left: "Save" saves it for good.
 - Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone.
 - What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
-- Glass: while you scroll the form of an entry, it shines softly through behind its name and buttons.
+- Glass: while you scroll the form of an entry, its name and buttons lie on a pane of glass that bends what passes below its edge.
+- The scroll bar of the entries lies beside the list, no longer on the selected entry.
 - The looks Simple and Glass have icons that fit.
 - Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.
 - Fixed: a part of the form flashed when it was opened.

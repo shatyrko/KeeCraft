@@ -26,6 +26,7 @@
 #include <QHash>
 #include <QList>
 #include <QMap>
+#include <QPointer>
 #include <QSet>
 #include <QTimer>
 #include <QWidget>
@@ -124,13 +125,19 @@ public:
     // In a secure note
     void focusNote(int position);
     void focusCustomFields();
-    void setError(const QString& message);
+    void setError(const QString& message, QWidget* place = nullptr);
+    // Shows it beside what was refused
+    void showProblem(const QString& message, const VaultSession::EditProblem& problem);
+    void showAutoTypeError(const QString& message);
     void clearSecrets();
 
 signals:
     void saveRequested();
     void cancelRequested();
     void iconPickRequested();
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
 
 private:
     struct StandardRow
@@ -190,6 +197,7 @@ private:
     QPushButton* createLinkPlus(QWidget* parent);
     void addLinkRow(const VaultSession::LinkItem& link);
     void updateLinkRows();
+    void placeError();
     QList<VaultSession::LinkItem> currentLinks() const;
     QIcon folderIcon(int row) const;
     QIcon typeIcon(int row) const;
@@ -280,6 +288,10 @@ private:
     int m_notesFormRow = 0;
     bool m_showsNotePage = false;
     QLabel* m_errorLabel = nullptr;
+    QPointer<QWidget> m_errorPlace;
+    QPushButton* m_sshGenConfirm = nullptr;
+    QPushButton* m_sshPasteConfirm = nullptr;
+    ChoiceButton* m_totpChoice = nullptr;
     QPushButton* m_iconButton = nullptr;
     QComboBox* m_groupCombo = nullptr;
     QComboBox* m_templateCombo = nullptr;

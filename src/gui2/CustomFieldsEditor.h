@@ -43,6 +43,11 @@ public:
     bool orderChanged() const;
     bool isDirty() const;
     void clearSecrets();
+    // Shows the refused field and returns where its name is typed, or null
+    QWidget* showProblem(const VaultSession::CustomFieldEdit& refused);
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override;
 
 signals:
     void modified();
@@ -53,9 +58,13 @@ private:
     void moveField(int offset);
     void updateSelection();
     void markDirty();
+    void alignList();
 
     QLabel* m_hint;
     QWidget* m_body;
+    QWidget* m_side;
+    QLabel* m_saved;
+    QWidget* m_listFrame;
     QListWidget* m_fields;
     QStackedWidget* m_forms;
     QPushButton* m_remove;

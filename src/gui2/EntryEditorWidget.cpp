@@ -30,6 +30,7 @@
 #include "FlowLayout.h"
 #include "ModernTheme.h"
 #include "PasswordGeneratorPanel.h"
+#include "Popups.h"
 #include "ScrollVeil.h"
 #include "autotype/AutoType.h"
 #include "core/Clock.h"
@@ -531,17 +532,21 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_pasteTotpUri = new QPushButton(tr("Paste URI"), m_totpDrawer);
     m_pasteTotpUri->setObjectName(QStringLiteral("editorTotpPasteUri"));
     m_pasteTotpUri->setProperty("role", QStringLiteral("subtleAction"));
-    secretRow->addWidget(m_totpSecret, 1);
     secretRow->addWidget(m_showTotpSecret);
     secretRow->addWidget(m_pasteTotpUri);
-    totpForm->addRow(makeLabel(tr("Secret / URI"), m_totpDrawer, QStringLiteral("fieldLabel")), secretRow);
+    secretRow->addStretch();
+    totpForm->addRow(makeLabel(tr("Secret / URI"), m_totpDrawer, QStringLiteral("fieldLabel")), m_totpSecret);
+    totpForm->addRow(secretRow);
 
     m_totpType = new QComboBox(m_totpDrawer);
     m_totpType->setObjectName(QStringLiteral("editorTotpType"));
     m_totpType->addItem(tr("Default (6 digits, 30s)"), 0);
     m_totpType->addItem(tr("Steam (5 chars)"), 1);
     m_totpType->addItem(tr("Custom"), 2);
-    totpForm->addRow(makeLabel(tr("Format"), m_totpDrawer, QStringLiteral("fieldLabel")), m_totpType);
+    m_totpType->hide();
+    auto* formatMenu = new ChoiceMenu(this);
+    connect(formatMenu, &QMenu::aboutToShow, this, [this, formatMenu] { fillChoices(formatMenu, m_totpType); });
+    m_totpChoice = new ChoiceButton(QStringLiteral("editorTotpChoice"), formatMenu, m_totpDrawer);
 
     m_totpCustomGroup = new QWidget(m_totpDrawer);
     auto* customRow = new QHBoxLayout(m_totpCustomGroup);
@@ -566,7 +571,11 @@ void EntryEditorWidget::initUi(const QString& nameless,
     customRow->addWidget(m_totpStep);
     customRow->addWidget(m_totpAlgorithm);
     customRow->addStretch();
-    totpForm->addRow(makeLabel(tr("Custom"), m_totpDrawer, QStringLiteral("fieldLabel")), m_totpCustomGroup);
+    auto* formatRow = new FlowLayout(8, 8);
+    formatRow->setContentsMargins(0, 2, 0, 0);
+    formatRow->addWidget(m_totpChoice);
+    formatRow->addWidget(m_totpCustomGroup);
+    totpForm->addRow(formatRow);
 
     m_totpUriHint =
         makeLabel(tr("Parameters will be imported from the otpauth:// URI."), m_totpDrawer, QStringLiteral("infoText"));
@@ -684,7 +693,9 @@ void EntryEditorWidget::initUi(const QString& nameless,
     addPeriod(tr("In 90 days"), QStringLiteral("editorExpiry90d"), 90, 0);
     addPeriod(tr("In a year"), QStringLiteral("editorExpiry1y"), 0, 1);
     expiryMenu->addSeparator();
+    expiryMenu->setObjectName(QStringLiteral("editorExpiryMenu"));
     auto* dayMenu = expiryMenu->addMenu(tr("On a date"));
+    Popups::centerBelow(dayMenu, expiryMenu);
     auto* calendar = new DayPicker(dayMenu);
     auto* calendarAction = new QWidgetAction(dayMenu);
     calendarAction->setDefaultWidget(calendar);
@@ -1147,7 +1158,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
         }
         QFile file(path);
         if (!file.open(QIODevice::ReadOnly)) {
-            setError(tr("Failed to read file: %1").arg(file.errorString()));
+            setError(tr("Failed to read file: %1").arg(file.errorString()), m_addAttachmentButton);
             return;
         }
         addAttachmentData(QFileInfo(path).fileName(), file.readAll());
@@ -1279,7 +1290,9 @@ void EntryEditorWidget::fillChoices(ChoiceMenu* menu, QComboBox* list)
     menu->clear();
     for (int i = 0; i < list->count(); ++i) {
         const auto shortName = list->itemData(i, ShortNameRole).toString();
-        auto* action = menu->addChoice(list == m_groupCombo ? folderIcon(i) : typeIcon(i),
+        auto* action = menu->addChoice(list == m_groupCombo      ? folderIcon(i)
+                                       : list == m_templateCombo ? typeIcon(i)
+                                                                 : icons()->icon(QStringLiteral("totp")),
                                        shortName.isEmpty() ? list->itemText(i) : shortName,
                                        list->itemData(i, DepthRole).toInt(),
                                        i == list->currentIndex());
@@ -2320,10 +2333,98 @@ void EntryEditorWidget::focusCustomFields()
     m_customFields->setFocus();
 }
 
-void EntryEditorWidget::setError(const QString& message)
+// Without a place it stands below the name of the entry. Otherwise it stands at the right above the field it is about,
+// or beside the button.
+void EntryEditorWidget::setError(const QString& message, QWidget* place)
 {
+    auto* root = static_cast<QVBoxLayout*>(layout());
+    m_errorPlace = message.isEmpty() ? nullptr : place;
     m_errorLabel->setText(message);
+    m_errorLabel->setToolTip(m_errorPlace ? ModernTheme::plainToolTip(message) : QString());
+    if (m_errorPlace) {
+        root->removeWidget(m_errorLabel);
+        m_errorLabel->setParent(m_scroll->widget());
+        m_errorLabel->setContentsMargins(0, 0, 0, 0);
+        m_scroll->widget()->installEventFilter(this);
+        settleLayouts();
+        placeError();
+        m_errorLabel->raise();
+        m_scroll->ensureWidgetVisible(place, 0, 60);
+        place->setFocus(Qt::OtherFocusReason);
+    } else if (m_errorLabel->parentWidget() != this) {
+        m_errorLabel->setParent(this);
+        m_errorLabel->setContentsMargins(4, 0, 2, 0);
+        root->insertWidget(1, m_errorLabel);
+    }
     m_errorLabel->setVisible(!message.isEmpty());
+}
+
+void EntryEditorWidget::placeError()
+{
+    if (!m_errorPlace) {
+        return;
+    }
+    const auto* page = m_scroll->widget();
+    const QRect place(m_errorPlace->mapTo(page, QPoint(0, 0)), m_errorPlace->size());
+    m_errorLabel->ensurePolished();
+    const int wanted = m_errorLabel->fontMetrics().horizontalAdvance(m_errorLabel->text()) + 4;
+    if (qobject_cast<QPushButton*>(m_errorPlace)) {
+        // After the last button of the line
+        int right = place.right();
+        for (const auto* other : m_errorPlace->parentWidget()->findChildren<QPushButton*>(Qt::FindDirectChildrenOnly)) {
+            if (other->isVisible()
+                && std::abs(other->geometry().center().y() - m_errorPlace->geometry().center().y()) < 4) {
+                right = std::max(right, other->mapTo(page, QPoint(other->width() - 1, 0)).x());
+            }
+        }
+        const int left = right + 12;
+        const int width = std::min(wanted, page->width() - left - 18);
+        const int height = std::max(m_errorLabel->heightForWidth(width), m_errorLabel->fontMetrics().height());
+        m_errorLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        m_errorLabel->setGeometry(left, place.center().y() - height / 2, width, height);
+        return;
+    }
+    // The name of the field stays free, for a very long message it needs more than one line
+    const int width = std::min(wanted, place.width() - 90);
+    const int height = std::max(m_errorLabel->heightForWidth(width), m_errorLabel->fontMetrics().height());
+    m_errorLabel->setAlignment(Qt::AlignRight | Qt::AlignBottom);
+    // On one line with the name of the field
+    int bottom = place.top() - 3;
+    for (const auto* name : m_errorPlace->parentWidget()->findChildren<QLabel*>(Qt::FindDirectChildrenOnly)) {
+        const QRect line(name->mapTo(page, QPoint(0, 0)), name->size());
+        const int gap = place.top() - line.bottom();
+        if (name != m_errorLabel && name->isVisible() && gap > 0 && gap < 16 && line.left() < place.right()) {
+            bottom = line.center().y() + (m_errorLabel->fontMetrics().height() + 1) / 2;
+        }
+    }
+    m_errorLabel->setGeometry(place.right() + 1 - width, bottom - height, width, height);
+}
+
+bool EntryEditorWidget::eventFilter(QObject* object, QEvent* event)
+{
+    if (m_errorPlace && object == m_scroll->widget()
+        && (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)) {
+        QTimer::singleShot(0, this, [this] { placeError(); });
+    }
+    return QWidget::eventFilter(object, event);
+}
+
+void EntryEditorWidget::showProblem(const QString& message, const VaultSession::EditProblem& problem)
+{
+    using Part = VaultSession::EditProblem::Part;
+    QWidget* place = nullptr;
+    if (problem.part == Part::CustomField) {
+        place = m_customFields->showProblem(problem.field);
+    } else if (problem.part == Part::OneTimePassword && m_totpDrawer->isVisibleTo(this)) {
+        place = m_totpSecret;
+    }
+    setError(message, place);
+}
+
+void EntryEditorWidget::showAutoTypeError(const QString& message)
+{
+    m_autoTypeFold->setChecked(true);
+    setError(message, m_autoTypeSequence);
 }
 
 void EntryEditorWidget::clearSecrets()
@@ -2442,6 +2543,9 @@ void EntryEditorWidget::updateTotpState()
     }
     m_totpUriHint->setVisible(isUri);
     m_totpType->setEnabled(!isUri);
+    m_totpChoice->setVisible(!isUri); // An address says it itself
+    m_totpChoice->showChoice(
+        icons()->icon(QStringLiteral("totp")), m_totpType->currentText(), tr("How the codes are made"));
     const bool isCustom = !isUri && m_totpType->currentData().toInt() == 2;
     m_totpCustomGroup->setVisible(isCustom);
     m_totpCustomGroup->setEnabled(isCustom);
@@ -2805,7 +2909,7 @@ QWidget* EntryEditorWidget::buildSshKeyPanel(QWidget* parent)
 
     auto* genActions = new QHBoxLayout;
     genActions->setSpacing(6);
-    auto* genConfirm = new QPushButton(tr("Generate && Attach"), m_sshGenDrawer);
+    auto* genConfirm = m_sshGenConfirm = new QPushButton(tr("Generate && Attach"), m_sshGenDrawer);
     genConfirm->setObjectName(QStringLiteral("editorSshGenConfirmButton"));
     genConfirm->setProperty("role", QStringLiteral("primaryAction"));
     auto* genCancel = new QPushButton(tr("Cancel"), m_sshGenDrawer);
@@ -2841,7 +2945,7 @@ QWidget* EntryEditorWidget::buildSshKeyPanel(QWidget* parent)
 
     auto* pasteActions = new QHBoxLayout;
     pasteActions->setSpacing(6);
-    auto* pasteConfirm = new QPushButton(tr("Use Pasted Key"), m_sshPasteDrawer);
+    auto* pasteConfirm = m_sshPasteConfirm = new QPushButton(tr("Use Pasted Key"), m_sshPasteDrawer);
     pasteConfirm->setObjectName(QStringLiteral("editorSshPasteConfirmButton"));
     pasteConfirm->setProperty("role", QStringLiteral("primaryAction"));
     auto* pasteCancel = new QPushButton(tr("Cancel"), m_sshPasteDrawer);
@@ -3067,7 +3171,7 @@ void EntryEditorWidget::generateAndAttachSshKey()
     }
     if (!ok) {
         key.clearPrivate();
-        setError(tr("Failed to generate SSH key."));
+        setError(tr("Failed to generate SSH key."), m_sshGenConfirm);
         return;
     }
 
@@ -3088,7 +3192,7 @@ void EntryEditorWidget::generateAndAttachSshKey()
     const bool applied = applyPrivateKeyData(pem, QString(), &err);
     VaultSession::scrubSecret(pem);
     if (!applied) {
-        setError(err);
+        setError(err, m_sshGenConfirm);
         return;
     }
     if (m_sshGenToggle) {
@@ -3106,11 +3210,11 @@ void EntryEditorWidget::importSshKeyFile()
     }
     QFile file(path);
     if (file.size() > 1024 * 1024) {
-        setError(tr("Private key file exceeds the 1 MiB size limit."));
+        setError(tr("Private key file exceeds the 1 MiB size limit."), m_sshImportBtn);
         return;
     }
     if (!file.open(QIODevice::ReadOnly)) {
-        setError(tr("Failed to read file: %1").arg(file.errorString()));
+        setError(tr("Failed to read file: %1").arg(file.errorString()), m_sshImportBtn);
         return;
     }
     QByteArray raw = file.readAll();
@@ -3118,7 +3222,7 @@ void EntryEditorWidget::importSshKeyFile()
     const bool applied = applyPrivateKeyData(raw, QFileInfo(path).fileName(), &err);
     VaultSession::scrubSecret(raw);
     if (!applied) {
-        setError(err);
+        setError(err, m_sshImportBtn);
     }
 }
 
@@ -3136,7 +3240,7 @@ void EntryEditorWidget::applyPastedSshKey()
     const bool applied = applyPrivateKeyData(raw, preferredName, &err);
     VaultSession::scrubSecret(raw);
     if (!applied) {
-        setError(err);
+        setError(err, m_sshPasteConfirm);
         return;
     }
     if (m_sshPasteToggle) {
@@ -3264,4 +3368,7 @@ void EntryEditorWidget::updateSshKeyUi()
 void EntryEditorWidget::markDirty()
 {
     m_dirty = true;
+    if (m_errorPlace) {
+        setError({}); // Somebody is on it
+    }
 }

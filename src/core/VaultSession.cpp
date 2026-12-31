@@ -1563,6 +1563,7 @@ namespace
 
     struct PreparedEdit
     {
+        VaultSession::EditProblem problem;
         QSet<QString> keysToKeep;
         QJsonArray requestedOrder;
         QList<VaultSession::CustomFieldEdit> writes;
@@ -1593,7 +1594,9 @@ namespace
         QSet<QString> originalKeys;
         QSet<QString> finalKeys;
         const auto* definition = resolution.existingDef;
+        prepared.problem.part = VaultSession::EditProblem::Part::CustomField;
         for (const auto& field : edit.customFields) {
+            prepared.problem.field = {field.originalKey, field.key, std::nullopt, field.protect};
             if (field.originalKey
                 && (!attributes || !isCustomField(*field.originalKey) || !attributes->hasKey(*field.originalKey)
                     || originalKeys.contains(*field.originalKey))) {
@@ -1635,6 +1638,7 @@ namespace
             prepared.writes.append(std::move(write));
         }
 
+        prepared.problem = {VaultSession::EditProblem::Part::OneTimePassword, {}};
         const auto currentTotp = existingEntry ? existingEntry->totpSettings() : QSharedPointer<Totp::Settings>();
         return validateAndBuildTotp(edit.totp, currentTotp, prepared.totpSettings, error);
     }
@@ -3851,8 +3855,14 @@ bool VaultSession::clearHistory(const QUuid& entryId, QString* error)
     return true;
 }
 
+const VaultSession::EditProblem& VaultSession::editProblem() const
+{
+    return m_editProblem;
+}
+
 QUuid VaultSession::createEntry(const QUuid& group, const EntryEdit& edit, QString* error)
 {
+    m_editProblem = {};
     auto* target = canEdit() && !m_busy ? m_database->rootGroup()->findGroupByUuid(group) : nullptr;
     if (!target || target->isRecycled()) {
         setError(error, tr("Select a valid group before creating an entry."));
@@ -3866,6 +3876,7 @@ QUuid VaultSession::createEntry(const QUuid& group, const EntryEdit& edit, QStri
 
     PreparedEdit prepared;
     if (!validateEntryEdit(nullptr, resolution, edit, prepared, error)) {
+        m_editProblem = prepared.problem;
         return {};
     }
 
@@ -3910,6 +3921,7 @@ QUuid VaultSession::createEntry(const QUuid& group, const EntryEdit& edit, QStri
 
 bool VaultSession::updateEntry(const QUuid& id, const EntryEdit& edit, QString* error)
 {
+    m_editProblem = {};
     auto* entry = canEdit() && !m_busy ? m_database->rootGroup()->findEntryByUuid(id) : nullptr;
     if (!entry) {
         setError(error, tr("The entry is unavailable for editing."));
@@ -3936,6 +3948,7 @@ bool VaultSession::updateEntry(const QUuid& id, const EntryEdit& edit, QString* 
 
     PreparedEdit prepared;
     if (!validateEntryEdit(entry, resolution, edit, prepared, error)) {
+        m_editProblem = prepared.problem;
         return false;
     }
 
