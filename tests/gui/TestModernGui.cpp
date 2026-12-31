@@ -10596,6 +10596,21 @@ void TestModernGui::testAttachmentPictures()
         AttachmentDialog good(QStringLiteral("a.pdf"), pdf, false, nullptr);
         QVERIFY(!good.findChild<QWidget*>(QStringLiteral("attachmentPreviewPdf"))->isHidden());
         QVERIFY(good.findChild<QWidget*>(QStringLiteral("attachmentPreviewSaveButton"))->isHidden());
+        good.show();
+        auto* area = good.findChild<QAbstractScrollArea*>(QStringLiteral("attachmentPreviewPdf"));
+        const auto hasText = [area] {
+            const auto seen = area->viewport()->grab().toImage();
+            for (int y = 0; y < seen.height(); ++y) {
+                for (int x = 0; x < seen.width() / 2; ++x) {
+                    if (qGray(seen.pixel(x, y)) < 100) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        QTRY_VERIFY(hasText());
+        QVERIFY(area->verticalScrollBar()->maximum() > 0);
         good.wipe();
     }
 

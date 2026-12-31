@@ -45,7 +45,9 @@
 
 #ifdef KPXC_PDF
 #include <QPdfDocument>
-#include <QPdfView>
+#include <QPdfPageRenderer>
+#include <QSet>
+#include <QtMath>
 #endif
 
 namespace
@@ -134,11 +136,12 @@ namespace
         ImageArea(const QImage& image, QWidget* parent)
             : QScrollArea(parent)
             , m_image(QPixmap::fromImage(image))
-            , m_label(new QLabel(this))
+            , m_label(new QLabel)
         {
             setObjectName(QStringLiteral("attachmentPreviewImage"));
             setFrameShape(QFrame::NoFrame);
             setAlignment(Qt::AlignCenter);
+            m_label->setTextFormat(Qt::PlainText);
             m_label->setScaledContents(true);
             m_label->setPixmap(m_image);
             setWidget(m_label);
@@ -209,61 +212,162 @@ namespace
     };
 
 #ifdef KPXC_PDF
-    class PdfArea final : public QPdfView
+    // All pages below each other, as wide as the window. They are painted on whole pixels of the screen, which the view
+    // that comes with Qt does not do, and nothing is painted between them.
+    class PdfArea final : public QAbstractScrollArea
     {
     public:
         PdfArea(const QByteArray& data, QWidget* parent)
-            : QPdfView(parent)
+            : QAbstractScrollArea(parent)
             , m_data(data)
             , m_buffer(&m_data)
         {
             setObjectName(QStringLiteral("attachmentPreviewPdf"));
             setFrameShape(QFrame::NoFrame);
+            viewport()->setAutoFillBackground(false);
+            verticalScrollBar()->setSingleStep(20);
+            horizontalScrollBar()->setSingleStep(20);
             m_document.load(opened(m_buffer));
-            setDocument(&m_document);
-            setPageMode(QPdfView::PageMode::MultiPage);
-            setZoomMode(QPdfView::ZoomMode::FitToWidth);
-            setDocumentMargins({0, 0, 0, 0});
-            setPageSpacing(10);
-        }
-
-        ~PdfArea() override
-        {
-            setDocument(nullptr);
+            m_renderer.setRenderMode(QPdfPageRenderer::RenderMode::MultiThreaded);
+            m_renderer.setDocument(&m_document);
+            connect(
+                &m_renderer, &QPdfPageRenderer::pageRendered, this, [this](int page, QSize size, const QImage& image) {
+                    m_asked.remove(page);
+                    if (!image.isNull() && m_document.status() == QPdfDocument::Status::Ready) {
+                        QImage paper(size, QImage::Format_RGB32);
+                        paper.fill(Qt::white);
+                        QPainter(&paper).drawImage(0, 0, image);
+                        m_drawn.insert(page, paper);
+                    }
+                    viewport()->update();
+                });
         }
 
         int pages() const
         {
-            return m_document.pageCount();
+            return m_document.status() == QPdfDocument::Status::Ready ? m_document.pageCount() : 0;
+        }
+
+        // The pages that are ready to be seen
+        int drawnPages() const
+        {
+            return int(m_drawn.size());
         }
 
         void wipe()
         {
+            m_drawn.clear();
             m_document.close();
             m_buffer.close();
             VaultSession::scrubSecret(m_data);
+            viewport()->update();
         }
 
     protected:
+        void resizeEvent(QResizeEvent*) override
+        {
+            arrange();
+        }
+
+        void scrollContentsBy(int, int) override
+        {
+            viewport()->update();
+        }
+
         void wheelEvent(QWheelEvent* event) override
         {
-            if (!(event->modifiers() & Qt::ControlModifier) || pages() < 1) {
-                QPdfView::wheelEvent(event);
+            if (!(event->modifiers() & Qt::ControlModifier) || m_places.isEmpty()) {
+                QAbstractScrollArea::wheelEvent(event);
                 return;
             }
-            auto now = zoomFactor();
-            if (zoomMode() != ZoomMode::Custom) {
-                now = viewport()->width() / (m_document.pagePointSize(0).width() * logicalDpiX() / 72.0);
-            }
-            setZoomMode(ZoomMode::Custom);
-            setZoomFactor(std::clamp(now * std::pow(1.0015, event->angleDelta().y()), 0.1, 8.0));
+            // What is under the pointer stays there
+            const auto at = event->position();
+            const auto before = m_zoom;
+            m_zoom = std::clamp(m_zoom * std::pow(1.0015, event->angleDelta().y()), 0.25, 6.0);
+            const auto grown = m_zoom / before;
+            const QPointF place((horizontalScrollBar()->value() + at.x()) * grown - at.x(),
+                                (verticalScrollBar()->value() + at.y()) * grown - at.y());
+            arrange();
+            horizontalScrollBar()->setValue(qRound(place.x()));
+            verticalScrollBar()->setValue(qRound(place.y()));
             event->accept();
         }
 
+        void paintEvent(QPaintEvent*) override
+        {
+            QPainter painter(viewport());
+            const auto device = painter.deviceTransform();
+            const auto back = device.inverted();
+            const QRectF seen(viewport()->rect());
+            const QPointF scrolled(horizontalScrollBar()->value(), verticalScrollBar()->value());
+            QSet<int> wanted;
+            for (int page = 0; page < m_places.size(); ++page) {
+                const auto place = m_places.at(page).translated(-scrolled);
+                // One window more in both directions, so that it is there when somebody scrolls
+                if (!place.intersects(seen.adjusted(0, -seen.height(), 0, seen.height()))) {
+                    continue;
+                }
+                wanted.insert(page);
+                const auto on = device.mapRect(place);
+                const QRect whole(qRound(on.left()), qRound(on.top()), qRound(on.width()), qRound(on.height()));
+                const auto target = back.mapRect(QRectF(whole));
+                const auto drawn = m_drawn.constFind(page);
+                if (place.intersects(seen)) {
+                    if (drawn == m_drawn.cend()) {
+                        painter.fillRect(target, Qt::white);
+                    } else {
+                        painter.setRenderHint(QPainter::SmoothPixmapTransform, drawn->size() != whole.size());
+                        painter.drawImage(target, *drawn);
+                    }
+                }
+                // Much larger than the screen it only takes memory
+                const auto size = whole.width() > MostWide
+                                      ? whole.size().scaled(MostWide, whole.height(), Qt::KeepAspectRatio)
+                                      : whole.size();
+                if ((drawn == m_drawn.cend() || drawn->size() != size) && !m_asked.contains(page)) {
+                    m_asked.insert(page);
+                    m_renderer.requestPage(page, size);
+                }
+            }
+            m_drawn.removeIf([&](const auto& it) { return !wanted.contains(it.key()); });
+        }
+
     private:
+        static constexpr int MostWide = 5000;
+        static constexpr int Gap = 10;
+
+        void arrange()
+        {
+            m_places.clear();
+            const qreal room = viewport()->width();
+            qreal widest = 1;
+            for (int page = 0; page < pages(); ++page) {
+                widest = std::max(widest, m_document.pagePointSize(page).width());
+            }
+            const auto scale = room * m_zoom / widest;
+            qreal top = 0;
+            for (int page = 0; page < pages(); ++page) {
+                const auto size = m_document.pagePointSize(page) * scale;
+                const auto left = (std::max(room, room * m_zoom) - size.width()) / 2;
+                m_places.append(QRectF(QPointF(left, top), size));
+                top += size.height() + Gap;
+            }
+            const auto height = viewport()->height();
+            verticalScrollBar()->setRange(0, std::max(0, qCeil(top - Gap) - height));
+            verticalScrollBar()->setPageStep(height);
+            horizontalScrollBar()->setRange(0, std::max(0, qRound(room * m_zoom - room)));
+            horizontalScrollBar()->setPageStep(viewport()->width());
+            viewport()->update();
+        }
+
         QByteArray m_data;
         QBuffer m_buffer;
         QPdfDocument m_document;
+        QPdfPageRenderer m_renderer;
+        QList<QRectF> m_places;
+        QHash<int, QImage> m_drawn;
+        QSet<int> m_asked;
+        qreal m_zoom = 1;
     };
 #endif
 } // namespace
@@ -504,6 +608,7 @@ AttachmentDialog::AttachmentDialog(const QString& name, const QByteArray& data, 
         if (area->pages() < 1) {
             area->hide();
             auto* problem = new QLabel(tr("This PDF cannot be shown. It may be damaged or have a password."), this);
+            problem->setTextFormat(Qt::PlainText);
             problem->setProperty("role", QStringLiteral("infoText"));
             problem->setAlignment(Qt::AlignCenter);
             problem->setWordWrap(true);
