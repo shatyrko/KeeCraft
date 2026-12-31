@@ -458,7 +458,7 @@ private slots:
     void testDialogsInsideOfTheWindow();
     void testAboutWindow();
     void testSyncWithDevices();
-    void testEntryPillAndGrowingNotes();
+    void testEntryTopAndGrowingNotes();
     void testNotePage();
     void testNoteTyping();
     void testNoteProtected();
@@ -7897,14 +7897,17 @@ namespace
     }
 } // namespace
 
-void TestModernGui::testEntryPillAndGrowingNotes()
+void TestModernGui::testEntryTopAndGrowingNotes()
 {
     m_window->openDatabase(createDisposableVault(QStringLiteral("pill.kdbx")), QStringLiteral("disposable"));
     QTRY_VERIFY(m_window->findChild<QPushButton*>(QStringLiteral("viewMoreButton")));
     auto* bar = m_window->findChild<QFrame*>(QStringLiteral("entryBar"));
     auto* more = m_window->findChild<QPushButton*>(QStringLiteral("viewMoreButton"));
     QCoreApplication::processEvents();
-    // Only icon and name in the pill, the menu right beside it
+    // The icon starts where the fields start
+    auto* icon = m_window->findChild<QPushButton*>(QStringLiteral("viewIconButton"));
+    QCOMPARE(icon->mapTo(m_window.get(), QPoint(0, 0)).x(), bar->mapTo(m_window.get(), QPoint(0, 0)).x());
+    // Only icon and name, the menu right beside them
     QCOMPARE(bar->findChildren<QLabel*>().size(), 1);
     QVERIFY(!bar->isAncestorOf(more));
     const int gap =
@@ -7914,7 +7917,7 @@ void TestModernGui::testEntryPillAndGrowingNotes()
     const auto place = bar->mapTo(m_window.get(), QPoint(0, 0));
     const auto size = bar->size();
 
-    // The same pill while editing, it follows the name
+    // The same while editing, it follows the name
     m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
     QTRY_VERIFY(m_window->findChild<EntryEditorWidget*>());
     auto* editor = m_window->findChild<EntryEditorWidget*>();
@@ -10044,8 +10047,12 @@ void TestModernGui::testChangeIconFromEntryKeepsEverything()
     QVERIFY(IconLibrary::search(logos, QStringLiteral("no such company")).isEmpty());
 
     m_window->openDatabase(path, QStringLiteral("disposable"));
-    auto* button = m_window->findChild<QPushButton*>(QStringLiteral("viewIconButton"));
-    QVERIFY(button);
+    // While viewing it is only a picture
+    auto* shown = m_window->findChild<QPushButton*>(QStringLiteral("viewIconButton"));
+    QVERIFY(shown && shown->testAttribute(Qt::WA_TransparentForMouseEvents) && shown->toolTip().isEmpty());
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    QTRY_VERIFY(m_window->findChild<QPushButton*>(QStringLiteral("editorIconButton")));
+    auto* button = m_window->findChild<QPushButton*>(QStringLiteral("editorIconButton"));
     handleModalDialogByName(QStringLiteral("iconPickerDialog"), [](QDialog* dlg) {
         auto* search = dlg->findChild<QLineEdit*>(QStringLiteral("searchLineEdit"));
         auto* list = dlg->findChild<QListView*>(QStringLiteral("iconLogoList"));
@@ -10057,6 +10064,7 @@ void TestModernGui::testChangeIconFromEntryKeepsEverything()
         accept->click();
     });
     button->click();
+    m_window->findChild<QPushButton*>(QStringLiteral("editorSave"))->click();
     auto* save = m_window->findChild<QPushButton*>(QStringLiteral("saveButton"));
     if (save && save->isEnabled()) {
         save->click();

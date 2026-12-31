@@ -369,7 +369,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     headerPanel->setMaximumWidth(766);
     headerLayout->setSpacing(10);
 
-    m_iconButton = new EntryIconButton(EntryIconButton::Badge::Always, headerPanel);
+    m_iconButton = new EntryIconButton(true, headerPanel);
     m_iconButton->setObjectName(QStringLiteral("editorIconButton"));
     m_iconButton->setIcon(QIcon(databaseIcons()->icon(std::max(0, m_iconNumber), IconSize::Large)));
     m_bar = new EntryBar(headerPanel);
@@ -1486,7 +1486,7 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
         if (field.key == EntryAttributes::TitleKey) {
             row.line->setObjectName(QStringLiteral("editorTitle"));
             m_title = row.line;
-            // The pill at the top looks as if the entry was not being edited, and follows the name
+            // The top looks as if the entry was not being edited, and follows the name
             const auto showName = [this, hidden = field.protectedValue, nameless = m_bar->title()] {
                 const auto name = m_title->text().trimmed();
                 m_bar->setTitle(name.isEmpty() ? nameless : hidden ? tr("Protected") : name);

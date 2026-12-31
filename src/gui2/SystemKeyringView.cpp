@@ -18,6 +18,7 @@
 
 #include "SystemKeyringView.h"
 #include "EntryBar.h"
+#include "EntryIconButton.h"
 
 #include "FittingLabel.h"
 #include "LargeTypeView.h"
@@ -348,10 +349,8 @@ void SystemKeyringView::updateDetail()
 
     auto* header = new QHBoxLayout;
     auto* bar = new EntryBar(column);
-    auto* icon = new QLabel(bar);
-    icon->setFixedSize(34, 34);
-    icon->setAlignment(Qt::AlignCenter);
-    icon->setPixmap(kindIcon(m_kind, DetailIconSize));
+    auto* icon = new EntryIconButton(false, bar);
+    icon->setIcon(kindIcon(m_kind, DetailIconSize));
     bar->setIcon(icon);
     bar->setTitle(item->title)->setObjectName(QStringLiteral("keyringItemTitle"));
     header->addWidget(bar, 1000);

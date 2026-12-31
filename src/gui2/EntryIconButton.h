@@ -21,25 +21,21 @@
 
 #include <QPushButton>
 
-// The icon of an entry, that can be changed by clicking it. A small pencil in the corner says so.
+// The icon of an entry on a tile in its own color. In the editor it can be clicked to change it, and lights up then.
 class EntryIconButton final : public QPushButton
 {
     Q_OBJECT
 
 public:
-    enum class Badge
-    {
-        OnHover,
-        Always
-    };
+    static constexpr int Side = 36;
 
-    EntryIconButton(Badge badge, QWidget* parent);
+    EntryIconButton(bool canChange, QWidget* parent);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
-    Badge m_badge;
+    const bool m_canChange;
 };
 
 #endif // KEEPASSXC_ENTRYICONBUTTON_H

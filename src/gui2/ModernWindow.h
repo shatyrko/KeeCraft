@@ -317,7 +317,6 @@ private:
     void saveNote(const QUuid& id, const QString& markdown);
     void exportNote(const QUuid& id, bool pdf);
     void openEditorIconPicker();
-    void changeEntryIcon(const QUuid& id);
     bool commitEdit();
     void cancelEdit(bool force = false);
     void duplicateEntry(const QUuid& id);

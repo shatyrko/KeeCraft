@@ -395,8 +395,7 @@ namespace
                     return false;
                 }
                 const bool menu = isMenu(object);
-                if (menu || object->objectName() == QLatin1String("vaultBar")
-                    || object->objectName() == QLatin1String("entryBar")) {
+                if (menu || object->objectName() == QLatin1String("vaultBar")) {
                     const bool dark = QApplication::palette().color(QPalette::Window).lightness() < 128;
                     auto* widget = static_cast<QWidget*>(object);
                     if (menu) {
@@ -1043,15 +1042,6 @@ namespace ModernTheme
             QFrame#entryIconTile {
                 background: transparent;
                 border: none;
-            }
-            QPushButton#editorIconButton {
-                background: transparent;
-                border: none;
-                border-radius: 8px;
-                padding: 2px;
-            }
-            QPushButton#editorIconButton:hover {
-                background: %10;
             }
             QWidget[role="generatorDrawer"] {
                 background: %6;
@@ -2004,12 +1994,12 @@ namespace ModernTheme
             QPushButton[role="linkAction"]:disabled {
                 color: %3;
             }
-            QFrame#vaultBar, QFrame#entryBar {
+            QFrame#vaultBar {
                 background: %7;
                 border: 1px solid %8;
                 border-radius: 20px;
             }
-            QFrame#vaultBar QPushButton[role="iconAction"], QFrame#entryBar QPushButton[role="iconAction"] {
+            QFrame#vaultBar QPushButton[role="iconAction"] {
                 border-radius: 14px;
             }
             QFrame#vaultSwitch {
@@ -2260,7 +2250,7 @@ namespace ModernTheme
             QMenu::item { border-radius: 7px; }
             QMenu::item:selected { background: %2; }
             QFrame#toast { background: %3; }
-            QFrame#entryBar, QFrame#vaultBar, QFrame#vaultBar[active="true"] { background: transparent; border: 1px solid transparent; }
+            QFrame#vaultBar, QFrame#vaultBar[active="true"] { background: transparent; border: 1px solid transparent; }
             QLineEdit#searchLineEdit { padding: 5px 10px; }
         )")
                       .arg(c.primaryText.name(),

@@ -17,7 +17,6 @@
 
 #include "EntryBar.h"
 
-#include "EntryIconButton.h"
 #include "ModernTheme.h"
 
 #include <QEvent>
@@ -89,19 +88,14 @@ EntryBar::EntryBar(QWidget* parent)
     setObjectName(QStringLiteral("entryBar"));
     setFixedHeight(Height);
     setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
-    m_layout->setContentsMargins(5, 0, 5, 0);
-    m_layout->setSpacing(2);
+    m_layout->setContentsMargins(0, 0, 0, 0);
+    m_layout->setSpacing(0);
 }
 
 void EntryBar::setIcon(QWidget* icon)
 {
-    if (auto* button = qobject_cast<EntryIconButton*>(icon)) {
-        button->setFixedSize(34, 34);
-        button->setIconSize(QSize(28, 28));
-    }
-    m_layout->addSpacing(2);
     m_layout->addWidget(icon, 0, Qt::AlignVCenter);
-    m_layout->addSpacing(5);
+    m_layout->addSpacing(11);
 }
 
 QLabel* EntryBar::setTitle(const QString& title)
@@ -109,7 +103,7 @@ QLabel* EntryBar::setTitle(const QString& title)
     if (!m_title) {
         m_title = new EndingLabel(QStringLiteral("paneTitle"), this);
         m_layout->addWidget(m_title, 1, Qt::AlignVCenter);
-        m_layout->addSpacing(10);
+        m_layout->addSpacing(6);
     }
     m_title->setText(title);
     return m_title;

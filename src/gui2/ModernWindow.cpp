@@ -7717,11 +7717,9 @@ void ModernWindow::updateDetail()
         auto* header = new QHBoxLayout;
         header->setSpacing(4);
 
-        auto* entryIcon = new EntryIconButton(EntryIconButton::Badge::OnHover, panel);
+        auto* entryIcon = new EntryIconButton(false, panel);
         entryIcon->setObjectName(QStringLiteral("viewIconButton"));
         entryIcon->setIcon(resolveIcon(details.iconNumber, details.iconUuid, details.expired, IconSize::Large));
-        entryIcon->setEnabled(editable && !details.recycled && !details.isTemplateDefinition);
-        connect(entryIcon, &QPushButton::clicked, this, [this, id] { changeEntryIcon(id); });
         auto* bar = new EntryBar(panel);
         bar->setIcon(entryIcon);
 
@@ -7729,7 +7727,7 @@ void ModernWindow::updateDetail()
         header->addWidget(bar, 1000);
         header->addSpacing(4);
         auto* moreButton = iconButton(tr("More"), panel, QStringLiteral("ui-menu"));
-        moreButton->setProperty("role", QStringLiteral("subtleAction")); // A round one beside the pill
+        moreButton->setProperty("role", QStringLiteral("subtleAction")); // A round one beside the name
         header->addWidget(moreButton, 0, Qt::AlignVCenter);
         header->addStretch(1);
 
@@ -10412,46 +10410,6 @@ void ModernWindow::openEditorIconPicker()
         const int number = dlg.selectedIconNumber();
         const auto uuid = dlg.selectedIconUuid();
         m_editor->setSelectedIcon(number, uuid, resolveIcon(number, uuid, false, IconSize::Large), true);
-    }
-}
-
-void ModernWindow::changeEntryIcon(const QUuid& id)
-{
-    if (m_editor || !m_session->isUnlocked() || !m_session->canEdit() || m_session->isBusy()) {
-        return;
-    }
-    const auto before = m_session->details(id);
-    IconPickerDialog dlg(
-        m_session, before.iconNumber, before.iconUuid, m_session->fieldValue(id, EntryAttributes::URLKey), this);
-    connect(this, &ModernWindow::vaultLocking, &dlg, &QDialog::reject);
-    const bool accepted = Sheet::exec(&dlg) == QDialog::Accepted;
-    if (!m_session->isUnlocked()) {
-        return;
-    }
-    if (dlg.customIconsModified()) {
-        m_customIconCache.clear();
-        m_resolvedIconCache.clear();
-        updateSaveAction();
-    }
-    if (!accepted
-        || (dlg.selectedIconUuid() == before.iconUuid
-            && (dlg.isCustomIcon() || dlg.selectedIconNumber() == before.iconNumber))) {
-        return;
-    }
-
-    VaultSession::EntryEdit edit;
-    edit.iconNumber = dlg.selectedIconNumber();
-    edit.iconUuid = dlg.selectedIconUuid();
-    keepCustomFields(edit, m_session->details(id));
-    QString error;
-    if (!m_session->updateEntry(id, edit, &error)) {
-        statusBar()->showMessage(error, 5000);
-        return;
-    }
-    updateEntries(id);
-    updateSaveAction();
-    if (config()->get(Config::AutoSaveAfterEveryChange).toBool()) {
-        scheduleAutoSave();
     }
 }
 

@@ -23,8 +23,8 @@
 class QHBoxLayout;
 class QLabel;
 
-// Icon and name in one pill, like the one of the vault. All of the bars at the top of the window have the
-// same height and margin, so that one line goes through the middle of everything there.
+// Icon and name of an entry at the top. The icon starts where the fields below start. All of the bars at the top of the
+// window have the same height and margin, so that one line goes through the middle of everything there.
 class EntryBar final : public QFrame
 {
 public:

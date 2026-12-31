@@ -523,8 +523,7 @@ namespace Glass
     void control(QWidget* widget)
     {
         if (auto* push = qobject_cast<QPushButton*>(widget)) {
-            static const QSet<QString> plain{
-                QStringLiteral("syncButton"), QStringLiteral("editorIconButton"), QStringLiteral("aboutTab")};
+            static const QSet<QString> plain{QStringLiteral("syncButton"), QStringLiteral("aboutTab")};
             const auto role = push->property("role").toString();
             if (!plain.contains(push->objectName()) && role != QLatin1String("linkAction") && !push->isFlat()
                 && !dynamic_cast<Padlock*>(push) && !dynamic_cast<CloseButton*>(push)
