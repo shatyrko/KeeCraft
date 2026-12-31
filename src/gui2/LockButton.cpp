@@ -70,6 +70,7 @@ void LockButton::startSaving()
         return;
     }
     m_saving = true;
+    m_copied = false;
     m_fill.stop();
     m_fill.setLoopCount(-1);
     m_fill.start();
@@ -91,9 +92,31 @@ void LockButton::finishSaving(bool saved)
     m_fill.setLoopCount(m_fill.currentLoop() + 1);
 }
 
-bool LockButton::showsDisk() const
+void LockButton::showCopied()
+{
+    if (!isVisible() || m_saving || showsDisk()) {
+        return; // Saving is the more important news
+    }
+    m_copied = true;
+    m_fill.stop();
+    m_fill.setLoopCount(1);
+    m_fill.start();
+    turn(true);
+}
+
+bool LockButton::showsPicture() const
 {
     return m_turn.currentValue().toReal() > 0;
+}
+
+bool LockButton::showsDisk() const
+{
+    return showsPicture() && !m_copied;
+}
+
+bool LockButton::showsCopied() const
+{
+    return showsPicture() && m_copied;
 }
 
 QColor LockButton::tint() const
@@ -106,7 +129,7 @@ QColor LockButton::tint() const
 void LockButton::turn(bool toDisk)
 {
     m_turn.setDirection(toDisk ? QAbstractAnimation::Forward : QAbstractAnimation::Backward);
-    if (m_turn.state() != QAbstractAnimation::Running && showsDisk() != toDisk) {
+    if (m_turn.state() != QAbstractAnimation::Running && showsPicture() != toDisk) {
         m_turn.start();
     }
 }
@@ -118,7 +141,7 @@ bool LockButton::hitButton(const QPoint& pos) const
 
 void LockButton::paintEvent(QPaintEvent* event)
 {
-    if (!showsDisk()) {
+    if (!showsPicture()) {
         QPushButton::paintEvent(event);
         return;
     }
@@ -142,7 +165,42 @@ void LockButton::paintEvent(QPaintEvent* event)
         painter.restore();
     }
     scaleTo(painter, area, disk);
-    paintDisk(painter, area);
+    if (m_copied) {
+        paintCopied(painter, area);
+    } else {
+        paintDisk(painter, area);
+    }
+}
+
+void LockButton::paintCopied(QPainter& painter, const QRectF& area) const
+{
+    painter.translate(area.topLeft());
+    painter.scale(area.width() / 24, area.height() / 24);
+    painter.setPen(QPen(tint(), 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(QRectF(8, 2, 8, 4), 1, 1);
+    QPainterPath board(QPointF(8, 4));
+    board.lineTo(6, 4);
+    board.quadTo(4, 4, 4, 6);
+    board.lineTo(4, 20);
+    board.quadTo(4, 22, 6, 22);
+    board.lineTo(18, 22);
+    board.quadTo(20, 22, 20, 20);
+    board.lineTo(20, 6);
+    board.quadTo(20, 4, 18, 4);
+    board.lineTo(16, 4);
+    painter.drawPath(board);
+    // The tick is drawn in the first half of the time
+    const qreal done = std::min(1.0, m_fill.currentValue().toReal() * 2);
+    const QPointF from(8.5, 14);
+    const QPointF corner(11, 16.5);
+    const QPointF to(15.8, 11.3);
+    const qreal first = std::min(1.0, done / 0.35);
+    QPolygonF tick({from, from + (corner - from) * first});
+    if (done > 0.35) {
+        tick.append(corner + (to - corner) * ((done - 0.35) / 0.65));
+    }
+    painter.drawPolyline(tick);
 }
 
 void LockButton::paintDisk(QPainter& painter, const QRectF& area) const

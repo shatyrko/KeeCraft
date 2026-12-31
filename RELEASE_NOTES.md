@@ -10,6 +10,9 @@
 - Auto-Type, browser and SSH agent open with a click on their title and say in plain words what they do.
 - Only one question, not two, when an entry is still being changed and the vault is left: "Save" saves it for good.
 - The looks Simple and Glass have icons that fit.
+- Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone.
+- What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
+- Glass: while you scroll the form of an entry, it shines softly through behind its name and buttons.
 - Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.
 - Fixed: a part of the form flashed when it was opened.
 - Fixed: "OK" was higher than "Cancel" beside it.

@@ -251,7 +251,9 @@ private:
     void setCompactView(bool compact);
     void chooseScaleFactor();
     void updateScaleFactorAction();
-    void updateClipboardCountdown(int percentage, const QString& message);
+    void showCopied(const QString& message);
+    EntryEditorWidget::ChoiceIcons choiceIcons();
+    QIcon tagMenuIcon(const QString& tag);
     void switchTheme(const QString& theme);
     void switchAccent(const QString& accent);
     void switchLook(const QString& id);
@@ -643,10 +645,6 @@ private:
     QList<QShortcut*> m_entryShortcuts;
     QScrollArea* m_detail = nullptr;
     QWidget* m_editorContainer = nullptr;
-    QWidget* m_clipboardCountdownWidget = nullptr;
-    QLabel* m_clipboardCountdownLabel = nullptr;
-    QProgressBar* m_clipboardCountdownBar = nullptr;
-    QPushButton* m_clipboardClearNowButton = nullptr;
 
     QLabel* m_totpCodeLabel = nullptr;
     QProgressBar* m_totpProgress = nullptr;

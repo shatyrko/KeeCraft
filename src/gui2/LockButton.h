@@ -33,7 +33,10 @@ public:
     void startSaving();
     // Without success the lock comes back at once, or the disk would look like a promise
     void finishSaving(bool saved);
+    // A board with a tick for a moment: something is in the clipboard now
+    void showCopied();
     bool showsDisk() const;
+    bool showsCopied() const;
     // From the red of the lock to the green of the disk
     QColor tint() const;
 
@@ -43,11 +46,14 @@ protected:
 
 private:
     void turn(bool toDisk);
+    bool showsPicture() const;
     void paintDisk(QPainter& painter, const QRectF& area) const;
+    void paintCopied(QPainter& painter, const QRectF& area) const;
 
-    QVariantAnimation m_turn; // 0 is the lock, 1 the disk
+    QVariantAnimation m_turn; // 0 is the lock, 1 the picture
     QVariantAnimation m_fill;
     bool m_saving = false;
+    bool m_copied = false; // The picture is the board, not the disk
 };
 
 #endif // KEEWARDEN_LOCKBUTTON_H

@@ -1784,46 +1784,6 @@ namespace ModernTheme
                                      c.primaryText.name(),
                                      c.hoverBg.name(QColor::HexArgb));
 
-        const auto clipboardCss = QStringLiteral(R"(
-            QWidget#clipboardCountdownWidget {
-                background: transparent;
-                border: none;
-            }
-            QLabel#clipboardCountdownLabel {
-                color: %2;
-                font-size: 8.5pt;
-                padding-right: 4px;
-            }
-            QProgressBar#clipboardCountdownBar {
-                background: %1;
-                border: none;
-                border-radius: 4px;
-            }
-            QProgressBar#clipboardCountdownBar::chunk {
-                background: %3;
-                border-radius: 4px;
-            }
-            QPushButton#clipboardClearNowButton {
-                background: transparent;
-                color: %4;
-                border: 1px solid %1;
-                border-radius: 5px;
-                padding: 2px 8px;
-                font-size: 8pt;
-                font-weight: 600;
-            }
-            QPushButton#clipboardClearNowButton:hover {
-                background: %5;
-                color: %6;
-            }
-        )")
-                                      .arg(c.cardBorder.name(QColor::HexArgb),
-                                           c.infoText.name(),
-                                           c.accent.name(),
-                                           c.labelText.name(),
-                                           c.hoverBg.name(QColor::HexArgb),
-                                           c.primaryText.name());
-
         const auto syncCss = QStringLiteral(R"(
             QPushButton#syncButton[syncState="synced"] {
                 background: %11;
@@ -2313,8 +2273,8 @@ namespace ModernTheme
                            c.dark ? QStringLiteral("rgba(255,255,255,0.10)") : QStringLiteral("rgba(0,0,0,0.07)"),
                            c.dark ? QStringLiteral("rgba(30,30,38,0.94)") : QStringLiteral("rgba(255,255,255,0.94)"));
 
-        return withoutPlates(baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + clipboardCss
-                             + syncCss + templateCss + updateCss + layoutCss + compactCss + glassCss);
+        return withoutPlates(baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + syncCss
+                             + templateCss + updateCss + layoutCss + compactCss + glassCss);
     }
 
     void paintFoldArrow(QPainter* painter, QPointF center, qreal degrees, const QColor& color)

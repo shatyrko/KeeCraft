@@ -1519,33 +1519,6 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     initFdoSecretsBridge();
 #endif
 
-    m_clipboardCountdownWidget = new QWidget(m_body);
-    m_clipboardCountdownWidget->setObjectName(QStringLiteral("clipboardCountdownWidget"));
-    auto* clipLayout = new QHBoxLayout(m_clipboardCountdownWidget);
-    clipLayout->setContentsMargins(8, 2, 6, 2);
-    clipLayout->setSpacing(6);
-    m_clipboardCountdownLabel = new QLabel(m_clipboardCountdownWidget);
-    m_clipboardCountdownLabel->setObjectName(QStringLiteral("clipboardCountdownLabel"));
-    m_clipboardCountdownLabel->setTextFormat(Qt::PlainText);
-    m_clipboardCountdownBar = new QProgressBar(m_clipboardCountdownWidget);
-    m_clipboardCountdownBar->setObjectName(QStringLiteral("clipboardCountdownBar"));
-    m_clipboardCountdownBar->setRange(0, 100);
-    m_clipboardCountdownBar->setTextVisible(false);
-    m_clipboardCountdownBar->setFixedSize(110, 8);
-    m_clipboardClearNowButton = new QPushButton(tr("Clear"), m_clipboardCountdownWidget);
-    m_clipboardClearNowButton->setObjectName(QStringLiteral("clipboardClearNowButton"));
-    clipLayout->addWidget(m_clipboardCountdownLabel);
-    clipLayout->addWidget(m_clipboardCountdownBar);
-    clipLayout->addWidget(m_clipboardClearNowButton);
-    m_clipboardCountdownWidget->setVisible(false);
-    connect(m_clipboardClearNowButton, &QPushButton::clicked, this, [] { clipboard()->clearCopiedText(); });
-    connect(clipboard(), &Clipboard::updateCountdown, this, &ModernWindow::updateClipboardCountdown);
-
-    if (config()->get(Config::GUI_AlwaysOnTop).toBool()) {
-        setWindowFlags(windowFlags() | Qt::WindowStaysOnTopHint);
-    }
-    setCompactMode(config()->get(Config::GUI_CompactMode).toBool());
-
     buildToast();
     applyThemeStyles();
     updateThemeMenu();
@@ -1726,7 +1699,6 @@ void ModernWindow::buildToast()
     m_toastText->setObjectName(QStringLiteral("toastText"));
     m_toastText->setTextFormat(Qt::PlainText);
     layout->addWidget(m_toastText);
-    layout->addWidget(m_clipboardCountdownWidget);
     m_toast->hide();
 
     m_toastTimer.setSingleShot(true);
@@ -1750,9 +1722,8 @@ void ModernWindow::updateToast()
     if (!m_toast) {
         return;
     }
-    const bool counting = m_clipboardCountdownWidget->isVisibleTo(m_toast);
     m_toastText->setVisible(!m_toastText->text().isEmpty());
-    m_toast->setVisible(counting || !m_toastText->text().isEmpty());
+    m_toast->setVisible(!m_toastText->text().isEmpty());
     m_toastText->setWordWrap(false);
     m_toast->ensurePolished();
     m_toast->layout()->activate();
@@ -2200,9 +2171,6 @@ void ModernWindow::applyThemeStyles()
     }
     if (m_searchHelpPopup && m_searchHelpPopup->styleSheet() != stylesheet) {
         m_searchHelpPopup->setStyleSheet(stylesheet);
-    }
-    if (m_clipboardCountdownWidget && m_clipboardCountdownWidget->styleSheet() != stylesheet) {
-        m_clipboardCountdownWidget->setStyleSheet(stylesheet);
     }
     if (m_syncBanner) {
         if (auto* shadow = qobject_cast<QGraphicsDropShadowEffect*>(m_syncBanner->graphicsEffect())) {
@@ -7009,9 +6977,7 @@ void ModernWindow::toggleSearchHelp()
 void ModernWindow::copySecretToClipboard(const QString& text, const QString& statusMessage)
 {
     clipboard()->setText(text);
-    if (!statusMessage.isEmpty()) {
-        statusBar()->showMessage(statusMessage, 2500);
-    }
+    showCopied(statusMessage);
     if (config()->get(Config::HideWindowOnCopy).toBool()) {
         if (config()->get(Config::MinimizeOnCopy).toBool()) {
             minimizeOrHide();
@@ -7048,6 +7014,16 @@ void ModernWindow::updateSession(bool unlocked)
     hideSyncBanner();
     m_systemKeyringOpen = false;
     m_systemKeyring->clear();
+// The lock tells it. Only without the lock on screen a message does.
+void ModernWindow::showCopied(const QString& message)
+{
+    if (m_lockButton->isVisible()) {
+        m_lockButton->showCopied();
+    } else if (!message.isEmpty()) {
+        statusBar()->showMessage(message, 2500);
+    }
+}
+
     m_systemKeyringView->clear();
     cancelEdit(true);
     showDetailPane();
@@ -8890,7 +8866,7 @@ void ModernWindow::buildDetailSshKeyCard(QWidget* panel,
         actionsLayout->addWidget(copyPubBtn);
         connect(copyPubBtn, &QPushButton::clicked, this, [this, publicKey] {
             clipboard()->setText(publicKey);
-            statusBar()->showMessage(tr("Copied public key to clipboard."), 3000);
+            showCopied(tr("Copied public key to clipboard."));
         });
 
         auto* savePubBtn = new QPushButton(tr("Save .pub…"), actionsHost);
@@ -8907,7 +8883,7 @@ void ModernWindow::buildDetailSshKeyCard(QWidget* panel,
         actionsLayout->addWidget(copyCfgBtn);
         connect(copyCfgBtn, &QPushButton::clicked, this, [this, configSnippet] {
             clipboard()->setText(configSnippet);
-            statusBar()->showMessage(tr("Copied ~/.ssh/config snippet to clipboard."), 3000);
+            showCopied(tr("Copied ~/.ssh/config snippet to clipboard."));
         });
     }
     body->addWidget(actionsHost);
@@ -9070,7 +9046,7 @@ void ModernWindow::buildSshPrivateKeySection(QWidget* panel,
                 *m_session, id, attName, [this](const QString& pem, bool isValidText, qsizetype) {
                     if (isValidText) {
                         clipboard()->setText(pem);
-                        statusBar()->showMessage(tr("Copied private key to clipboard."), 3000);
+                        showCopied(tr("Copied private key to clipboard."));
                     } else {
                         statusBar()->showMessage(tr("Private key attachment could not be copied as text."), 4000);
                     }
@@ -13037,29 +13013,6 @@ void ModernWindow::setCompactMode(bool compact)
         const QSignalBlocker blocker(m_compactModeAction);
         m_compactModeAction->setChecked(compact);
     }
-}
-
-void ModernWindow::updateClipboardCountdown(int percentage, const QString& message)
-{
-    if (!m_clipboardCountdownWidget) {
-        return;
-    }
-    if (percentage < 0) {
-        m_clipboardCountdownWidget->setVisible(false);
-        if (m_clipboardCountdownLabel) {
-            m_clipboardCountdownLabel->clear();
-        }
-        updateToast();
-        return;
-    }
-    if (m_clipboardCountdownLabel) {
-        m_clipboardCountdownLabel->setText(message);
-    }
-    if (m_clipboardCountdownBar) {
-        m_clipboardCountdownBar->setValue(std::clamp(percentage, 0, 100));
-    }
-    m_clipboardCountdownWidget->setVisible(true);
-    updateToast();
 }
 
 void ModernWindow::copyEntryPasswordTotp(const QUuid& id)

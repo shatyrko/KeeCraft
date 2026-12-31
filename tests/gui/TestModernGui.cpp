@@ -4272,13 +4272,19 @@ void TestModernGui::testConvenienceParityActions()
     QVERIFY(workTag && workTag->isChecked());
     ctxMenu->close();
 
-    // Visible clipboard countdown bar in statusBar()
-    auto* clipWidget = m_window->findChild<QWidget*>(QStringLiteral("clipboardCountdownWidget"));
-    auto* clipLabel = m_window->findChild<QLabel*>(QStringLiteral("clipboardCountdownLabel"));
-    auto* clipBar = m_window->findChild<QProgressBar*>(QStringLiteral("clipboardCountdownBar"));
-    auto* clipClearBtn = m_window->findChild<QPushButton*>(QStringLiteral("clipboardClearNowButton"));
-    QVERIFY(clipWidget && clipLabel && clipBar && clipClearBtn);
-    QTRY_VERIFY(clipWidget->isVisible());
+    // Copying shows in the lock for a moment and nowhere else. The lock can still be clicked.
+    auto* lock = static_cast<LockButton*>(m_window->findChild<QPushButton*>(QStringLiteral("lockButton")));
+    QVERIFY(lock);
+    QTRY_VERIFY(!lock->showsCopied() && !lock->showsDisk());
+    m_window->statusBar()->clearMessage();
+    QTRY_VERIFY(!m_window->findChild<QFrame*>(QStringLiteral("toast"))->isVisible());
+    entries->setCurrentRow(findEntryRow(firstId));
+    auto* copy = m_window->findChild<QPushButton*>(QStringLiteral("viewPasswordCopy"));
+    QVERIFY(copy);
+    copy->click();
+    QTRY_VERIFY(lock->showsCopied());
+    QVERIFY(!m_window->findChild<QFrame*>(QStringLiteral("toast"))->isVisible());
+    QTRY_VERIFY(!lock->showsCopied());
     clipboard()->clearCopiedText();
     QTRY_VERIFY(!clipWidget->isVisible());
 

@@ -1338,8 +1338,8 @@ void SettingsView::buildApplicationCategories()
                  {QStringLiteral("quickUnlockCheckBox")}}});
     addSection(
         tr("Clear"),
-        {{tr("The clipboard after"),
-          {},
+        {{tr("Copied passwords after"),
+          tr("How long something you copied from KeeWarden can be pasted. Then the clipboard is emptied."),
           {QStringLiteral("clearClipboardSpinBox"), QStringLiteral("clearClipboardCheckBox")}},
          {tr("The search after"), {}, {QStringLiteral("clearSearchSpinBox"), QStringLiteral("clearSearchCheckBox")}}});
     addSection(tr("Hide until asked"),
