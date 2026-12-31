@@ -365,6 +365,9 @@ namespace
         {
             constexpr int Line = QWheelEvent::DefaultDeltasPerStep / 3;
             const int delta = event->angleDelta().y();
+            // Events that are sent meanwhile change these in the event, with Qt 6.10
+            const auto position = event->position();
+            const auto globalPosition = event->globalPosition();
             m_wheel = (m_wheel > 0) == (delta > 0) ? m_wheel + delta : delta;
             const QScopedValueRollback passing(m_passing, true);
             {
@@ -374,12 +377,8 @@ namespace
                 }
             }
             // Another entry is under the pointer now
-            QMouseEvent move(QEvent::MouseMove,
-                             event->position(),
-                             event->globalPosition(),
-                             Qt::NoButton,
-                             event->buttons(),
-                             event->modifiers());
+            QMouseEvent move(
+                QEvent::MouseMove, position, globalPosition, Qt::NoButton, event->buttons(), event->modifiers());
             QApplication::sendEvent(menu, &move);
         }
 

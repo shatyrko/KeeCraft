@@ -11104,6 +11104,8 @@ void TestModernGui::testLongMenusScroll()
         QWheelEvent wheel(
             at, menu.mapToGlobal(at), {}, {0, delta}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
         QApplication::sendEvent(&menu, &wheel);
+        // What is chosen is always under the pointer, so the arrows go on from there
+        QCOMPARE(menu.activeAction(), menu.actionAt(at.toPoint()));
     };
     const int start = top();
     const int line = menu.actionGeometry(actions.at(1)).top() - start;
@@ -11117,8 +11119,6 @@ void TestModernGui::testLongMenusScroll()
         turn(-10);
     }
     QCOMPARE(start - top(), notch + 3 * line);
-    // What is chosen now is under the pointer, so the arrows go on from there
-    QCOMPARE(menu.activeAction(), menu.actionAt(menu.rect().center()));
     for (int i = 0; i < 40; ++i) {
         turn(-120);
     }
