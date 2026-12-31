@@ -365,7 +365,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     auto* headerPanel = new QWidget(this);
     m_header = headerPanel;
     auto* headerLayout = new QHBoxLayout(headerPanel);
-    headerLayout->setContentsMargins(28, EntryBar::TopMargin, 18, 6);
+    headerLayout->setContentsMargins(28 - EntryIconButton::Room, EntryBar::TopMargin, 18, 6);
     headerPanel->setMaximumWidth(766);
     headerLayout->setSpacing(10);
 

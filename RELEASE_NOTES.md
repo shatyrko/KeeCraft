@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Glass works in the light theme, too**, and in full screen the desktop still shines through (Umbriel needs `opaque_fullscreen = false`, see `share/umbriel`).
-- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which starts with its icon on a tile and its name, right above the fields. Its menu is a round button beside the name, the star one beside "Edit". The top stays the same while editing, and there a click on the icon changes it.
+- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which starts with its icon and its name, right above the fields. Its menu is a round button beside the name, the star one beside "Edit". The top stays the same while editing, and there a click on the icon changes it.
 - **Menus have depth.** They cast a soft shadow, also on the menu before them, and fade in.
 - Sections and folders of the sidebar slide open and shut.
 - Notes and other long texts start as a small box that grows while you type, and scroll only when they get long.

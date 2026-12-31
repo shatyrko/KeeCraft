@@ -7865,6 +7865,7 @@ void ModernWindow::updateDetail()
                                 permanent ? tr("Delete permanently…") : tr("Move to Recycle Bin"));
         connect(deleteAction, &QAction::triggered, this, [this, id] { deleteOrRecycleEntry(id); });
         moreButton->setMenu(moreMenu);
+        Popups::endWithButton(moreMenu);
         header->addSpacing(4);
         header->addWidget(editButton, 0, Qt::AlignVCenter);
         layout->addLayout(header);

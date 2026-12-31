@@ -31,6 +31,8 @@ namespace Popups
     void install();
     // In the middle below the widget and at least as wide
     void openBelow(QMenu* menu, QWidget* widget);
+    // The menu of a button ends at the right where the button ends
+    void endWithButton(QMenu* menu);
 } // namespace Popups
 
 #endif // KEEPASSXC_GUI2_POPUPS_H

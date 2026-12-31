@@ -40,6 +40,7 @@ namespace
     constexpr int BelowGap = 6;
     constexpr int LongestList = 420;
     constexpr const char* BelowKey = "openBelow";
+    constexpr const char* EndKey = "endWithButton";
 
     // Wayland places popups itself, by a rectangle in the parent window. Qt passes on what these properties say.
     void anchor(QMenu* menu, const QWidget* parent, const QRect& rect, Qt::Edges edge, Qt::Edges direction, QPoint gap)
@@ -151,6 +152,15 @@ namespace
                                {-Shadow, Gap - Shadow});
                     } else if (const auto* below = menu->property(BelowKey).value<QWidget*>()) {
                         anchor(menu, below, below->rect(), Qt::BottomEdge, Qt::BottomEdge, {0, BelowGap - Shadow});
+                    } else if (const auto* button = menu->parentWidget(); button && menu->property(EndKey).toBool()) {
+                        anchor(menu,
+                               button,
+                               button->rect(),
+                               Qt::BottomEdge | Qt::RightEdge,
+                               Qt::BottomEdge | Qt::LeftEdge,
+                               {Shadow, Gap - Shadow});
+                        const auto corner = button->mapToGlobal(QPoint(button->width(), button->height()));
+                        menu->move(corner + QPoint(Shadow - menu->width(), Gap - Shadow));
                     } else {
                         placeNestedMenu(menu);
                     }
@@ -194,6 +204,11 @@ namespace Popups
             installer = new Installer(qApp);
             qApp->installEventFilter(installer);
         }
+    }
+
+    void endWithButton(QMenu* menu)
+    {
+        menu->setProperty(EndKey, true);
     }
 
     void openBelow(QMenu* menu, QWidget* widget)

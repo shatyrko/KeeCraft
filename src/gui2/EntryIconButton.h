@@ -21,13 +21,15 @@
 
 #include <QPushButton>
 
-// The icon of an entry on a tile in its own color. In the editor it can be clicked to change it, and lights up then.
+// The icon of an entry. In the editor it can be clicked to change it, and lights up then.
 class EntryIconButton final : public QPushButton
 {
     Q_OBJECT
 
 public:
-    static constexpr int Side = 36;
+    static constexpr int Side = 32;
+    // Around the icon for the light, only if it can be changed. The one at the left is outside of the column.
+    static constexpr int Room = 4;
 
     EntryIconButton(bool canChange, QWidget* parent);
 
