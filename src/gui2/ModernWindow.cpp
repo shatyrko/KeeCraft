@@ -43,6 +43,7 @@
 #include "QuickUnlockDialog.h"
 #include "RemoteSyncState.h"
 #include "ScrollBars.h"
+#include "ScrollFade.h"
 #include "Sheet.h"
 #include "SidebarDrag.h"
 #include "SystemKeyring.h"
@@ -3823,6 +3824,7 @@ QWidget* ModernWindow::createVaultPage()
             }
         });
     navLayout->addWidget(m_groups, 1);
+    new ScrollFade(m_groups);
 
     m_sidebarDrag = new SidebarDrag(m_groups);
     connect(m_sidebarDrag, &SidebarDrag::lineMoved, this, &ModernWindow::moveSidebarLine, Qt::QueuedConnection);
@@ -3956,6 +3958,7 @@ QWidget* ModernWindow::createVaultPage()
     m_entryListDelegate = new EntryListDelegate(m_entries);
     m_entries->setItemDelegate(m_entryListDelegate);
     listLayout->addWidget(m_entries, 1);
+    new ScrollFade(m_entries);
 
     m_detailStack = new QStackedWidget(m_splitter);
     m_detail = new QScrollArea(m_detailStack);

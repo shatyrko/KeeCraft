@@ -111,11 +111,14 @@ public:
     bool prepare(QPainter* painter, const QModelIndex& index) const;
     // After the rows
     void paint();
+    // The rows that have scrolled out above the view, up to this height. The painter counts like the view.
+    void paintAbove(QPainter& painter, int height);
 
 private:
     QModelIndex held() const;
     QRectF place() const;
     void tick();
+    void paintDrop(QPainter& painter, const QRectF& drop);
     void paintRows(QPainter& painter, const QRectF& drop);
 
     QAbstractItemView* m_view;

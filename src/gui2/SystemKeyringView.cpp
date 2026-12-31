@@ -25,6 +25,7 @@
 #include "InstalledApps.h"
 #include "LargeTypeView.h"
 #include "ModernTheme.h"
+#include "ScrollFade.h"
 #include "WrappingLabel.h"
 #include "gui/Icons.h"
 
@@ -216,6 +217,7 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     m_list->setMouseTracking(true);
     m_list->setItemDelegate(m_delegate);
     layout->addWidget(m_list, 1);
+    new ScrollFade(m_list);
 
     m_detail->setObjectName(QStringLiteral("keyringScroll"));
     m_detail->setWidgetResizable(true);

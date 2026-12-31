@@ -1063,7 +1063,7 @@ bool GlassDrop::prepare(QPainter* painter, const QModelIndex& index) const
         if (!drop.isEmpty()) {
             QPainterPath around;
             around.setFillRule(Qt::OddEvenFill);
-            around.addRect(QRectF(m_view->viewport()->rect()).adjusted(-50, -50, 50, 50));
+            around.addRect(QRectF(m_view->viewport()->rect()).adjusted(-50, -1000, 50, 50));
             around.addRoundedRect(drop, m_radius, m_radius);
             painter->setClipPath(around, Qt::IntersectClip);
         }
@@ -1116,9 +1116,34 @@ void GlassDrop::paint()
         return;
     }
 
+    QPainter painter(viewport);
+    paintDrop(painter, drop);
+}
+
+void GlassDrop::paintAbove(QPainter& painter, int height)
+{
+    const int middle = m_view->viewport()->width() / 2;
+    for (int y = -1; y >= -height;) {
+        const auto row = m_view->indexAt(QPoint(middle, y));
+        if (!row.isValid()) {
+            y -= 2; // The room between two rows
+            continue;
+        }
+        painter.save();
+        m_paintRow(&painter, row);
+        painter.restore();
+        y = std::min(y, m_view->visualRect(row).top()) - 1;
+    }
+    const auto drop = place();
+    if (!drop.isEmpty() && drop.top() < 0 && drop.bottom() > -height) {
+        paintDrop(painter, drop);
+    }
+}
+
+void GlassDrop::paintDrop(QPainter& painter, const QRectF& drop)
+{
     const bool dark = isDark();
     const auto accent = QApplication::palette().color(QPalette::Highlight);
-    QPainter painter(viewport);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     if (!qobject_cast<QTreeView*>(m_view)) {
