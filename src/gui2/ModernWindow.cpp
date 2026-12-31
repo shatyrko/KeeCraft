@@ -111,6 +111,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDragMoveEvent>
 #include <QDropEvent>
@@ -755,16 +756,66 @@ namespace
             if (items.isEmpty()) {
                 return nullptr;
             }
-            const auto id = items.first()->data(Qt::UserRole).toUuid();
-            if (id.isNull()) {
+            QStringList ids;
+            for (const auto* item : items) {
+                if (const auto id = item->data(Qt::UserRole).toUuid(); !id.isNull()) {
+                    ids << id.toString(QUuid::WithoutBraces);
+                }
+            }
+            if (ids.isEmpty()) {
                 return nullptr;
             }
             auto* data = new QMimeData;
-            data->setData(QLatin1String(EntryUuidMimeType), id.toString(QUuid::WithoutBraces).toUtf8());
+            data->setData(QLatin1String(EntryUuidMimeType), ids.join(QLatin1Char(',')).toUtf8());
             return data;
         }
 
+        // A small card with the icon and the name goes along. It lies beside the pointer, so the target can be seen.
+        void startDrag(Qt::DropActions) override
+        {
+            const auto items = selectedItems();
+            auto* data = mimeData(items);
+            if (!data) {
+                return;
+            }
+            auto* drag = new QDrag(this);
+            drag->setMimeData(data);
+            const auto picture = card(items);
+            drag->setPixmap(picture);
+            drag->setHotSpot(QPoint(-14, -10));
+            drag->exec(Qt::MoveAction | Qt::CopyAction, Qt::MoveAction);
+        }
+
     private:
+        QPixmap card(const QList<QListWidgetItem*>& items) const
+        {
+            const auto c = ModernTheme::colors(QApplication::palette());
+            const auto* first = items.first();
+            const auto name = first->data(ModernTheme::TitleRole).toString();
+            const auto text = items.size() == 1 ? fontMetrics().elidedText(name, Qt::ElideRight, 200)
+                                                : ModernWindow::tr("%n entries", "", static_cast<int>(items.size()));
+            constexpr int Height = 34;
+            constexpr int Icon = 20;
+            const QSize size(12 + Icon + 8 + fontMetrics().horizontalAdvance(text) + 14, Height);
+            const qreal ratio = devicePixelRatioF();
+            QPixmap picture((QSizeF(size) * ratio).toSize());
+            picture.setDevicePixelRatio(ratio);
+            picture.fill(Qt::transparent);
+            QPainter painter(&picture);
+            painter.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
+            painter.setPen(QPen(c.accent, 1));
+            painter.setBrush(c.cardBg);
+            painter.drawRoundedRect(QRectF(QPointF(0, 0), size).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+            const auto icon = first->data(ModernTheme::IconPixmapRole).value<QPixmap>();
+            if (!icon.isNull()) {
+                painter.drawPixmap(QRect(12, (Height - Icon) / 2, Icon, Icon), icon);
+            }
+            painter.setFont(font());
+            painter.setPen(c.primaryText);
+            painter.drawText(QRect(12 + Icon + 8, 0, size.width(), Height), Qt::AlignVCenter | Qt::AlignLeft, text);
+            return picture;
+        }
+
         GlassDrop* m_drop = nullptr;
     };
 
@@ -772,13 +823,15 @@ namespace
     {
         Group,
         RecycleBin,
-        Favorites
+        Favorites,
+        Tag
     };
 
     class GroupDropTreeWidget final : public QTreeWidget
     {
     public:
-        using DropCallback = std::function<void(const QUuid&, SidebarDropTarget, const QUuid&)>;
+        using DropCallback =
+            std::function<void(const QList<QUuid>&, SidebarDropTarget, const QUuid& folder, const QString& tag)>;
 
         explicit GroupDropTreeWidget(QWidget* parent = nullptr)
             : QTreeWidget(parent)
@@ -787,6 +840,12 @@ namespace
             setDragDropMode(QAbstractItemView::DropOnly);
             setDropIndicatorShown(true);
             setAnimated(false); // Qt only slides folders, and leaves out rows meanwhile
+            m_edgeTimer.setInterval(16);
+            connect(&m_edgeTimer, &QTimer::timeout, this, [this] {
+                auto* bar = verticalScrollBar();
+                bar->setValue(bar->value() + (m_dragPos.y() < viewport()->height() / 2 ? -5 : 5));
+                setTarget(itemAt(m_dragPos));
+            });
             m_foldTimer.setTimerType(Qt::PreciseTimer);
             m_foldTimer.setInterval(4);
             connect(&m_foldTimer, &QTimer::timeout, this, [this] { moveFold(); });
@@ -903,6 +962,7 @@ namespace
                 m_paintedScroll = verticalScrollBar()->value();
             }
             QTreeWidget::paintEvent(event);
+            const auto target = qScopeGuard([this] { paintTarget(); });
             if (!Glass::on()) {
                 return;
             }
@@ -961,11 +1021,26 @@ namespace
                 return;
             }
             auto* target = itemAt(event->position().toPoint());
-            if (!canDropOnItem(target)) {
-                event->ignore();
-                return;
+            m_dragPos = event->position().toPoint();
+            constexpr int Edge = 28;
+            if (m_dragPos.y() < Edge || m_dragPos.y() > viewport()->height() - Edge) {
+                m_edgeTimer.start();
+            } else {
+                m_edgeTimer.stop();
             }
-            event->acceptProposedAction();
+            setTarget(target);
+            if (canDropOnItem(target)) {
+                event->acceptProposedAction();
+            } else {
+                event->ignore();
+            }
+        }
+
+        void dragLeaveEvent(QDragLeaveEvent* event) override
+        {
+            m_edgeTimer.stop();
+            setTarget(nullptr);
+            event->accept();
         }
 
         void dropEvent(QDropEvent* event) override
@@ -974,14 +1049,21 @@ namespace
                 event->ignore();
                 return;
             }
+            m_edgeTimer.stop();
+            setTarget(nullptr);
             auto* target = itemAt(event->position().toPoint());
             if (!canDropOnItem(target)) {
                 event->ignore();
                 return;
             }
-            const auto entryId =
-                QUuid::fromString(QString::fromUtf8(event->mimeData()->data(QLatin1String(EntryUuidMimeType))));
-            if (entryId.isNull()) {
+            QList<QUuid> entryIds;
+            const auto sent = QString::fromUtf8(event->mimeData()->data(QLatin1String(EntryUuidMimeType)));
+            for (const auto& text : sent.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+                if (const auto id = QUuid::fromString(text); !id.isNull()) {
+                    entryIds << id;
+                }
+            }
+            if (entryIds.isEmpty()) {
                 event->ignore();
                 return;
             }
@@ -989,7 +1071,11 @@ namespace
                 static_cast<VaultSession::SmartFilter>(target->data(0, ModernTheme::SmartFilterRole).toInt());
             SidebarDropTarget dropTarget = SidebarDropTarget::Group;
             QUuid targetGroupId;
-            if (smart == VaultSession::SmartFilter::RecycleBin) {
+            QString tag;
+            if (kindOf(target) == ModernTheme::SidebarKind::Tag) {
+                dropTarget = SidebarDropTarget::Tag;
+                tag = target->data(0, ModernTheme::TagNameRole).toString();
+            } else if (smart == VaultSession::SmartFilter::RecycleBin) {
                 dropTarget = SidebarDropTarget::RecycleBin;
             } else if (smart == VaultSession::SmartFilter::Favorites) {
                 dropTarget = SidebarDropTarget::Favorites;
@@ -1000,9 +1086,9 @@ namespace
             if (m_onDrop) {
                 QPointer<QTreeWidget> guard(this);
                 auto cb = m_onDrop;
-                QTimer::singleShot(0, this, [guard, cb, entryId, dropTarget, targetGroupId]() {
+                QTimer::singleShot(0, this, [guard, cb, entryIds, dropTarget, targetGroupId, tag]() {
                     if (guard) {
-                        cb(entryId, dropTarget, targetGroupId);
+                        cb(entryIds, dropTarget, targetGroupId, tag);
                     }
                 });
             }
@@ -1119,12 +1205,47 @@ namespace
         bool m_byUser = false;
         bool m_taking = false;
 
+        static ModernTheme::SidebarKind kindOf(const QTreeWidgetItem* item)
+        {
+            return static_cast<ModernTheme::SidebarKind>(item->data(0, ModernTheme::KindRole).toInt());
+        }
+
+        // A frame around the line that would take the entry
+        void setTarget(QTreeWidgetItem* item)
+        {
+            const QPersistentModelIndex target(canDropOnItem(item) ? indexFromItem(item) : QModelIndex());
+            if (target != m_target) {
+                m_target = target;
+                viewport()->update();
+            }
+        }
+
+        void paintTarget()
+        {
+            if (!m_target.isValid()) {
+                return;
+            }
+            const auto c = ModernTheme::colors(QApplication::palette());
+            auto fill = c.accent;
+            fill.setAlphaF(0.18f);
+            const auto row = visualRect(m_target);
+            QPainter painter(viewport());
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(QPen(c.accent, 1.5));
+            painter.setBrush(fill);
+            painter.drawRoundedRect(
+                QRectF(0, row.top(), viewport()->width(), row.height()).adjusted(1, 2, -1, -2), 8, 8);
+        }
+
         bool canDropOnItem(const QTreeWidgetItem* item) const
         {
             if (!item) {
                 return false;
             }
-            const auto kind = static_cast<ModernTheme::SidebarKind>(item->data(0, ModernTheme::KindRole).toInt());
+            const auto kind = kindOf(item);
+            if (kind == ModernTheme::SidebarKind::Tag) {
+                return true;
+            }
             if (kind == ModernTheme::SidebarKind::Group) {
                 return !item->data(0, ModernTheme::RecycledRole).toBool()
                        && !item->data(0, Qt::UserRole).toUuid().isNull();
@@ -1138,6 +1259,9 @@ namespace
         }
 
         DropCallback m_onDrop;
+        QPersistentModelIndex m_target;
+        QTimer m_edgeTimer;
+        QPoint m_dragPos;
         GlassDrop* m_drop = nullptr;
     };
 
@@ -3669,22 +3793,35 @@ QWidget* ModernWindow::createVaultPage()
     m_groups->setMouseTracking(true);
     m_groups->setItemDelegate(new SidebarDelegate(m_groups));
     m_groups->viewport()->installEventFilter(this);
-    dropGroups->setDropCallback([this](const QUuid& entryId, SidebarDropTarget target, const QUuid& targetGroupId) {
-        if (!m_session->isUnlocked() || !m_session->canEdit() || m_session->isBusy() || !confirmDiscardDraft()) {
-            return;
-        }
-        switch (target) {
-        case SidebarDropTarget::RecycleBin:
-            deleteOrRecycleEntry(entryId);
-            break;
-        case SidebarDropTarget::Favorites:
-            setEntriesFavorite({entryId}, true);
-            break;
-        case SidebarDropTarget::Group:
-            moveEntryToGroup(entryId, targetGroupId);
-            break;
-        }
-    });
+    dropGroups->setDropCallback(
+        [this](const QList<QUuid>& entryIds, SidebarDropTarget target, const QUuid& targetGroupId, const QString& tag) {
+            if (!m_session->isUnlocked() || !m_session->canEdit() || m_session->isBusy() || !confirmDiscardDraft()) {
+                return;
+            }
+            switch (target) {
+            case SidebarDropTarget::RecycleBin:
+                // The dragged ones are the selected ones
+                if (entryIds.size() == 1) {
+                    deleteOrRecycleEntry(entryIds.first());
+                } else {
+                    deleteOrRecycleSelectedEntries();
+                }
+                break;
+            case SidebarDropTarget::Tag:
+                applyTagToEntries(entryIds, tag, true);
+                break;
+            case SidebarDropTarget::Favorites:
+                setEntriesFavorite(entryIds, true);
+                break;
+            case SidebarDropTarget::Group:
+                if (entryIds.size() == 1) {
+                    moveEntryToGroup(entryIds.first(), targetGroupId);
+                } else {
+                    moveEntriesToGroup(entryIds, targetGroupId);
+                }
+                break;
+            }
+        });
     navLayout->addWidget(m_groups, 1);
 
     m_sidebarDrag = new SidebarDrag(m_groups);
