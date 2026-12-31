@@ -1,5 +1,10 @@
 # Release Notes
 
+## 2.11.1
+
+- Menus open right beside the one before again. In the packages since 2.9.0 there was a gap between them.
+- **Long menus scroll**: many tags or folders no longer run off the screen. This works with the wheel, a touchpad and the arrow keys.
+
 ## 2.11.0
 
 - **The sidebar can be a narrow column of icons**: with F9, with Appearance > Narrow Sidebar, or by pulling its edge to the left. A button at its lower end leads back. The menu, the vault and the lock are one below the other then. Folders without an icon of their own show their first letter, all tags are behind one icon with a menu, and the name stands beside the pointer. All Items and Favorites stay in place while the other icons scroll.
