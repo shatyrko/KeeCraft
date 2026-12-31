@@ -15,6 +15,8 @@
 - The modern interface is always the default. Classic is only used when it was chosen in the settings.
 - Fixed: cut off letters on some buttons, and lines left behind by a dialog that was moved.
 - Fixed: after answering "Save changes?", the space key could lock the vault.
+- Fixed: ticking a box in a secure note removed the custom fields of that note.
+- Fixed: changed tags, "Clone with options" and moving an entry up or down were not saved automatically.
 - Fixed: starting the app with settings of its own left an empty settings file in the usual folder.
 
 ## 2.8.2

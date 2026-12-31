@@ -366,9 +366,24 @@ namespace
     }
 
     // A flat button that shows only an icon. The text appears as a tooltip and for screen readers.
-    QPushButton* iconButton(const QString& text, QWidget* parent, const QString& iconName = {})
+    // An edit removes every custom field that it does not name
+    void keepCustomFields(VaultSession::EntryEdit& edit, const VaultSession::EntryDetails& details)
     {
-        auto* button = new QPushButton(parent);
+        for (const auto& field : details.fields) {
+            if (field.custom && field.existsOnEntry) {
+                VaultSession::CustomFieldEdit keep;
+                keep.originalKey = field.key;
+                keep.key = field.key;
+                keep.protect = field.protectedValue;
+                edit.customFields.append(keep);
+            }
+        }
+    }
+
+    template <typename Button = QPushButton>
+    Button* iconButton(const QString& text, QWidget* parent, const QString& iconName = {})
+    {
+        auto* button = new Button(parent);
         button->setProperty("role", QStringLiteral("iconAction"));
         button->setFixedSize(30, 30);
         button->setIconSize(QSize(17, 17));
@@ -9288,6 +9303,7 @@ void ModernWindow::saveNote(const QUuid& id, const QString& markdown)
     QTimer::singleShot(0, this, [this, scrolled] { m_detail->verticalScrollBar()->setValue(scrolled); });
     if (config()->get(Config::AutoSaveAfterEveryChange).toBool()) {
         scheduleAutoSave();
+    keepCustomFields(edit, m_session->details(id));
     }
 }
 
@@ -10429,16 +10445,7 @@ void ModernWindow::changeEntryIcon(const QUuid& id)
     VaultSession::EntryEdit edit;
     edit.iconNumber = dlg.selectedIconNumber();
     edit.iconUuid = dlg.selectedIconUuid();
-    // An edit removes every custom field that it does not name
-    for (const auto& field : m_session->details(id).fields) {
-        if (field.custom && field.existsOnEntry) {
-            VaultSession::CustomFieldEdit keep;
-            keep.originalKey = field.key;
-            keep.key = field.key;
-            keep.protect = field.protectedValue;
-            edit.customFields.append(keep);
-        }
-    }
+    keepCustomFields(edit, m_session->details(id));
     QString error;
     if (!m_session->updateEntry(id, edit, &error)) {
         statusBar()->showMessage(error, 5000);
@@ -13187,6 +13194,7 @@ bool ModernWindow::canReorderInCurrentView() const
     }
     const auto db = m_session->legacyDatabase();
     const auto* grp = m_session->legacyGroup(m_currentGroupId);
+    scheduleAutoSave();
     return db && grp && grp != db->metadata()->recycleBin() && !grp->isRecycled();
 }
 
@@ -13224,6 +13232,7 @@ void ModernWindow::populateTagsMenu(QMenu* menu, const QList<QUuid>& entryIds)
     for (const auto& tag : tags) {
         bool allHave = true;
         bool anyEligible = false;
+    scheduleAutoSave();
         for (const auto& id : entryIds) {
             const auto* raw = m_session->legacyEntry(id);
             if (!raw || raw->isRecycled()) {
@@ -13272,3 +13281,4 @@ void ModernWindow::applyTagToEntries(const QList<QUuid>& entryIds, const QString
     updateSaveAction();
     statusBar()->showMessage(enabled ? tr("Added tag \"%1\".").arg(tag) : tr("Removed tag \"%1\".").arg(tag), 3000);
 }
+    scheduleAutoSave();

@@ -7931,10 +7931,15 @@ void TestModernGui::testNotePage()
         return edit->cursorRect(cursor).center() - QPoint(14, 0);
     };
     QTest::mouseClick(view->viewport(), Qt::LeftButton, {}, boxOf(view, QStringLiteral("Travel insurance")));
+    const auto* attributes = session->legacyDatabase()->rootGroup()->entries().constFirst()->attributes();
+    session->legacyDatabase()->rootGroup()->entries().constFirst()->attributes()->set(
+        QStringLiteral("Booking"), QStringLiteral("X42"), true);
     auto ticked = note;
     ticked.replace(QStringLiteral("- [ ] Travel"), QStringLiteral("- [x] Travel"));
     QTRY_COMPARE(savedNote(session), ticked);
     QTRY_VERIFY(m_window->findChild<NoteEdit*>() && m_window->findChild<NoteEdit*>()->markdown() == ticked);
+    QCOMPARE(attributes->value(QStringLiteral("Booking")), QStringLiteral("X42"));
+    QVERIFY(attributes->isProtected(QStringLiteral("Booking")));
     QVERIFY(!m_window->findChild<EntryEditorWidget*>());
 
     // As Markdown, and back
