@@ -6667,7 +6667,6 @@ void TestModernGui::testCustomFieldsAndRecentListsDelegateLayout()
             const QString css = ModernTheme::buildStylesheet(colors);
             QVERIFY(!css.contains(QStringLiteral("customFieldsList::item")));
             QVERIFY(!css.contains(QStringLiteral("recentDatabasesList::item")));
-            QVERIFY(css.contains(QStringLiteral("QFrame#customFieldsListFrame")));
         }
     }
 

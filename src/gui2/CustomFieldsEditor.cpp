@@ -436,6 +436,23 @@ namespace
     {
         return static_cast<FieldForm*>(item->data(Qt::UserRole).value<QWidget*>());
     }
+    // Painted like the fields beside it. A border from the style sheet is uneven in the corners at a scale like 115 %.
+    class ListFrame final : public QFrame
+    {
+    public:
+        using QFrame::QFrame;
+
+    protected:
+        void paintEvent(QPaintEvent*) override
+        {
+            if (Glass::on()) {
+                Glass::field(this);
+                return;
+            }
+            const auto c = ModernTheme::colors(QApplication::palette());
+            Glass::pane(this, 6, 0, c.cardBg, c.cardBorder);
+        }
+    };
 } // namespace
 
 CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
@@ -482,7 +499,7 @@ CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
     m_side = new QWidget(m_body);
     m_side->setMinimumWidth(180);
     m_side->setMaximumWidth(230);
-    auto* listFrame = new QFrame(m_side);
+    auto* listFrame = new ListFrame(m_side);
     m_listFrame = listFrame;
     listFrame->setObjectName(QStringLiteral("customFieldsListFrame"));
     auto* listFrameLayout = new QVBoxLayout(listFrame);

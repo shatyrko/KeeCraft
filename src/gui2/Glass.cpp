@@ -439,7 +439,7 @@ namespace Glass
         return color;
     }
 
-    static void field(QWidget* widget)
+    void field(QWidget* widget)
     {
         const bool dark = isDark();
         const bool on = widget->isEnabled();

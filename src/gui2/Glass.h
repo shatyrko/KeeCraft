@@ -60,6 +60,8 @@ namespace Glass
     void pane(QWidget* widget, qreal radius, qreal margin, const QColor& fill, const QColor& line);
     // The glass of a button or field, below what the widget itself paints
     void control(QWidget* widget);
+    // The plate of a text field, for something else that looks like one
+    void field(QWidget* widget);
     // The row under the pointer
     void hover(QPainter* painter, const QRectF& row, qreal radius);
     // Paints the sheets of glass of the main window

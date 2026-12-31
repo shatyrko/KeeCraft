@@ -1029,11 +1029,6 @@ namespace ModernTheme
             QListWidget#entryList, QListWidget#keyringList {
                 padding-right: 10px;
             }
-            QFrame#customFieldsListFrame {
-                background: %6;
-                border: 1px solid %7;
-                border-radius: 8px;
-            }
             QListWidget#customFieldsList {
                 background: transparent;
                 color: %2;
