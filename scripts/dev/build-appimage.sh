@@ -356,6 +356,8 @@ if mixed:
 print(f"Bundled {len([n for n in os.listdir(usr_lib) if '.so' in n])} shared libraries into usr/lib/.")
 PY
 
+"$SCRIPT_DIR/check-package-qt.sh" "$APPDIR"
+
 # Firefox starts the AppImage with <manifest path> <extension ID> and Chromium with <extension origin>, which must reach the proxy and not the GUI.
 STUB_DIR="$WORK_DIR/launcher-test"
 mkdir -p "$STUB_DIR/usr/bin"
