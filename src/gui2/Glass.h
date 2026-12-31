@@ -23,6 +23,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QPersistentModelIndex>
+#include <QPixmap>
 #include <QTimer>
 
 #include <functional>
@@ -51,6 +52,10 @@ namespace Glass
 
     // Asks the compositor to blur what is behind this window, or no longer to do it
     void attach(QWidget* window, int radius, int margin = 0);
+    // Switches the blur of an attached window off and on again, from its next picture on
+    void setBlurred(QWidget* window, bool blurred);
+    // What the main window shows behind this menu, blurred by the app itself and without holes. Null if it has none.
+    QPixmap behind(const QWidget* menu);
     // The rounded pane of a menu or bar, with an even hairline
     void pane(QWidget* widget, qreal radius, qreal margin, const QColor& fill, const QColor& line);
     // The glass of a button or field, below what the widget itself paints

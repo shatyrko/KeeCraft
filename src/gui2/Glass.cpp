@@ -334,6 +334,66 @@ namespace Glass
 #endif
     }
 
+    void setBlurred(QWidget* widget, bool blurred)
+    {
+#ifdef KPXC_GLASS
+        const auto* window = widget->windowHandle();
+        const auto children = window ? window->children() : QObjectList();
+        for (auto* child : children) {
+            if (auto* glass = dynamic_cast<WindowGlass*>(child)) {
+                glass->setOn(blurred && on());
+            }
+        }
+#else
+        Q_UNUSED(widget)
+        Q_UNUSED(blurred)
+#endif
+    }
+
+    QPixmap behind(const QWidget* menu)
+    {
+        auto* host = menu->parentWidget();
+        while (host && (!host->isWindow() || host->windowType() == Qt::Popup) && host->parentWidget()) {
+            host = host->parentWidget();
+        }
+        if (!host || host->windowType() == Qt::Popup) {
+            host = QApplication::activeWindow();
+        }
+        if (!host || !host->isVisible() || host->windowType() == Qt::Popup) {
+            return {};
+        }
+        const qreal ratio = menu->devicePixelRatioF();
+        QPixmap picture((QSizeF(menu->size()) * ratio).toSize());
+        picture.setDevicePixelRatio(ratio);
+        // The desktop behind the window is unknown, this comes close
+        picture.fill(isDark() ? QColor(24, 24, 32) : QColor(240, 240, 245));
+        const QRect place(host->mapFromGlobal(menu->mapToGlobal(QPoint(0, 0))), menu->size());
+        const auto seen = place & host->rect();
+        if (!seen.isEmpty()) {
+            host->render(&picture,
+                         seen.topLeft() - place.topLeft(),
+                         seen,
+                         QWidget::DrawWindowBackground | QWidget::DrawChildren);
+        }
+        // Small and large again a few times is a soft blur
+        const auto resized = [](const QImage& image, const QSize& size) {
+            return image.scaled(size.expandedTo({1, 1}), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        };
+        const auto sharp = picture.toImage();
+        auto small = resized(sharp, sharp.size() / 6).convertToFormat(QImage::Format_RGB32);
+        // Umbriel makes what it blurs a little darker and flatter
+        for (int y = 0; y < small.height(); ++y) {
+            auto* line = reinterpret_cast<QRgb*>(small.scanLine(y));
+            const auto tone = [](int value) { return std::max(0, value * 9 / 10 - 13); };
+            for (int x = 0; x < small.width(); ++x) {
+                line[x] = qRgb(tone(qRed(line[x])), tone(qGreen(line[x])), tone(qBlue(line[x])));
+            }
+        }
+        auto soft = QPixmap::fromImage(resized(resized(resized(small, small.size() / 3), small.size()), sharp.size()));
+        soft.setDevicePixelRatio(ratio);
+        return soft;
+    }
+
     // Whole pixels of the screen on all four sides, or at a scale like 133% every side looks different
     static QRectF snapped(const QPainter& painter, const QRectF& rect)
     {

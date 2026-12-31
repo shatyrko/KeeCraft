@@ -355,6 +355,12 @@ namespace
                     restyleNotice(content, notice);
                 }
             }
+            if (event->type() == QEvent::Paint && object->isWidgetType()) {
+                const auto* window = static_cast<QWidget*>(object)->window();
+                if (window != object && window != m_rendered && window->property(PictureKey).isValid()) {
+                    return true; // Already in the picture that fades in
+                }
+            }
             if (event->type() == QEvent::Paint && isMenu(object)) {
                 auto* menu = static_cast<QWidget*>(object);
                 if (m_rendered != menu && paintFading(menu)) {
@@ -451,6 +457,7 @@ namespace
         static constexpr const char* IconKey = "menuIconKey";
         static constexpr const char* FadeKey = "menuFadeStart";
         static constexpr const char* PictureKey = "menuFadePicture";
+        static constexpr const char* BehindKey = "menuFadeBehind";
 
         // Also the help of the search, which opens like one
         static bool isMenu(const QObject* object)
@@ -464,11 +471,22 @@ namespace
         }
 
         // Wayland has no opacity for windows, so the first pictures are painted fainter. The menu works all the time.
+        // The blur of the compositor can't fade, it would be a dark block that waits for its menu. So a glass menu
+        // comes with a blurred picture of its own, which melts away over the real blur once it hides everything.
         void fadeIn(QWidget* menu)
         {
-            // The blur behind a glass menu can't fade, it would be a dark block that waits for its menu
-            if (Glass::on() || !menu->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, menu)) {
+            menu->setProperty(BehindKey, {});
+            menu->setProperty(FadeKey, {});
+            if (!menu->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, menu)) {
                 return;
+            }
+            if (Glass::on()) {
+                const auto behind = Glass::behind(menu);
+                if (behind.isNull()) {
+                    return;
+                }
+                menu->setProperty(BehindKey, behind);
+                Glass::setBlurred(menu, false);
             }
             if (!m_clock.isValid()) {
                 m_clock.start();
@@ -480,10 +498,15 @@ namespace
                 timer->setObjectName(QStringLiteral("menuFade"));
                 timer->setInterval(4);
                 connect(timer, &QTimer::timeout, menu, [this, menu, timer] {
-                    if (faded(menu) >= 1 || !menu->isVisible()) {
+                    const qreal done = faded(menu);
+                    if (done >= 1) {
+                        Glass::setBlurred(menu, true);
+                    }
+                    if (done >= fadeEnd(menu) || !menu->isVisible()) {
                         timer->stop();
-                        menu->setProperty(FadeKey, {});
-                        menu->setProperty(PictureKey, {});
+                        for (const auto* key : {FadeKey, PictureKey, BehindKey}) {
+                            menu->setProperty(key, {});
+                        }
                     } else {
                         takePicture(menu);
                     }
@@ -501,10 +524,26 @@ namespace
             QPixmap picture((QSizeF(menu->size()) * ratio).toSize());
             picture.setDevicePixelRatio(ratio);
             picture.fill(Qt::transparent);
+            const auto behind = menu->property(BehindKey).value<QPixmap>();
+            if (!behind.isNull()) {
+                constexpr qreal M = Popups::Shadow;
+                QPainter painter(&picture);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QBrush(behind));
+                painter.setOpacity(std::clamp((fadeEnd(menu) - faded(menu)) / Melting, 0.0, 1.0));
+                painter.drawRoundedRect(QRectF(menu->rect()).adjusted(M, M, -M, -M), menuRadius(), menuRadius());
+            }
             m_rendered = menu;
             menu->render(&picture, {}, {}, QWidget::DrawChildren);
             m_rendered = nullptr;
             menu->setProperty(PictureKey, picture);
+        }
+
+        // In lengths of the fade
+        static qreal fadeEnd(const QWidget* menu)
+        {
+            return menu->property(BehindKey).isValid() ? 1 + Melting : 1;
         }
 
         qreal faded(const QWidget* menu) const
@@ -514,7 +553,7 @@ namespace
             if (start.isValid() && start.toLongLong() < 0) {
                 return 0;
             }
-            return start.isValid() ? qreal(m_clock.elapsed() - start.toLongLong()) / Duration : 1.0;
+            return start.isValid() ? qreal(m_clock.elapsed() - start.toLongLong()) / Duration : 1 + Melting;
         }
 
         bool paintFading(QWidget* menu)
@@ -522,16 +561,17 @@ namespace
             if (menu->property(FadeKey).toLongLong() < 0) {
                 menu->setProperty(FadeKey, m_clock.elapsed());
             }
-            const qreal done = faded(menu);
-            if (done >= 1) {
+            // To the end the picture has to match the blur, which changes with the timer
+            if (!menu->property(PictureKey).isValid()) {
                 return false;
             }
             QPainter painter(menu);
-            painter.setOpacity(done);
+            painter.setOpacity(std::min(faded(menu), 1.0));
             painter.drawPixmap(0, 0, menu->property(PictureKey).value<QPixmap>());
             return true;
         }
 
+        static constexpr qreal Melting = 0.8;
         QElapsedTimer m_clock;
         const QWidget* m_rendered = nullptr;
     };
