@@ -738,7 +738,7 @@ void TestModernRealApp::testCreateEditSaveAndReopenPersistence()
 
         // Create a new entry purely via keyboard shortcuts & Tab traversal:
         // Ctrl+N focuses Title -> Tab (Username) -> Tab (Password)
-        // -> Tab (Show) -> Tab (Generate) -> Tab (URL) -> Ctrl+Return (Commit) -> Ctrl+S (Save).
+        // -> Tab (Show) -> Tab (Generate) -> Tab (Large type) -> Tab (URL) -> Ctrl+Return (Commit) -> Ctrl+S (Save).
         QVERIFY(sendKey(QStringLiteral("ctrl+n")));
         QTest::qWait(250);
         QVERIFY(typeText(QStringLiteral("Created In E2E")));
@@ -748,6 +748,7 @@ void TestModernRealApp::testCreateEditSaveAndReopenPersistence()
         QVERIFY(typeText(QStringLiteral("MadeUp-Created-Pass-99!")));
         QVERIFY(sendKey(QStringLiteral("Tab"))); // Show password toggle
         QVERIFY(sendKey(QStringLiteral("Tab"))); // Generate password toggle
+        QVERIFY(sendKey(QStringLiteral("Tab"))); // Large type
         QVERIFY(sendKey(QStringLiteral("Tab"))); // URL
         QVERIFY(typeText(QStringLiteral("https://created.example.test")));
         QVERIFY(sendKey(QStringLiteral("ctrl+Return")));

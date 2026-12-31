@@ -405,6 +405,7 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/ui-numbers.svg
        share/icons/application/scalable/actions/ui-one-line.svg
        share/icons/application/scalable/actions/ui-pin.svg
+       share/icons/application/scalable/actions/ui-plus.svg
        share/icons/application/scalable/actions/ui-rename.svg
        share/icons/application/scalable/actions/ui-scale.svg
        share/icons/application/scalable/actions/ui-share.svg

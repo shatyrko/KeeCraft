@@ -1511,9 +1511,6 @@ namespace ModernTheme
             QPushButton[hasMenu="true"] {
                 padding-right: 22px;
             }
-            QWidget#editorChoices QPushButton {
-                text-align: left;
-            }
             QPushButton::menu-indicator {
                 image: url(%1);
                 subcontrol-origin: padding;
@@ -2263,6 +2260,7 @@ namespace ModernTheme
             QMenu { background: transparent; border: 1px solid transparent; border-radius: 12px; }
             QFrame#searchHelpPopup { background: transparent; border: 1px solid transparent; border-radius: 12px; }
             QPushButton[role="iconAction"]:focus { border: none; outline: none; }
+            QFrame#customFieldsListFrame { background: rgba(0,0,0,%4); }
             QMenu::item { border-radius: 7px; }
             QMenu::item:selected { background: %2; }
             QFrame#toast { background: %3; }
@@ -2271,7 +2269,8 @@ namespace ModernTheme
         )")
                       .arg(c.primaryText.name(),
                            c.dark ? QStringLiteral("rgba(255,255,255,0.10)") : QStringLiteral("rgba(0,0,0,0.07)"),
-                           c.dark ? QStringLiteral("rgba(30,30,38,0.94)") : QStringLiteral("rgba(255,255,255,0.94)"));
+                           c.dark ? QStringLiteral("rgba(30,30,38,0.94)") : QStringLiteral("rgba(255,255,255,0.94)"),
+                           c.dark ? QStringLiteral("0.22") : QStringLiteral("0.03"));
 
         return withoutPlates(baseCss + controlsCss + strengthCss + phase3Css + autoTypeCss + tabCss + syncCss
                              + templateCss + updateCss + layoutCss + compactCss + glassCss);

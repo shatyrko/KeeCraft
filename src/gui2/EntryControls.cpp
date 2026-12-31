@@ -17,13 +17,17 @@
 
 #include "EntryControls.h"
 
+#include "Glass.h"
 #include "ModernTheme.h"
+#include "PasswordGeneratorPanel.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QStyleOptionButton>
+#include <QStylePainter>
 #include <QTextCharFormat>
 #include <QToolButton>
 
@@ -74,11 +78,45 @@ ChoiceButton::ChoiceButton(const QString& name, QMenu* menu, QWidget* parent)
 void ChoiceButton::showChoice(const QIcon& icon, const QString& text, const QString& tip)
 {
     setIcon(icon);
-    // The space keeps the text away from the icon
-    setText(QLatin1Char(' ') + ModernTheme::plainActionText(fontMetrics().elidedText(text, Qt::ElideRight, 190)));
+    setText(ModernTheme::plainActionText(fontMetrics().elidedText(text, Qt::ElideRight, 190)));
     setToolTip(ModernTheme::plainToolTip(tip));
     setAccessibleName(tip);
     updateGeometry();
+}
+
+// Round ends need more room, or they seem to cut into the icon
+int ChoiceButton::edge() const
+{
+    return Glass::on() ? 14 : 10;
+}
+
+QSize ChoiceButton::sizeHint() const
+{
+    const int text = fontMetrics().size(Qt::TextShowMnemonic, this->text()).width();
+    return {edge() + iconSize().width() + 7 + text + 28, QPushButton::sizeHint().height()};
+}
+
+QSize ChoiceButton::minimumSizeHint() const
+{
+    return sizeHint();
+}
+
+void ChoiceButton::paintEvent(QPaintEvent*)
+{
+    QStylePainter painter(this);
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    option.text.clear();
+    option.icon = {};
+    painter.drawControl(QStyle::CE_PushButton, option);
+
+    const auto c = ModernTheme::colors(QApplication::palette());
+    const QRect picture(edge(), (height() - iconSize().height()) / 2, iconSize().width(), iconSize().height());
+    icon().paint(&painter, picture, Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
+    painter.setPen(isEnabled() ? c.primaryText : c.infoText);
+    painter.drawText(rect().adjusted(picture.right() + 8, 0, -20, 0),
+                     Qt::AlignLeft | Qt::AlignVCenter | Qt::TextShowMnemonic,
+                     text());
 }
 
 void TickMenu::mouseReleaseEvent(QMouseEvent* event)
@@ -102,6 +140,62 @@ void TickMenu::keyPressEvent(QKeyEvent* event)
         return;
     }
     QMenu::keyPressEvent(event);
+}
+
+// The icon has the place of the tick, so that comes at the end of the line
+void TickMenu::paintEvent(QPaintEvent* event)
+{
+    QMenu::paintEvent(event);
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(
+        QPen(ModernTheme::colors(QApplication::palette()).accent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    for (const auto* action : actions()) {
+        if (action->isCheckable() && action->isChecked()) {
+            const auto line = actionGeometry(const_cast<QAction*>(action));
+            const QPointF at(line.right() - 19, line.center().y() + 1);
+            painter.drawPolyline(QPolygonF({at, at + QPointF(3.2, 3.2), at + QPointF(9.5, -4)}));
+        }
+    }
+}
+
+namespace
+{
+    constexpr int ChoiceIndent = 16;
+    constexpr int ChoiceIcon = 16;
+    constexpr auto DepthKey = "choiceDepth";
+    constexpr auto PictureKey = "choiceIcon";
+} // namespace
+
+QAction* ChoiceMenu::addChoice(const QIcon& icon, const QString& name, int depth, bool chosen)
+{
+    // A menu has one column of icons. To let them follow the depth, the text makes room and they are painted here.
+    auto look = font();
+    look.setWeight(chosen ? QFont::Bold : look.weight());
+    const qreal space = std::max(1.0, QFontMetricsF(look).horizontalAdvance(QLatin1Char(' ')));
+    const int spaces = int(std::ceil((depth * ChoiceIndent + ChoiceIcon + 8) / space));
+    auto* action = addAction(QString(spaces, QLatin1Char(' ')) + ModernTheme::plainActionText(name));
+    action->setProperty(PictureKey, icon);
+    action->setProperty(DepthKey, depth);
+    if (chosen) {
+        action->setFont(look);
+        setDefaultAction(action);
+    }
+    return action;
+}
+
+void ChoiceMenu::paintEvent(QPaintEvent* event)
+{
+    QMenu::paintEvent(event);
+    QPainter painter(this);
+    for (auto* action : actions()) {
+        const auto line = actionGeometry(action);
+        const QRect place(line.left() + 10 + action->property(DepthKey).toInt() * ChoiceIndent,
+                          line.center().y() - ChoiceIcon / 2 + 1,
+                          ChoiceIcon,
+                          ChoiceIcon);
+        action->property(PictureKey).value<QIcon>().paint(&painter, place);
+    }
 }
 
 DayPicker::DayPicker(QWidget* parent)
@@ -175,6 +269,67 @@ void DayPicker::paintCell(QPainter* painter, const QRect& rect, QDate date) cons
     }
     painter->drawText(rect, Qt::AlignCenter, locale().toString(date.day()));
     painter->restore();
+}
+
+StrengthBar::StrengthBar(QWidget* parent)
+    : QProgressBar(parent)
+{
+    setObjectName(QStringLiteral("strengthProgressBar"));
+    setRange(0, 100);
+    setTextVisible(false);
+    setFixedHeight(8);
+}
+
+void StrengthBar::setStrength(const VaultSession::PasswordStrength& strength)
+{
+    m_quality = strength.quality;
+    setValue(PasswordGeneratorPanel::strengthPercent(strength));
+    update();
+}
+
+void StrengthBar::paintEvent(QPaintEvent*)
+{
+    const auto c = ModernTheme::colors(QApplication::palette());
+    const auto color = ModernTheme::strengthColor(c, m_quality);
+    const bool glass = Glass::on();
+    const qreal thick = glass ? 5 : 3;
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF track(0, (height() - thick) / 2, width(), thick);
+    auto fill = track;
+    fill.setWidth(track.width() * value() / 100.0);
+
+    if (!glass) {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(c.divider);
+        painter.drawRoundedRect(track, thick / 2, thick / 2);
+        painter.setBrush(color);
+        painter.drawRoundedRect(fill, std::min(thick, fill.width()) / 2, thick / 2);
+        return;
+    }
+    // Pressed into the pane: dark inside, light caught by the lower edge
+    QLinearGradient edge(track.topLeft(), track.bottomLeft());
+    edge.setColorAt(0, c.dark ? QColor(255, 255, 255, 18) : QColor(0, 0, 0, 40));
+    edge.setColorAt(1, c.dark ? QColor(255, 255, 255, 70) : QColor(255, 255, 255, 200));
+    painter.setPen(QPen(edge, 0.8));
+    painter.setBrush(c.dark ? QColor(0, 0, 0, 90) : QColor(0, 0, 0, 22));
+    painter.drawRoundedRect(track.adjusted(0.4, 0.4, -0.4, -0.4), thick / 2, thick / 2);
+    if (fill.width() < thick) {
+        return;
+    }
+    auto glow = color;
+    glow.setAlpha(c.dark ? 55 : 40);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(glow);
+    painter.drawRoundedRect(fill.adjusted(0, -1.5, 0, 1.5), thick / 2 + 1.5, thick / 2 + 1.5);
+    QLinearGradient light(fill.topLeft(), fill.bottomLeft());
+    light.setColorAt(0, color.lighter(135));
+    light.setColorAt(0.5, color);
+    light.setColorAt(1, color.darker(118));
+    painter.setBrush(light);
+    painter.drawRoundedRect(fill, thick / 2, thick / 2);
+    painter.setBrush(QColor(255, 255, 255, 110));
+    painter.drawRoundedRect(QRectF(fill.left() + 2, fill.top() + 0.8, fill.width() - 4, 1), 0.5, 0.5);
 }
 
 FoldButton::FoldButton(const QString& title, QWidget* content, QWidget* parent)

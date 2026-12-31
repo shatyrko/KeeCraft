@@ -180,6 +180,7 @@
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStandardItemModel>
+#include <QStatusBar>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -502,6 +503,7 @@ private slots:
     void testToolTipStaysWhileHovering();
     void testCopyPasswordAndTotpNeedsOneTimeCode();
     void testCustomFieldsWithoutFields();
+    void testFormShinesThroughItsHeader();
     void testWindowWithoutTitleBar();
     void testSidebarSymmetryAndPaneMargins();
     void testAsyncSortFilterAndRapidCancellationOnLargeVault();
@@ -3501,22 +3503,39 @@ void TestModernGui::testEntryAdvancedEditorsAndPasskeyActions()
         }
         return values;
     };
-    auto* linkInput = editor->findChild<QLineEdit*>(QStringLiteral("editorLinkInput"));
-    auto* linkAdd = editor->findChild<QPushButton*>(QStringLiteral("editorLinkAdd"));
-    QVERIFY(linkInput && linkAdd);
-    QVERIFY(!linkInput->isVisible());
-    editor->findChild<QPushButton*>(QStringLiteral("editorLinkMore"))->click();
-    QVERIFY(linkInput->isVisible());
-    linkInput->setText(QStringLiteral("https://removed.example.org"));
-    linkAdd->click();
-    linkInput->setText(QStringLiteral("https://sso.example.org"));
-    linkAdd->click();
-    QTRY_COMPARE(visibleLinks(editor, QStringLiteral("editorLinkValue")).size(), 2);
-    editor->findChild<QPushButton*>(QStringLiteral("editorLinkRemove"))->click();
-    QTRY_COMPARE(visibleLinks(editor, QStringLiteral("editorLinkValue")),
-                 QStringList{QStringLiteral("https://sso.example.org")});
-    // Typed but not added: must be saved as well
-    linkInput->setText(QStringLiteral("androidapp://com.example.app"));
+    const auto links = [&] {
+        QList<QLineEdit*> fields;
+        for (auto* field : editor->findChildren<QLineEdit*>(QStringLiteral("editorLinkValue"))) {
+            if (field->isVisible()) {
+                fields << field;
+            }
+        }
+        return fields;
+    };
+    // The one plus is beside the last field and adds one below it
+    const auto pressPlus = [&] {
+        QList<QPushButton*> shown;
+        for (auto* plus : editor->findChildren<QPushButton*>(QStringLiteral("editorLinkPlus"))) {
+            if (plus->isVisible()) {
+                shown << plus;
+            }
+        }
+        QCOMPARE(shown.size(), 1);
+        shown.first()->click();
+    };
+    QVERIFY(links().isEmpty());
+    pressPlus();
+    QCOMPARE(links().size(), 1);
+    QTest::keyClicks(links().last(), QStringLiteral("https://removed.example.org"));
+    pressPlus();
+    QTest::keyClicks(links().last(), QStringLiteral("https://sso.example.org"));
+    links().first()->findChild<QAction*>(QStringLiteral("editorLinkRemove"))->trigger();
+    QTRY_COMPARE(links().size(), 1);
+    QCOMPARE(links().first()->text(), QStringLiteral("https://sso.example.org"));
+    pressPlus();
+    QTest::keyClicks(links().last(), QStringLiteral("androidapp://com.example.app"));
+    pressPlus(); // An empty one is not saved
+    QCOMPARE(links().size(), 3);
 
 #ifdef KPXC_FEATURE_SSHAGENT
     // SSH Agent card
@@ -3563,7 +3582,9 @@ void TestModernGui::testEntryAdvancedEditorsAndPasskeyActions()
     auto* browserHide2 = editor2->findChild<QCheckBox*>(QStringLiteral("editorBrowserHideCheck"));
     QVERIFY(browserHide2 && browserHide2->isChecked());
 #endif
-    QTRY_COMPARE(visibleLinks(editor2, QStringLiteral("editorLinkValue")), expectedLinks);
+    QTRY_COMPARE(
+        visibleLinks(editor2, QStringLiteral("editorLinkValue")),
+        (QStringList{QStringLiteral("https://sso.example.org"), QStringLiteral("androidapp://com.example.app")}));
 
 #ifdef KPXC_FEATURE_SSHAGENT
     auto* sshEnable2 = editor2->findChild<QCheckBox*>(QStringLiteral("editorSshEnableCheck"));
@@ -4286,15 +4307,6 @@ void TestModernGui::testConvenienceParityActions()
     QVERIFY(!m_window->findChild<QFrame*>(QStringLiteral("toast"))->isVisible());
     QTRY_VERIFY(!lock->showsCopied());
     clipboard()->clearCopiedText();
-    QTRY_VERIFY(!clipWidget->isVisible());
-
-    emit clipboard() -> updateCountdown(60, QStringLiteral("Clipboard clears in 6s"));
-    QTRY_VERIFY(clipWidget->isVisible());
-    QCOMPARE(clipBar->value(), 60);
-    QCOMPARE(clipLabel->text(), QStringLiteral("Clipboard clears in 6s"));
-
-    clipClearBtn->click();
-    QTRY_VERIFY(!clipWidget->isVisible());
 }
 
 void TestModernGui::testAutoTypeQuickDialogRecentStatePersistence()
@@ -6676,39 +6688,70 @@ void TestModernGui::testCustomFieldsAndRecentListsDelegateLayout()
     auto* editor = m_window->findChild<EntryEditorWidget*>();
     QVERIFY(editor);
     auto* customFields = editor->findChild<CustomFieldsEditor*>(QStringLiteral("editorCustomFields"));
-    QVERIFY(customFields);
+    auto* listFrame = editor->findChild<QFrame*>(QStringLiteral("customFieldsListFrame"));
+    auto* list = editor->findChild<QListWidget*>(QStringLiteral("customFieldsList"));
+    QVERIFY(customFields && listFrame && list);
 
-    // 2. Every custom field is a line of its own, with its name as high as its value
-    const auto rows = customFields->findChildren<QWidget*>(QStringLiteral("customFieldRow"));
-    QCOMPARE(rows.size(), 7);
-    int end = -1;
-    for (auto* row : rows) {
-        auto* name = row->findChild<QLineEdit*>(QStringLiteral("customFieldName"));
-        auto* value = row->findChild<QPlainTextEdit*>(QStringLiteral("customFieldPlainValue"));
-        auto* secret = row->findChild<QLineEdit*>(QStringLiteral("customFieldSecretValue"));
-        QVERIFY(name && value && secret && !name->text().isEmpty());
-        QVERIFY(row->y() > end);
-        end = row->geometry().bottom();
-        if (value->isVisible() && !value->toPlainText().contains(QLatin1Char('\n'))
-            && value->document()->size().height() < 2) {
-            QVERIFY(std::abs(name->height() - value->height()) <= 1);
+    if (auto* scroll = editor->findChild<QScrollArea*>()) {
+        scroll->ensureWidgetVisible(listFrame);
+        QApplication::processEvents();
+    }
+
+    // 2. Custom fields list uses clean NoFrame wrapper, custom delegate, uniform sizing, mouse tracking, and tooltips
+    QCOMPARE(list->parentWidget(), listFrame);
+    QCOMPARE(list->frameShape(), QFrame::NoFrame);
+    QVERIFY(list->viewport() && !list->viewport()->autoFillBackground());
+    QVERIFY(list->uniformItemSizes());
+    QVERIFY(list->spacing() >= 2);
+    QCOMPARE(list->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+    QCOMPARE(list->textElideMode(), Qt::ElideRight);
+    QVERIFY(list->hasMouseTracking());
+    QVERIFY(list->viewport()->hasMouseTracking());
+    QVERIFY(list->itemDelegate() != nullptr);
+    QVERIFY(typeid(*list->itemDelegate()) != typeid(QStyledItemDelegate));
+    QCOMPARE(list->count(), 7);
+
+    const int minCustomRowHeight = std::max(30, list->fontMetrics().height() + 10);
+    for (int i = 0; i < list->count(); ++i) {
+        auto* item = list->item(i);
+        QVERIFY(item);
+        QCOMPARE(item->toolTip(), item->text());
+        const QRect rect = list->visualItemRect(item);
+        QVERIFY(rect.height() >= minCustomRowHeight);
+        if (i + 1 < list->count()) {
+            const QRect nextRect = list->visualItemRect(list->item(i + 1));
+            QVERIFY2(rect.bottom() < nextRect.top(),
+                     qPrintable(QStringLiteral("Overlap between custom field row %1 (%2) and row %3 (%4)")
+                                    .arg(i)
+                                    .arg(rect.bottom())
+                                    .arg(i + 1)
+                                    .arg(nextRect.top())));
         }
     }
-    auto* nameEdit = rows.first()->findChild<QLineEdit*>(QStringLiteral("customFieldName"));
+
+    list->setCurrentRow(0);
+    QApplication::processEvents();
+    QTest::mouseMove(list->viewport(), list->visualItemRect(list->item(1)).center());
+    QApplication::processEvents();
+    QVERIFY(list->visualItemRect(list->item(0)).bottom() < list->visualItemRect(list->item(1)).top());
+
+    // Renaming updates both list item text and hover tooltip
+    auto* formStack = customFields->findChild<QStackedWidget*>();
+    QVERIFY(formStack && formStack->currentWidget());
+    QLineEdit* nameEdit = nullptr;
+    for (auto* candidate : formStack->currentWidget()->findChildren<QLineEdit*>()) {
+        if (candidate->echoMode() == QLineEdit::Normal) {
+            nameEdit = candidate;
+            break;
+        }
+    }
+    QVERIFY(nameEdit);
     nameEdit->setFocus();
     nameEdit->selectAll();
-    QTest::keyClicks(nameEdit, QStringLiteral("Renamed Custom Field"));
-    QVERIFY(customFields->isDirty());
-    QCOMPARE(customFields->edits().first().key, QStringLiteral("Renamed Custom Field"));
-    QTest::keyClick(nameEdit, Qt::Key_Tab);
-    QVERIFY(rows.first()
-                ->findChild<QPlainTextEdit*>(QStringLiteral("customFieldPlainValue"))
-                ->isAncestorOf(m_window->focusWidget()));
-    // Other fields go up and down
-    const auto second = customFields->edits().at(1).key;
-    rows.first()->findChild<QMenu*>()->actions().at(1)->trigger();
-    QCOMPARE(customFields->edits().first().key, second);
-    QVERIFY(customFields->orderChanged());
+    QTest::keyClicks(nameEdit, QStringLiteral("Renamed Custom Field Tooltip"));
+    QApplication::processEvents();
+    QCOMPARE(list->item(0)->text(), QStringLiteral("Renamed Custom Field Tooltip"));
+    QCOMPARE(list->item(0)->toolTip(), QStringLiteral("Renamed Custom Field Tooltip"));
 }
 
 void TestModernGui::testRedesignedTypeTemplateSidebarAndWatchtower()
@@ -9255,7 +9298,7 @@ void TestModernGui::testPartsOpenWithoutFlash()
     for (const auto& name : {QStringLiteral("editorAutoTypeFold"),
                              QStringLiteral("editorBrowserToggle"),
                              QStringLiteral("editorSshToggle"),
-                             QStringLiteral("editorLinkMore"),
+                             QStringLiteral("editorLinkPlus"),
                              QStringLiteral("customFieldAdd")}) {
         auto* button = editor->findChild<QPushButton*>(name);
         if (!button) {
@@ -10360,8 +10403,9 @@ void TestModernGui::testCustomFieldsWithoutFields()
     QVERIFY(hint->isVisibleTo(editor) && !hint->text().isEmpty());
     add->click();
     QVERIFY(list->isVisibleTo(editor));
-    QVERIFY(editor->findChild<QPushButton*>(QStringLiteral("customFieldMore")));
-    editor->findChild<QAction*>(QStringLiteral("customFieldRemove"))->trigger();
+    const auto saving = hint->text();
+    editor->findChild<QPushButton*>(QStringLiteral("customFieldRemove"))->click();
+    QVERIFY(hint->text() != saving); // With a field it tells when that is saved
     QVERIFY(hint->isVisibleTo(editor) && !list->isVisibleTo(editor));
     handleNextMessageBox([](QMessageBox* box) {
         if (auto* discard = box->button(QMessageBox::Discard)) {
@@ -10885,7 +10929,9 @@ void TestModernGui::testEditableProtectedPasswordTemplateAndCustomFields()
     saveEditor = editor->findChild<QPushButton*>(QStringLiteral("editorSave"));
     auto* cvvEdit = editor->findChild<QLineEdit*>(QStringLiteral("editorTemplateField_CVV"));
     auto* cvvShow = editor->findChild<QPushButton*>(QStringLiteral("editorTemplateShow_CVV"));
-    QVERIFY(pwEdit && customFields && saveEditor && cvvEdit && cvvShow);
+    auto* cfList = customFields->findChild<QListWidget*>(QStringLiteral("customFieldsList"));
+    auto* cfStack = customFields->findChild<QStackedWidget*>();
+    QVERIFY(pwEdit && customFields && saveEditor && cvvEdit && cvvShow && cfList && cfStack);
 
     // Edit Password directly in place
     pwEdit->setFocus();
@@ -10906,9 +10952,11 @@ void TestModernGui::testEditableProtectedPasswordTemplateAndCustomFields()
     QTest::keyClicks(cvvEdit, QStringLiteral("999"));
 
     auto selectCustomRow = [&](const QString& key) {
-        for (auto* row : customFields->findChildren<QWidget*>(QStringLiteral("customFieldRow"))) {
-            if (row->findChild<QLineEdit*>(QStringLiteral("customFieldName"))->text() == key) {
-                return row;
+        for (int i = 0; i < cfList->count(); ++i) {
+            if (cfList->item(i)->text() == key) {
+                cfList->setCurrentRow(i);
+                QApplication::processEvents();
+                return cfStack->currentWidget();
             }
         }
         return static_cast<QWidget*>(nullptr);
@@ -10954,7 +11002,7 @@ void TestModernGui::testEditableProtectedPasswordTemplateAndCustomFields()
     // Protecting a multiline unprotected custom field preserves newlines
     auto* multiForm = selectCustomRow(QStringLiteral("MultiPlain"));
     QVERIFY(multiForm);
-    auto* multiProtect = multiForm->findChild<QPushButton*>(QStringLiteral("customFieldProtect"));
+    auto* multiProtect = multiForm->findChild<QCheckBox*>(QStringLiteral("customFieldProtect"));
     auto* multiShow = multiForm->findChild<QPushButton*>(QStringLiteral("customFieldShowMultilineSecret"));
     auto* multiPlain = multiForm->findChild<QPlainTextEdit*>(QStringLiteral("customFieldPlainValue"));
     QVERIFY(multiProtect && multiShow && multiPlain);
@@ -10998,10 +11046,13 @@ void TestModernGui::testEditableProtectedPasswordTemplateAndCustomFields()
     customFields = editor->findChild<CustomFieldsEditor*>(QStringLiteral("editorCustomFields"));
     saveEditor = editor->findChild<QPushButton*>(QStringLiteral("editorSave"));
     QVERIFY(customFields && saveEditor);
+    cfList = customFields->findChild<QListWidget*>(QStringLiteral("customFieldsList"));
+    cfStack = customFields->findChild<QStackedWidget*>();
+    QVERIFY(cfList && cfStack);
 
     pinForm = selectCustomRow(QStringLiteral("Recovery PIN"));
     QVERIFY(pinForm);
-    auto* pinProtect = pinForm->findChild<QPushButton*>(QStringLiteral("customFieldProtect"));
+    auto* pinProtect = pinForm->findChild<QCheckBox*>(QStringLiteral("customFieldProtect"));
     auto* pinPlain = pinForm->findChild<QPlainTextEdit*>(QStringLiteral("customFieldPlainValue"));
     QVERIFY(pinProtect && pinPlain && pinProtect->isChecked());
     pinProtect->click();

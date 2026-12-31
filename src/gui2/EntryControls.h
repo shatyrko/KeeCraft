@@ -18,8 +18,11 @@
 #ifndef KEEWARDEN_ENTRYCONTROLS_H
 #define KEEWARDEN_ENTRYCONTROLS_H
 
+#include "core/VaultSession.h"
+
 #include <QCalendarWidget>
 #include <QMenu>
+#include <QProgressBar>
 #include <QPushButton>
 
 // To be called after something was shown or hidden. A form in a form takes several rounds to find its size, and
@@ -45,6 +48,14 @@ public:
     ChoiceButton(const QString& name, QMenu* menu, QWidget* parent);
     // Long texts are cut off and stay complete in the tooltip
     void showChoice(const QIcon& icon, const QString& text, const QString& tip);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    int edge() const;
 };
 
 // Stays open while lines are ticked, until something else is clicked
@@ -56,6 +67,18 @@ public:
 protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
+};
+
+// Icons and names, of which one is chosen. A folder stands under the folder it is in, with its icon.
+class ChoiceMenu final : public QMenu
+{
+public:
+    using QMenu::QMenu;
+    QAction* addChoice(const QIcon& icon, const QString& name, int depth, bool chosen);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
 };
 
 // A month to click a day in, for a menu
@@ -66,6 +89,20 @@ public:
 
 protected:
     void paintCell(QPainter* painter, const QRect& rect, QDate date) const override;
+};
+
+// How strong a password is: a thin line, in Glass a small tube of light
+class StrengthBar final : public QProgressBar
+{
+public:
+    explicit StrengthBar(QWidget* parent);
+    void setStrength(const VaultSession::PasswordStrength& strength);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    VaultSession::PasswordStrength::Quality m_quality = VaultSession::PasswordStrength::Quality::Empty;
 };
 
 // The title of a part that is seldom needed. A click opens and closes it. At the right it says what is set there.

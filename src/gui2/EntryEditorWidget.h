@@ -30,9 +30,13 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <functional>
+
 class ChoiceButton;
+class ChoiceMenu;
 class CustomFieldsEditor;
 class FoldButton;
+class StrengthBar;
 class NotePanel;
 class PasswordGeneratorPanel;
 class QCheckBox;
@@ -45,7 +49,6 @@ class QListWidget;
 class QMenu;
 class QPixmap;
 class QPlainTextEdit;
-class QProgressBar;
 class QPushButton;
 class QRadioButton;
 class QScrollArea;
@@ -93,6 +96,15 @@ public:
                       bool autoSave,
                       QWidget* parent = nullptr);
     ~EntryEditorWidget() override;
+
+    // The icons that folders, types and tags have in the sidebar
+    struct ChoiceIcons
+    {
+        std::function<QIcon(const QUuid&)> folder;
+        std::function<QIcon(const QString&)> type;
+        std::function<QIcon(const QString&)> tag; // Without a name: the usual one
+    };
+    void setChoiceIcons(const ChoiceIcons& choiceIcons);
 
     bool isNewEntry() const;
     bool isDirty() const;
@@ -175,8 +187,13 @@ private:
     void rebuildAttachmentsUi();
     void rebuildAutoTypeAssociationsUi();
     QWidget* createLinks(QWidget* parent);
-    void addLinkFromInput();
-    void rebuildLinksUi();
+    QPushButton* createLinkPlus(QWidget* parent);
+    void addLinkRow(const VaultSession::LinkItem& link);
+    void updateLinkRows();
+    QList<VaultSession::LinkItem> currentLinks() const;
+    QIcon folderIcon(int row) const;
+    QIcon typeIcon(int row) const;
+    QIcon tagIcon(const QString& tag) const;
     void syncSshControls();
     void syncSshAttachmentChoices();
     bool isSshKeyTemplateActive() const;
@@ -197,7 +214,16 @@ private:
     QPlainTextEdit* notesText() const;
     void updatePasswordStrengthDisplay();
     void updateTotpState();
-    void fillChoices(QMenu* menu, QComboBox* list);
+    struct LinkRow
+    {
+        VaultSession::LinkItem link;
+        QString original;
+        QWidget* widget = nullptr;
+        QLineEdit* edit = nullptr;
+        QPushButton* plus = nullptr;
+    };
+
+    void fillChoices(ChoiceMenu* menu, QComboBox* list);
     void updateChoices();
     void updateSummaries();
     void setExpiry(const QDateTime& when);
@@ -272,11 +298,11 @@ private:
     QLineEdit* m_url = nullptr;
     QPushButton* m_showPassword = nullptr;
     QPushButton* m_generateToggle = nullptr;
-    QProgressBar* m_strengthBar = nullptr;
+    StrengthBar* m_strengthBar = nullptr;
+    QPushButton* m_passwordLargeType = nullptr;
     QLabel* m_strengthLabel = nullptr;
     PasswordGeneratorPanel* m_generator = nullptr;
 
-    QLabel* m_totpLabel = nullptr;
     QWidget* m_totpSection = nullptr;
     QCheckBox* m_addTotp = nullptr;
     QCheckBox* m_replaceTotp = nullptr;
@@ -294,6 +320,7 @@ private:
 
     bool m_expires = false;
     QDateTime m_expiry;
+    ChoiceIcons m_choiceIcons;
     ChoiceButton* m_folderChoice = nullptr;
     ChoiceButton* m_typeChoice = nullptr;
     ChoiceButton* m_tagsChoice = nullptr;
@@ -311,10 +338,10 @@ private:
     QPushButton* m_autoTypeAddAssoc = nullptr;
     QPushButton* m_autoTypeRemoveAssoc = nullptr;
 
-    QWidget* m_linksBox = nullptr;
     QWidget* m_linksHost = nullptr;
     QVBoxLayout* m_linksLayout = nullptr;
-    QLineEdit* m_linkInput = nullptr;
+    QPushButton* m_urlPlus = nullptr;
+    QList<LinkRow> m_linkRows;
 
 #ifdef KPXC_FEATURE_BROWSER
     FoldButton* m_browserFold = nullptr;
@@ -361,7 +388,6 @@ private:
     QVBoxLayout* m_attachmentsListLayout = nullptr;
     QPushButton* m_addAttachmentButton = nullptr;
     QTimer m_strengthTimer;
-    QString m_lastStrengthQuality;
 };
 
 #endif // KEEPASSXC_ENTRYEDITORWIDGET_H

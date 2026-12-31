@@ -19,6 +19,7 @@
 
 #include "PasswordGeneratorPanel.h"
 
+#include "EntryControls.h"
 #include "LargeTypeView.h"
 
 #include "ModernTheme.h"
@@ -102,11 +103,7 @@ PasswordGeneratorPanel::PasswordGeneratorPanel(Mode mode, QWidget* parent)
     });
 
     auto* strengthRow = new QHBoxLayout;
-    m_strengthBar = new QProgressBar(this);
-    m_strengthBar->setObjectName(QStringLiteral("strengthProgressBar"));
-    m_strengthBar->setRange(0, 100);
-    m_strengthBar->setTextVisible(false);
-    m_strengthBar->setFixedHeight(6);
+    m_strengthBar = new StrengthBar(this);
     m_strengthLabel = new QLabel(this);
     m_strengthLabel->setTextFormat(Qt::PlainText);
     strengthRow->addWidget(m_strengthBar, 1);
@@ -529,16 +526,7 @@ void PasswordGeneratorPanel::updateStrength(const QString& password)
     const auto strength = (m_passphraseMode && m_passphraseMode->isChecked() && !password.isEmpty())
                               ? VaultSession::evaluatePassphrase(currentPassphraseOptions())
                               : VaultSession::evaluatePassword(password);
-    m_strengthBar->setValue(strengthPercent(strength));
-    const auto qualityName = ModernTheme::strengthQualityName(strength.quality);
-    if (m_lastStrengthQuality != qualityName) {
-        m_lastStrengthQuality = qualityName;
-        m_strengthBar->setProperty("strengthQuality", qualityName);
-        if (auto* widgetStyle = m_strengthBar->style()) {
-            widgetStyle->unpolish(m_strengthBar);
-            widgetStyle->polish(m_strengthBar);
-        }
-    }
+    m_strengthBar->setStrength(strength);
     m_strengthLabel->setText(strengthText(strength));
 }
 

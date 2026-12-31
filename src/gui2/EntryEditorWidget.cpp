@@ -23,6 +23,7 @@
 #include "EntryControls.h"
 #include "EntryIconButton.h"
 #include "GrowingTextEdit.h"
+#include "LargeTypeView.h"
 #include "NotePanel.h"
 
 #include "CustomFieldsEditor.h"
@@ -40,7 +41,6 @@
 #include "sshagent/OpenSSHKeyGen.h"
 #endif
 
-#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
@@ -488,12 +488,14 @@ void EntryEditorWidget::initUi(const QString& nameless,
     // One-time password (TOTP) section
     auto* totpContainer = new QWidget(m_loginContainer);
     auto* totpLayout = new QVBoxLayout(totpContainer);
-    totpLayout->setContentsMargins(0, 0, 0, 0);
+    totpLayout->setContentsMargins(0, 6, 0, 0);
     totpLayout->setSpacing(6);
 
     auto* totpControls = new QHBoxLayout;
     if (!m_isNew && totp.configured) {
-        totpControls->addWidget(makeLabel(totpSummary(totp), totpContainer, QStringLiteral("infoText")), 1);
+        totpControls->addWidget(
+            makeLabel(tr("One-time password: %1").arg(totpSummary(totp)), totpContainer, QStringLiteral("infoText")),
+            1);
         m_replaceTotp = new QCheckBox(tr("Replace"), totpContainer);
         m_replaceTotp->setObjectName(QStringLiteral("editorReplaceTotp"));
         m_removeTotp = new QCheckBox(tr("Remove"), totpContainer);
@@ -573,8 +575,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_totpSection = totpContainer;
     totpLayout->addWidget(m_totpDrawer);
     m_totpDrawer->setVisible(false);
-    m_totpLabel = makeLabel(tr("One-time password"), m_loginContainer, QStringLiteral("fieldLabel"));
-    form->addRow(m_totpLabel, m_totpSection);
+    form->addRow(m_totpSection);
     fieldsCardLayout->addWidget(m_loginContainer);
 
     // Where it is, what it is and how it is marked: buttons with menus instead of a field for each
@@ -611,7 +612,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
         }
     }
     m_groupCombo->setEnabled(canChangeGroup && m_groupCombo->count() > 0);
-    auto* folderMenu = new QMenu(this);
+    auto* folderMenu = new ChoiceMenu(this);
     connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] { fillChoices(folderMenu, m_groupCombo); });
     m_folderChoice = new ChoiceButton(QStringLiteral("editorFolderChoice"), folderMenu, choices);
     m_folderChoice->setEnabled(m_groupCombo->isEnabled());
@@ -630,7 +631,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
             m_templateCombo->setCurrentIndex(idx);
         }
     }
-    auto* typeMenu = new QMenu(this);
+    auto* typeMenu = new ChoiceMenu(this);
     connect(typeMenu, &QMenu::aboutToShow, this, [this, typeMenu] { fillChoices(typeMenu, m_templateCombo); });
     m_typeChoice = new ChoiceButton(QStringLiteral("editorTypeChoice"), typeMenu, choices);
     choicesLayout->addWidget(m_typeChoice);
@@ -648,7 +649,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_newTag->setObjectName(QStringLiteral("editorNewTag"));
     m_newTag->setPlaceholderText(tr("New tag"));
     m_newTag->setAccessibleName(tr("New tag"));
-    m_newTag->setMinimumWidth(170);
+    m_newTag->setFixedWidth(128);
     newTagLayout->addWidget(m_newTag);
     auto* newTagAction = new QWidgetAction(m_tagsMenu);
     newTagAction->setDefaultWidget(newTagRow);
@@ -1271,34 +1272,55 @@ void EntryEditorWidget::initUi(const QString& nameless,
     updateSummaries();
 }
 
-void EntryEditorWidget::fillChoices(QMenu* menu, QComboBox* list)
+void EntryEditorWidget::fillChoices(ChoiceMenu* menu, QComboBox* list)
 {
     menu->clear();
-    auto* group = new QActionGroup(menu);
     for (int i = 0; i < list->count(); ++i) {
         const auto shortName = list->itemData(i, ShortNameRole).toString();
-        const auto indent = QString(list->itemData(i, DepthRole).toInt() * 4, QLatin1Char(' '));
-        auto* action = menu->addAction(
-            ModernTheme::plainActionText(indent + (shortName.isEmpty() ? list->itemText(i) : shortName)));
-        action->setCheckable(true);
-        action->setChecked(i == list->currentIndex());
-        group->addAction(action);
+        auto* action = menu->addChoice(list == m_groupCombo ? folderIcon(i) : typeIcon(i),
+                                       shortName.isEmpty() ? list->itemText(i) : shortName,
+                                       list->itemData(i, DepthRole).toInt(),
+                                       i == list->currentIndex());
         connect(action, &QAction::triggered, list, [list, i] { list->setCurrentIndex(i); });
     }
+}
+
+void EntryEditorWidget::setChoiceIcons(const ChoiceIcons& choiceIcons)
+{
+    m_choiceIcons = choiceIcons;
+    updateChoices();
+}
+
+QIcon EntryEditorWidget::folderIcon(int row) const
+{
+    return m_choiceIcons.folder ? m_choiceIcons.folder(m_groupCombo->itemData(row).toUuid())
+                                : icons()->icon(QStringLiteral("ui-folder"));
+}
+
+QIcon EntryEditorWidget::typeIcon(int row) const
+{
+    return m_choiceIcons.type ? m_choiceIcons.type(m_templateCombo->itemData(row).toString())
+                              : icons()->icon(QStringLiteral("ui-template"));
+}
+
+QIcon EntryEditorWidget::tagIcon(const QString& tag) const
+{
+    return m_choiceIcons.tag ? m_choiceIcons.tag(tag) : icons()->icon(QStringLiteral("tag"));
 }
 
 void EntryEditorWidget::updateChoices()
 {
     const auto folder = m_groupCombo->currentData(ShortNameRole).toString();
-    m_folderChoice->showChoice(icons()->icon(QStringLiteral("ui-folder")),
+    m_folderChoice->showChoice(folderIcon(m_groupCombo->currentIndex()),
                                folder.isEmpty() ? m_groupCombo->currentText() : folder,
                                m_folderChoice->isEnabled()
                                    ? tr("Folder: %1").arg(m_groupCombo->currentText())
                                    : tr("Restore entry from Recycle Bin to change its folder."));
     const auto type = m_templateCombo->currentText();
-    m_typeChoice->showChoice(icons()->icon(QStringLiteral("ui-template")), type, tr("Type: %1").arg(type));
-    const auto tags = parseTagsText(m_tagsEdit->text()).join(QStringLiteral(", "));
-    m_tagsChoice->showChoice(icons()->icon(QStringLiteral("tag")),
+    m_typeChoice->showChoice(typeIcon(m_templateCombo->currentIndex()), type, tr("Type: %1").arg(type));
+    const auto chosenTags = parseTagsText(m_tagsEdit->text());
+    const auto tags = chosenTags.join(QStringLiteral(", "));
+    m_tagsChoice->showChoice(tagIcon(chosenTags.value(0)),
                              tags.isEmpty() ? tr("No tags") : tags,
                              tags.isEmpty() ? tr("Tags") : tr("Tags: %1").arg(tags));
     const auto day = QLocale().toString(m_expiry.date(), QLocale::ShortFormat);
@@ -1360,6 +1382,7 @@ void EntryEditorWidget::fillTagsMenu()
         auto* action = m_tagsMenu->addAction(ModernTheme::plainActionText(tag));
         action->setCheckable(true);
         action->setChecked(chosen.contains(tag));
+        action->setIcon(tagIcon(tag));
         connect(action, &QAction::toggled, this, [this, tag](bool wanted) { setTag(tag, wanted); });
     }
 }
@@ -1414,6 +1437,21 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
         vbox->setContentsMargins(0, 0, 0, 0);
         vbox->setSpacing(6);
 
+        // How strong it is stands beside the name, and only while there is a password
+        auto* head = new QHBoxLayout;
+        head->setSpacing(12);
+        m_passwordLabel = makeLabel(field.label, container, QStringLiteral("fieldLabel"));
+        m_passwordLabel->setWordWrap(false);
+        head->addWidget(m_passwordLabel);
+        m_strengthBar = new StrengthBar(container);
+        head->addWidget(m_strengthBar, 1);
+        m_strengthLabel = makeLabel({}, container, QStringLiteral("infoText"));
+        m_strengthLabel->setWordWrap(false);
+        head->addWidget(m_strengthLabel);
+        head->addStretch();
+        vbox->setContentsMargins(0, 4, 0, 0);
+        vbox->addLayout(head);
+
         auto* controls = new QHBoxLayout;
         m_password = new QLineEdit(container);
         m_password->setObjectName(QStringLiteral("editorPassword"));
@@ -1438,27 +1476,29 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
         m_generateToggle->setProperty("role", QStringLiteral("subtleAction"));
         m_generateToggle->setCheckable(true);
         controls->addWidget(m_generateToggle);
-        vbox->addLayout(controls);
 
-        auto* strengthRow = new QHBoxLayout;
-        m_strengthBar = new QProgressBar(container);
-        m_strengthBar->setObjectName(QStringLiteral("strengthProgressBar"));
-        m_strengthBar->setRange(0, 100);
-        m_strengthBar->setTextVisible(false);
-        m_strengthBar->setFixedHeight(6);
-        m_strengthLabel = makeLabel({}, container, QStringLiteral("infoText"));
-        m_strengthLabel->setWordWrap(false);
-        strengthRow->addWidget(m_strengthBar, 1);
-        strengthRow->addWidget(m_strengthLabel);
-        vbox->addLayout(strengthRow);
+        m_passwordLargeType = new QPushButton(container);
+        m_passwordLargeType->setObjectName(QStringLiteral("editorPasswordLargeType"));
+        m_passwordLargeType->setProperty("role", QStringLiteral("iconAction"));
+        m_passwordLargeType->setAutoDefault(false);
+        m_passwordLargeType->setIcon(icons()->icon(QStringLiteral("ui-expand")));
+        m_passwordLargeType->setFixedSize(30, 30);
+        m_passwordLargeType->setIconSize(QSize(17, 17));
+        m_passwordLargeType->setToolTip(tr("Show it in large type"));
+        m_passwordLargeType->setAccessibleName(m_passwordLargeType->toolTip());
+        controls->addWidget(m_passwordLargeType);
+        connect(m_passwordLargeType, &QPushButton::clicked, this, [this] {
+            LargeTypeView::open(
+                window(), m_title ? m_title->text() : QString(), m_passwordLabel->text(), m_password->text());
+        });
+        vbox->addLayout(controls);
 
         m_generator = new PasswordGeneratorPanel(PasswordGeneratorPanel::Mode::Inline, container);
         m_generator->setObjectName(QStringLiteral("editorPasswordGenerator"));
         m_generator->setVisible(false);
         vbox->addWidget(m_generator);
 
-        m_passwordLabel = makeLabel(field.label, parent, QStringLiteral("fieldLabel"));
-        form->addRow(m_passwordLabel, container);
+        form->addRow(container);
 
         row.line = m_password;
         row.show = m_showPassword;
@@ -1623,7 +1663,16 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
             } else if (field.key == EntryAttributes::URLKey) {
                 m_urlLabel = rowLabel;
             }
-            form->addRow(rowLabel, row.line);
+            if (m_url == row.line) {
+                m_urlPlus = createLinkPlus(parent);
+                auto* controls = new QHBoxLayout;
+                controls->setSpacing(6);
+                controls->addWidget(row.line, 1);
+                controls->addWidget(m_urlPlus);
+                form->addRow(rowLabel, controls);
+            } else {
+                form->addRow(rowLabel, row.line);
+            }
         }
 
         connect(row.line, &QLineEdit::textChanged, this, [this, fieldKey] {
@@ -1907,7 +1956,7 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
     const bool hasUrl = m_url && !m_url->text().trimmed().isEmpty();
     const bool hasTotpAction = (m_addTotp && m_addTotp->isChecked()) || (m_replaceTotp && m_replaceTotp->isChecked());
     const bool hasTotp = (!m_isNew && m_initialTotpConfigured) || hasTotpAction;
-    const bool hasExtraLoginValues = hasUserName || hasUrl || hasTotp || !m_links.isEmpty();
+    const bool hasExtraLoginValues = hasUserName || hasUrl || hasTotp || !currentLinks().isEmpty();
     const bool hasEnteredLogin =
         m_hasLoginValues || hasExtraLoginValues || (m_password && !m_password->text().isEmpty()) || m_passwordChanged;
 
@@ -1930,10 +1979,10 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
         if (m_url) {
             m_url->setVisible(visible);
         }
-        m_linksBox->setVisible(visible);
-        if (m_totpLabel) {
-            m_totpLabel->setVisible(visible);
+        if (m_urlPlus) {
+            m_urlPlus->setVisible(visible);
         }
+        m_linksHost->setVisible(visible && !m_linkRows.isEmpty());
         if (m_totpSection) {
             m_totpSection->setVisible(visible);
         }
@@ -2246,15 +2295,9 @@ VaultSession::EntryEdit EntryEditorWidget::buildEdit() const
         edit.browserNotHttpAuth = m_browserNotHttpAuthCheck && m_browserNotHttpAuthCheck->isChecked();
     }
 #endif
-    // A link that was typed but not added yet would otherwise be lost on save
-    auto links = m_links;
-    const auto pendingLink = VaultSession::parseLink(m_linkInput->text());
-    if (!pendingLink.value.isEmpty()) {
-        links.append(pendingLink);
-    }
-    if (m_linksChanged || !pendingLink.value.isEmpty()) {
+    if (m_linksChanged) {
         edit.updateLinks = true;
-        edit.links = links;
+        edit.links = currentLinks();
     }
     edit.attachmentsToAdd = m_stagedAttachmentsAdd;
     edit.attachmentsToRemove = m_stagedAttachmentsRemove;
@@ -2358,16 +2401,11 @@ void EntryEditorWidget::updatePasswordStrengthDisplay()
     }
     const bool useExisting = !m_isNew && !m_passwordChanged;
     const auto strength = useExisting ? m_initialStrength : VaultSession::evaluatePassword(m_password->text());
-    m_strengthBar->setValue(PasswordGeneratorPanel::strengthPercent(strength));
-    const auto qualityName = ModernTheme::strengthQualityName(strength.quality);
-    if (m_lastStrengthQuality != qualityName) {
-        m_lastStrengthQuality = qualityName;
-        m_strengthBar->setProperty("strengthQuality", qualityName);
-        if (auto* widgetStyle = m_strengthBar->style()) {
-            widgetStyle->unpolish(m_strengthBar);
-            widgetStyle->polish(m_strengthBar);
-        }
-    }
+    const bool any = !m_password->text().isEmpty();
+    m_strengthBar->setVisible(any);
+    m_strengthLabel->setVisible(any);
+    m_passwordLargeType->setEnabled(any);
+    m_strengthBar->setStrength(strength);
     m_strengthLabel->setText(PasswordGeneratorPanel::strengthText(strength));
 }
 
@@ -2437,122 +2475,112 @@ void EntryEditorWidget::rebuildAutoTypeAssociationsUi()
     }
 }
 
+QPushButton* EntryEditorWidget::createLinkPlus(QWidget* parent)
+{
+    auto* plus = new QPushButton(parent);
+    plus->setObjectName(QStringLiteral("editorLinkPlus"));
+    plus->setProperty("role", QStringLiteral("iconAction"));
+    plus->setAutoDefault(false);
+    plus->setFixedSize(30, 30);
+    plus->setIconSize(QSize(17, 17));
+    plus->setIcon(icons()->icon(QStringLiteral("ui-plus")));
+    plus->setToolTip(tr("Another website or app with the same login"));
+    plus->setAccessibleName(plus->toolTip());
+    // The fields stay equally wide when it moves on to the next one
+    auto policy = plus->sizePolicy();
+    policy.setRetainSizeWhenHidden(true);
+    plus->setSizePolicy(policy);
+    connect(plus, &QPushButton::clicked, this, [this] {
+        addLinkRow({});
+        settleLayouts();
+        m_linkRows.last().edit->setFocus();
+        m_scroll->ensureWidgetVisible(m_linkRows.last().edit);
+    });
+    return plus;
+}
+
 QWidget* EntryEditorWidget::createLinks(QWidget* parent)
 {
-    m_linksBox = new QWidget(parent);
-    auto* layout = new QVBoxLayout(m_linksBox);
-    layout->setContentsMargins(0, 0, 0, 6);
-    layout->setSpacing(6);
-
-    m_linksHost = new QWidget(m_linksBox);
+    m_linksHost = new QWidget(parent);
     m_linksHost->setObjectName(QStringLiteral("editorLinksHost"));
     m_linksLayout = new QVBoxLayout(m_linksHost);
     m_linksLayout->setContentsMargins(0, 0, 0, 0);
     m_linksLayout->setSpacing(6);
-    layout->addWidget(m_linksHost);
+    for (const auto& link : std::as_const(m_links)) {
+        addLinkRow(link);
+    }
+    updateLinkRows();
+    return m_linksHost;
+}
 
-    auto* more = new QPushButton(tr("Add another website or app"), m_linksBox);
-    more->setObjectName(QStringLiteral("editorLinkMore"));
-    more->setProperty("role", QStringLiteral("subtleAction"));
-    more->setAutoDefault(false);
-    layout->addWidget(more, 0, Qt::AlignLeft);
+void EntryEditorWidget::addLinkRow(const VaultSession::LinkItem& link)
+{
+    LinkRow row;
+    row.link = link;
+    row.widget = new QWidget(m_linksHost);
+    auto* layout = new QHBoxLayout(row.widget);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(6);
+    row.edit = new QLineEdit(link.app ? QStringLiteral("androidapp://") + link.value : link.value, row.widget);
+    row.edit->setObjectName(QStringLiteral("editorLinkValue"));
+    row.edit->setPlaceholderText(tr("https://example.com or androidapp://com.example.app"));
+    row.edit->setAccessibleName(tr("Website or app"));
+    row.edit->setCursorPosition(0);
+    row.original = row.edit->text();
+    auto* remove = row.edit->addAction(icons()->icon(QStringLiteral("ui-close")), QLineEdit::TrailingPosition);
+    remove->setObjectName(QStringLiteral("editorLinkRemove"));
+    remove->setToolTip(tr("Remove"));
+    layout->addWidget(row.edit, 1);
+    row.plus = createLinkPlus(row.widget);
+    layout->addWidget(row.plus);
+    m_linksLayout->addWidget(row.widget);
+    row.widget->show();
+    m_linkRows.append(row);
 
-    auto* input = new QWidget(m_linksBox);
-    input->hide();
-    auto* inputLayout = new QVBoxLayout(input);
-    inputLayout->setContentsMargins(0, 0, 0, 0);
-    inputLayout->setSpacing(6);
-    auto* inputRow = new QHBoxLayout;
-    inputRow->setSpacing(6);
-    m_linkInput = new QLineEdit(input);
-    m_linkInput->setObjectName(QStringLiteral("editorLinkInput"));
-    m_linkInput->setPlaceholderText(tr("https://example.com or androidapp://com.example.app"));
-    m_linkInput->setAccessibleName(tr("Website or app to add"));
-    inputRow->addWidget(m_linkInput, 1);
-    auto* add = new QPushButton(tr("Add"), input);
-    add->setObjectName(QStringLiteral("editorLinkAdd"));
-    add->setProperty("role", QStringLiteral("subtleAction"));
-    inputRow->addWidget(add);
-    inputLayout->addLayout(inputRow);
-    inputLayout->addWidget(makeLabel(
-        tr("The same login works there, too. Websites are for the browser extension, apps for KeePass on Android."),
-        input,
-        QStringLiteral("infoText")));
-    layout->addWidget(input);
-
-    connect(more, &QPushButton::clicked, this, [this, more, input] {
-        more->hide();
-        input->show();
-        settleLayouts();
-        m_linkInput->setFocus();
+    connect(row.edit, &QLineEdit::textEdited, this, [this] {
+        m_linksChanged = true;
+        markDirty();
     });
-    connect(m_linkInput, &QLineEdit::textEdited, this, [this] { markDirty(); });
-    connect(add, &QPushButton::clicked, this, &EntryEditorWidget::addLinkFromInput);
-    connect(m_linkInput, &QLineEdit::returnPressed, this, &EntryEditorWidget::addLinkFromInput);
-
-    rebuildLinksUi();
-    return m_linksBox;
-}
-
-void EntryEditorWidget::addLinkFromInput()
-{
-    const auto link = VaultSession::parseLink(m_linkInput->text());
-    if (link.value.isEmpty()) {
-        return;
-    }
-    m_links.append(link);
-    m_linksChanged = true;
-    m_linkInput->clear();
-    markDirty();
-    rebuildLinksUi();
-}
-
-void EntryEditorWidget::rebuildLinksUi()
-{
-    while (auto* item = m_linksLayout->takeAt(0)) {
-        if (auto* widget = item->widget()) {
-            widget->hide();
-            widget->deleteLater();
+    connect(remove, &QAction::triggered, this, [this, widget = row.widget] {
+        const auto found = std::find_if(
+            m_linkRows.begin(), m_linkRows.end(), [widget](const LinkRow& other) { return other.widget == widget; });
+        if (found == m_linkRows.end()) {
+            return;
         }
-        delete item;
-    }
-
-    for (int i = 0; i < m_links.size(); ++i) {
-        const auto& link = m_links.at(i);
-        auto* row = new QWidget(m_linksHost);
-        auto* rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(0, 0, 0, 0);
-        rowLayout->setSpacing(8);
-
-        auto* kind = makeLabel(link.app ? tr("Android app") : tr("Website"), row, QStringLiteral("fieldLabel"));
-        kind->setFixedWidth(90);
-        rowLayout->addWidget(kind);
-
-        // A read-only input, because a label can't wrap long URLs and would widen the whole editor
-        auto* value = new QLineEdit(link.value, row);
-        value->setObjectName(QStringLiteral("editorLinkValue"));
-        value->setReadOnly(true);
-        value->setCursorPosition(0);
-        value->setAccessibleName(kind->text());
-        rowLayout->addWidget(value, 1);
-
-        auto* remove = new QPushButton(tr("Remove"), row);
-        remove->setObjectName(QStringLiteral("editorLinkRemove"));
-        remove->setProperty("role", QStringLiteral("subtleAction"));
-        remove->setAccessibleName(tr("Remove %1").arg(link.value));
-        rowLayout->addWidget(remove);
-        connect(remove, &QPushButton::clicked, this, [this, i] {
-            m_links.removeAt(i);
-            m_linksChanged = true;
-            markDirty();
-            rebuildLinksUi();
-        });
-        m_linksLayout->addWidget(row);
-    }
-    m_linksHost->setVisible(!m_links.isEmpty());
-    if (isVisible()) {
+        m_linkRows.erase(found);
+        widget->hide();
+        widget->deleteLater();
+        m_linksChanged = true;
+        markDirty();
+        updateLinkRows();
         settleLayouts();
+    });
+    updateLinkRows();
+}
+
+// Only the last field has the plus
+void EntryEditorWidget::updateLinkRows()
+{
+    for (int i = 0; i < m_linkRows.size(); ++i) {
+        m_linkRows.at(i).plus->setVisible(i + 1 == m_linkRows.size());
     }
+    if (m_urlPlus) {
+        m_urlPlus->setVisible(m_linkRows.isEmpty());
+    }
+    m_linksHost->setVisible(!m_linkRows.isEmpty());
+}
+
+QList<VaultSession::LinkItem> EntryEditorWidget::currentLinks() const
+{
+    QList<VaultSession::LinkItem> links;
+    for (const auto& row : m_linkRows) {
+        // A changed one is a new one: what was known about the old one, such as a signature, is not true for it
+        const auto link = row.edit->text() == row.original ? row.link : VaultSession::parseLink(row.edit->text());
+        if (!link.value.isEmpty()) {
+            links.append(link);
+        }
+    }
+    return links;
 }
 
 #ifdef KPXC_FEATURE_SSHAGENT

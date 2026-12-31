@@ -682,6 +682,16 @@ namespace
         return colors.value(templateId);
     }
 
+    // As in the sidebar: a little lighter on dark ground
+    QIcon coloredIcon(const QString& name, const QColor& color)
+    {
+        if (!color.isValid()) {
+            return icons()->icon(name);
+        }
+        return icons()->icon(
+            name, true, ModernTheme::colors(QApplication::palette()).dark ? color.lighter(125) : color);
+    }
+
     bool isFolderIcon(int iconNumber)
     {
         return iconNumber == Group::DefaultIconNumber || iconNumber == 49;
@@ -1929,6 +1939,38 @@ void ModernWindow::buildNewTemplateMenu()
     m_newTemplateMenu->setObjectName(QStringLiteral("newTemplateMenu"));
     connect(m_newTemplateMenu, &QMenu::aboutToShow, this, &ModernWindow::rebuildNewTemplateMenu);
     connect(m_newTemplateMenu, &QMenu::aboutToHide, m_newEntryButton, [this] { m_newEntryButton->setDown(false); });
+}
+
+EntryEditorWidget::ChoiceIcons ModernWindow::choiceIcons()
+{
+    EntryEditorWidget::ChoiceIcons result;
+    result.folder = [this, groups = m_session->groups()](const QUuid& id) {
+        const auto group =
+            std::find_if(groups.cbegin(), groups.cend(), [&](const VaultSession::GroupItem& g) { return g.id == id; });
+        if (group == groups.cend() || (group->iconUuid.isNull() && isFolderIcon(group->iconNumber))) {
+            return icons()->icon(QStringLiteral("ui-folder"));
+        }
+        return QIcon(resolveIcon(group->iconNumber, group->iconUuid, false, IconSize::Default));
+    };
+    result.type = [this, types = m_session->templates()](const QString& id) {
+        const auto type =
+            std::find_if(types.cbegin(), types.cend(), [&](const VaultSession::TemplateInfo& t) { return t.id == id; });
+        if (type == types.cend()) {
+            return coloredIcon(QStringLiteral("ui-key"), sidebarColor(VaultSession::SmartFilter::Logins));
+        }
+        const auto line = templateLineIcon(id);
+        return line.isEmpty() ? QIcon(resolveIcon(type->iconNumber, type->iconUuid, false, IconSize::Default))
+                              : coloredIcon(line, templateColor(id));
+    };
+    result.tag = [this](const QString& tag) { return tagMenuIcon(tag); };
+    return result;
+}
+
+QIcon ModernWindow::tagMenuIcon(const QString& tag)
+{
+    const auto icon = tagIcon(tag);
+    return icon ? QIcon(resolveIcon(icon->number, icon->uuid, false, IconSize::Default))
+                : coloredIcon(QStringLiteral("tag"), TagColor);
 }
 
 void ModernWindow::rebuildNewTemplateMenu()
@@ -6974,6 +7016,16 @@ void ModernWindow::toggleSearchHelp()
     m_searchHelpPopup->show();
 }
 
+// The lock tells it. Only without the lock on screen a message does.
+void ModernWindow::showCopied(const QString& message)
+{
+    if (m_lockButton->isVisible()) {
+        m_lockButton->showCopied();
+    } else if (!message.isEmpty()) {
+        statusBar()->showMessage(message, 2500);
+    }
+}
+
 void ModernWindow::copySecretToClipboard(const QString& text, const QString& statusMessage)
 {
     clipboard()->setText(text);
@@ -7014,16 +7066,6 @@ void ModernWindow::updateSession(bool unlocked)
     hideSyncBanner();
     m_systemKeyringOpen = false;
     m_systemKeyring->clear();
-// The lock tells it. Only without the lock on screen a message does.
-void ModernWindow::showCopied(const QString& message)
-{
-    if (m_lockButton->isVisible()) {
-        m_lockButton->showCopied();
-    } else if (!message.isEmpty()) {
-        statusBar()->showMessage(message, 2500);
-    }
-}
-
     m_systemKeyringView->clear();
     cancelEdit(true);
     showDetailPane();
@@ -9188,6 +9230,7 @@ void ModernWindow::startNewEntryWithTemplate(const QString& templateId)
                                          m_editorContainer);
     m_editor = editor;
     m_editorContainer->layout()->addWidget(editor);
+    editor->setChoiceIcons(choiceIcons());
     editor->setSelectedIcon(
         editor->selectedIconNumber(),
         editor->selectedIconUuid(),
@@ -9368,6 +9411,7 @@ void ModernWindow::startEditEntry(const QUuid& id, bool focusCustomFields)
     initialSecrets.clear();
     m_editor = editor;
     m_editorContainer->layout()->addWidget(editor);
+    editor->setChoiceIcons(choiceIcons());
     editor->setSelectedIcon(details.iconNumber,
                             details.iconUuid,
                             resolveIcon(details.iconNumber, details.iconUuid, false, IconSize::Large),
@@ -13160,6 +13204,7 @@ void ModernWindow::populateTagsMenu(QMenu* menu, const QList<QUuid>& entryIds)
         auto* tagAction = menu->addAction(ModernTheme::plainActionText(tag));
         tagAction->setObjectName(QStringLiteral("actionTag_%1").arg(tag));
         tagAction->setCheckable(true);
+        tagAction->setIcon(tagMenuIcon(tag));
         tagAction->setChecked(anyEligible && allHave);
         connect(tagAction, &QAction::toggled, this, [this, entryIds, tag](bool checked) {
             applyTagToEntries(entryIds, tag, checked);

@@ -29,6 +29,7 @@
 #include <QSystemTrayIcon>
 #include <QTimer>
 
+#include "EntryEditorWidget.h"
 #include "RemoteSyncState.h"
 #include "config-keepassx.h"
 #include "core/VaultSession.h"
@@ -45,7 +46,6 @@ class DatabaseTabWidget;
 class DatabaseWidget;
 class FdoSecretsPlugin;
 #endif
-class EntryEditorWidget;
 class EntryListDelegate;
 class GuiFrontendHost;
 class InactivityTimer;

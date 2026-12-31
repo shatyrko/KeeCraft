@@ -26,7 +26,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QProgressBar;
+class StrengthBar;
 class QPushButton;
 class QRadioButton;
 class QShowEvent;
@@ -74,7 +74,6 @@ private:
     Mode m_mode = Mode::Inline;
     QString m_initialWordList;
     bool m_initialized = false;
-    QString m_lastStrengthQuality;
 
     QRadioButton* m_passwordMode;
     QRadioButton* m_passphraseMode;
@@ -96,7 +95,7 @@ private:
     QPushButton* m_removeWordListButton = nullptr;
 
     QLineEdit* m_preview;
-    QProgressBar* m_strengthBar;
+    StrengthBar* m_strengthBar;
     QLabel* m_strengthLabel;
     QLabel* m_errorLabel;
     QPushButton* m_copyButton;
