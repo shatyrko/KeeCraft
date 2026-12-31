@@ -1214,12 +1214,16 @@ namespace ModernTheme
                 background: transparent;
                 border: none;
             }
+            QPushButton#viewFavoriteButton {
+                border-radius: 15px;
+                padding: 0px;
+            }
             QPushButton#viewFavoriteButton[favorite="true"] {
-                background: transparent;
+                background: %10;
                 border-color: %17;
             }
             QPushButton#viewFavoriteButton[favorite="true"]:hover {
-                background: %10;
+                background: %7;
                 border-color: %18;
             }
             QProgressBar#totpProgressBar, QProgressBar#strengthProgressBar,

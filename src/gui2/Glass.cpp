@@ -473,7 +473,10 @@ namespace Glass
         const auto c = ModernTheme::colors(QApplication::palette());
 
         QColor tint;
-        if ((!icon && button->isChecked()) || (push && push->isDefault()) || role == QLatin1String("primaryAction")) {
+        // A yellow star already says that it is on
+        const bool star = name == QLatin1String("viewFavoriteButton");
+        if ((!icon && !star && button->isChecked()) || (push && push->isDefault())
+            || role == QLatin1String("primaryAction")) {
             tint = c.accent;
         } else if (const auto* lock = dynamic_cast<const LockButton*>(button)) {
             tint = lock->tint();

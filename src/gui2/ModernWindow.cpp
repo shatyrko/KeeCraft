@@ -7721,11 +7721,7 @@ void ModernWindow::updateDetail()
         entryIcon->setIcon(resolveIcon(details.iconNumber, details.iconUuid, details.expired, IconSize::Large));
         entryIcon->setEnabled(editable && !details.recycled && !details.isTemplateDefinition);
         connect(entryIcon, &QPushButton::clicked, this, [this, id] { changeEntryIcon(id); });
-        // Like the pill of the vault: the menu at the left, where the ones that open from it have room, and a button
-        // at the right
         auto* bar = new EntryBar(panel);
-        auto* moreButton = iconButton(tr("More"), bar, QStringLiteral("ui-menu"));
-        bar->addButton(moreButton);
         bar->setIcon(entryIcon);
 
         QStringList metaParts;
@@ -7737,6 +7733,8 @@ void ModernWindow::updateDetail()
         }
         bar->setTexts(entryDisplayTitle(details), metaParts.join(QStringLiteral(", ")))
             ->setObjectName(QStringLiteral("viewEntryTitle"));
+        auto* moreButton = iconButton(tr("More"), bar, QStringLiteral("ui-menu"));
+        bar->addButton(moreButton);
         header->addWidget(bar, 1000);
         header->addStretch(1);
 
@@ -7758,22 +7756,6 @@ void ModernWindow::updateDetail()
             connect(restoreButton, &QPushButton::clicked, this, [this, id] { restoreEntry(id); });
         }
 
-        if (!details.isTemplateDefinition && !details.recycled) {
-            auto* favButton =
-                iconButton(details.isFavorite ? tr("Remove from Favorites") : tr("Add to Favorites"), bar);
-            favButton->setObjectName(QStringLiteral("viewFavoriteButton"));
-            favButton->setProperty("favorite", details.isFavorite);
-            favButton->setCheckable(true);
-            favButton->setChecked(details.isFavorite);
-            favButton->setIcon(details.isFavorite ? QIcon(QStringLiteral(":/modern/icons/star-filled.svg"))
-                                                  : icons()->icon(QStringLiteral("ui-star")));
-            favButton->setEnabled(editable);
-            bar->addButton(favButton);
-            connect(favButton, &QPushButton::clicked, this, [this, id, fav = details.isFavorite] {
-                setEntriesFavorite({id}, !fav);
-            });
-        }
-
         if (!details.isTemplateDefinition && !details.recycled && autoType()->isAvailable()) {
             auto* autoTypeButton = iconButton(tr("Auto-Type"), panel);
             autoTypeButton->setObjectName(QStringLiteral("detailAutoTypeButton"));
@@ -7787,6 +7769,24 @@ void ModernWindow::updateDetail()
             populateAutoTypeMenu(autoTypeMenu, id, details);
             autoTypeButton->setMenu(autoTypeMenu);
             header->addWidget(autoTypeButton, 0, Qt::AlignVCenter);
+        }
+
+        if (!details.isTemplateDefinition && !details.recycled) {
+            auto* favButton =
+                iconButton(details.isFavorite ? tr("Remove from Favorites") : tr("Add to Favorites"), panel);
+            favButton->setObjectName(QStringLiteral("viewFavoriteButton"));
+            favButton->setProperty("favorite", details.isFavorite);
+            favButton->setProperty("role", QStringLiteral("subtleAction")); // A round one beside "Edit"
+            favButton->setCheckable(true);
+            favButton->setChecked(details.isFavorite);
+            favButton->setIcon(details.isFavorite ? QIcon(QStringLiteral(":/modern/icons/star-filled.svg"))
+                                                  : icons()->icon(QStringLiteral("ui-star")));
+            favButton->setEnabled(editable);
+            header->addWidget(favButton, 0, Qt::AlignVCenter);
+            header->addSpacing(4);
+            connect(favButton, &QPushButton::clicked, this, [this, id, fav = details.isFavorite] {
+                setEntriesFavorite({id}, !fav);
+            });
         }
 
         auto* editButton = new QPushButton(details.isTemplateDefinition ? tr("Edit type") : tr("Edit"), panel);
@@ -9303,6 +9303,7 @@ void ModernWindow::saveNote(const QUuid& id, const QString& markdown)
     }
     VaultSession::EntryEdit edit;
     edit.standardFields.insert(EntryAttributes::NotesKey, markdown);
+    keepCustomFields(edit, m_session->details(id));
     QString error;
     if (!m_session->updateEntry(id, edit, &error)) {
         statusBar()->showMessage(error, 5000);
@@ -9315,7 +9316,6 @@ void ModernWindow::saveNote(const QUuid& id, const QString& markdown)
     QTimer::singleShot(0, this, [this, scrolled] { m_detail->verticalScrollBar()->setValue(scrolled); });
     if (config()->get(Config::AutoSaveAfterEveryChange).toBool()) {
         scheduleAutoSave();
-    keepCustomFields(edit, m_session->details(id));
     }
 }
 
@@ -13194,6 +13194,7 @@ void ModernWindow::cloneEntryInteractive(const QUuid& id)
     updateEntries(clonedId);
     updateSaveAction();
     statusBar()->showMessage(tr("Cloned entry."), 3000);
+    scheduleAutoSave();
 }
 
 bool ModernWindow::canReorderInCurrentView() const
@@ -13206,7 +13207,6 @@ bool ModernWindow::canReorderInCurrentView() const
     }
     const auto db = m_session->legacyDatabase();
     const auto* grp = m_session->legacyGroup(m_currentGroupId);
-    scheduleAutoSave();
     return db && grp && grp != db->metadata()->recycleBin() && !grp->isRecycled();
 }
 
@@ -13232,6 +13232,7 @@ void ModernWindow::moveEntryOrder(const QUuid& id, bool moveUp)
     }
     updateEntries(id);
     updateSaveAction();
+    scheduleAutoSave();
 }
 
 void ModernWindow::populateTagsMenu(QMenu* menu, const QList<QUuid>& entryIds)
@@ -13244,7 +13245,6 @@ void ModernWindow::populateTagsMenu(QMenu* menu, const QList<QUuid>& entryIds)
     for (const auto& tag : tags) {
         bool allHave = true;
         bool anyEligible = false;
-    scheduleAutoSave();
         for (const auto& id : entryIds) {
             const auto* raw = m_session->legacyEntry(id);
             if (!raw || raw->isRecycled()) {
@@ -13292,5 +13292,5 @@ void ModernWindow::applyTagToEntries(const QList<QUuid>& entryIds, const QString
     updateDetail();
     updateSaveAction();
     statusBar()->showMessage(enabled ? tr("Added tag \"%1\".").arg(tag) : tr("Removed tag \"%1\".").arg(tag), 3000);
-}
     scheduleAutoSave();
+}

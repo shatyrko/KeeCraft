@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Glass works in the light theme, too**, and in full screen the desktop still shines through (Umbriel needs `opaque_fullscreen = false`, see `share/umbriel`).
-- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which has a pill of its own. Its menu is now at the left and its star at the right.
+- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which has a pill of its own with its menu. The star is a round button beside "Edit".
 - **Menus have depth.** They cast a soft shadow, also on the menu before them, and fade in.
 - Sections and folders of the sidebar slide open and shut.
 - **The lock shows when the vault is being saved**: it turns into a green disk that fills up, then into a lock again.
@@ -15,9 +15,9 @@
 - Icons of entries without an empty border, thinner scroll bars, and a round button for new entries.
 - The modern interface is always the default. Classic is only used when it was chosen in the settings.
 - Fixed: cut off letters on some buttons, and lines left behind by a dialog that was moved.
-- Fixed: after answering "Save changes?", the space key could lock the vault.
 - Fixed: ticking a box in a secure note removed the custom fields of that note.
 - Fixed: changed tags, "Clone with options" and moving an entry up or down were not saved automatically.
+- Fixed: after answering "Save changes?", the space key could lock the vault.
 - Fixed: starting the app with settings of its own left an empty settings file in the usual folder.
 
 ## 2.8.2
