@@ -5300,7 +5300,7 @@ bool ModernWindow::confirmChanges()
     QScopedValueRollback<bool> confirming(m_confirming, true);
     const auto choice = MessageBoxes::question(this,
                                                tr("Unsaved changes"),
-                                               tr("Save changes to the current database?"),
+                                               tr("Save the changes to “%1”?").arg(ModernTheme::vaultName(m_path)),
                                                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
                                                QMessageBox::Save);
     return !m_session->hasChanges() || choice == QMessageBox::Discard || (choice == QMessageBox::Save && save());
@@ -5322,7 +5322,12 @@ bool ModernWindow::confirmDiscardDraft()
                                                QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
                                                QMessageBox::Save);
     if (choice == QMessageBox::Save) {
-        return commitEdit();
+        const bool taken = commitEdit();
+        // Saved means saved: no second question about the vault. If that fails, the vault still asks.
+        if (taken && m_session->hasChanges() && !m_session->isBusy() && !m_session->filePath().isEmpty()) {
+            save();
+        }
+        return taken;
     }
     if (choice == QMessageBox::Discard) {
         cancelEdit(true);
