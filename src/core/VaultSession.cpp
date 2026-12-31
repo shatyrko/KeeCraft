@@ -846,7 +846,6 @@ namespace
         TemplateIndex index;
         const auto* templatesGroup = database.metadata()->entryTemplatesGroup();
         QList<VaultSession::TemplateInfo> dbTemplates;
-        QSet<QString> existingNames;
 
         for (const auto* entry : allEntries) {
             if (!entry) {
@@ -879,7 +878,6 @@ namespace
             info.builtIn = false;
             info.fields = parseTemplateSchema(*entry);
             dbTemplates.append(std::move(info));
-            existingNames.insert(name.toLower());
         }
 
         std::sort(dbTemplates.begin(),
@@ -889,8 +887,16 @@ namespace
                   });
         index.templates = std::move(dbTemplates);
 
+        // The standard ones come last, in their own order. A changed one stays among them.
         for (auto& builtIn : builtInTemplates()) {
-            if (!existingNames.contains(builtIn.name.toLower())) {
+            const auto stored = std::find_if(index.templates.begin(), index.templates.end(), [&](const auto& type) {
+                return type.standardId.isEmpty() && type.name.compare(builtIn.name, Qt::CaseInsensitive) == 0;
+            });
+            if (stored != index.templates.end()) {
+                stored->standardId = builtIn.id;
+                std::rotate(stored, stored + 1, index.templates.end());
+            } else {
+                builtIn.standardId = builtIn.id;
                 index.templates.append(std::move(builtIn));
             }
         }
@@ -2652,6 +2658,20 @@ QUuid VaultSession::ensureTemplatesGroup(QString* error)
     m_database->markAsModified();
     invalidateSnapshot();
     return existing->uuid();
+}
+
+std::optional<VaultSession::TemplateDefinitionEdit> VaultSession::standardTemplate(const QString& standardId)
+{
+    const auto type = findBuiltInTemplate(standardId);
+    if (!type) {
+        return std::nullopt;
+    }
+    TemplateDefinitionEdit edit;
+    edit.name = type->name;
+    edit.iconNumber = type->iconNumber;
+    edit.iconUuid = QUuid();
+    edit.fields = type->fields;
+    return edit;
 }
 
 std::optional<VaultSession::TemplateDefinitionEdit> VaultSession::templateDetails(const QString& templateId) const

@@ -4903,7 +4903,8 @@ void TestModernGui::testTemplateCreateEditCustomizeAndSaveFromEntry()
         });
         editBtn->click();
 
-        QCOMPARE(editBtn->text(), QStringLiteral("Edit…"));
+        // It stays a standard type
+        QCOMPARE(editBtn->text(), QStringLiteral("Customize…"));
         closeBtn->click();
     });
     manageTemplatesAction->trigger();
@@ -5269,6 +5270,19 @@ void TestModernGui::testSecurityPlainTextLockAndLockedShortcuts()
         // Custom vault template can be duplicated and deleted
         QVERIFY(selectByPrefix(QStringLiteral("BadTmpl  —")));
         QVERIFY(deleteBtn->isEnabled());
+        // Also when it was changed it stays built-in, and can get its standard fields again
+        handleModalDialogByName(QStringLiteral("templateEditorDialog"), [](QDialog* ed) {
+            ed->findChild<QPushButton*>(QStringLiteral("templateEditorSave"))->click();
+        });
+        mgr->findChild<QPushButton*>(QStringLiteral("templateManagerEditButton"))->click();
+        QVERIFY(selectByPrefix(QStringLiteral("Identity  —")));
+        QVERIFY(list->currentItem()->text().contains(QStringLiteral("Built-in")));
+        QVERIFY(deleteBtn->isEnabled());
+        QCOMPARE(deleteBtn->text(), QStringLiteral("Reset…"));
+        handleNextMessageBox([](QMessageBox* box) { pressIn(box, QStringLiteral("Yes")); });
+        deleteBtn->click();
+        QVERIFY(selectByPrefix(QStringLiteral("Identity  —")));
+
 
         handleModalDialogByName(QStringLiteral("templateEditorDialog"), [](QDialog* ed) {
             auto* saveBtn = ed->findChild<QPushButton*>(QStringLiteral("templateEditorSave"));

@@ -184,7 +184,8 @@ public:
         QString name;
         int iconNumber = 0;
         QUuid iconUuid;
-        bool builtIn = false;
+        bool builtIn = false; // Not stored in the vault
+        QString standardId; // Of the standard type that it is, also when it was changed and is stored in the vault
         QList<TemplateField> fields;
     };
 
@@ -567,6 +568,8 @@ public:
     };
 
     QList<TemplateInfo> templates() const;
+    // As it is without the changes of the user
+    static std::optional<TemplateDefinitionEdit> standardTemplate(const QString& standardId);
     std::optional<TemplateDefinitionEdit> templateDetails(const QString& templateId) const;
     QUuid ensureTemplatesGroup(QString* error = nullptr);
     QUuid createTemplate(const TemplateDefinitionEdit& edit, QString* error = nullptr);

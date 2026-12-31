@@ -582,6 +582,14 @@ namespace
     {
         if (src.isNull()) {
             return {};
+    // A standard type keeps the icon of the sidebar when only its fields were changed
+    QString lineIconId(const VaultSession::TemplateInfo& type)
+    {
+        const auto standard = VaultSession::standardTemplate(type.standardId);
+        return standard && type.iconUuid.isNull() && type.iconNumber == standard->iconNumber ? type.standardId
+                                                                                             : QString();
+    }
+
         }
         QPixmap tinted(src.size());
         tinted.setDevicePixelRatio(src.devicePixelRatio());
@@ -2088,9 +2096,9 @@ EntryEditorWidget::ChoiceIcons ModernWindow::choiceIcons()
         if (type == types.cend()) {
             return coloredIcon(QStringLiteral("ui-key"), sidebarColor(VaultSession::SmartFilter::Logins));
         }
-        const auto line = templateLineIcon(id);
+        const auto line = templateLineIcon(lineIconId(*type));
         return line.isEmpty() ? QIcon(resolveIcon(type->iconNumber, type->iconUuid, false, IconSize::Default))
-                              : coloredIcon(line, templateColor(id));
+                              : coloredIcon(line, templateColor(type->standardId));
     };
     result.tag = [this](const QString& tag) { return tagMenuIcon(tag); };
     return result;
@@ -2120,7 +2128,7 @@ void ModernWindow::rebuildNewTemplateMenu()
     QList<VaultSession::TemplateInfo> customTemplates;
     QList<VaultSession::TemplateInfo> builtIn;
     for (const auto& tmpl : available) {
-        if (tmpl.builtIn) {
+        if (!tmpl.standardId.isEmpty()) {
             builtIn.append(tmpl);
         } else {
             customTemplates.append(tmpl);
@@ -6337,7 +6345,7 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
     const auto availableTemplates = m_session->templates();
     for (const auto& tmpl : availableTemplates) {
         auto* item = new QTreeWidgetItem(QStringList{tmpl.name});
-        const auto lineIcon = templateLineIcon(tmpl.id);
+        const auto lineIcon = templateLineIcon(lineIconId(tmpl));
         item->setIcon(0,
                       !lineIcon.isEmpty()
                           ? icons()->icon(lineIcon)
@@ -6347,7 +6355,7 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
         item->setData(0, ModernTheme::KindRole, static_cast<int>(ModernTheme::SidebarKind::Template));
         item->setData(0, ModernTheme::SmartFilterRole, static_cast<int>(VaultSession::SmartFilter::Template));
         item->setData(0, ModernTheme::TemplateIdRole, tmpl.id);
-        item->setData(0, ModernTheme::IconColorRole, templateColor(tmpl.id));
+        item->setData(0, ModernTheme::IconColorRole, templateColor(lineIconId(tmpl)));
         const int templateCount = stats.templateCounts.value(tmpl.id, 0);
         item->setData(0, ModernTheme::CountRole, templateCount);
         // Standard types without entries are offered when creating an entry
@@ -11675,9 +11683,10 @@ void ModernWindow::editTemplateInteractive(const QString& templateId, QWidget* d
         return;
     }
 
-    const QString heading = matched->builtIn ? tr("Customize %1").arg(matched->name) : tr("Edit %1").arg(matched->name);
-    const QString subtitle = matched->builtIn ? tr("Makes your own version of this standard type")
-                                              : tr("Changes the fields of all entries of this type");
+    const QString heading =
+        !matched->standardId.isEmpty() ? tr("Customize %1").arg(matched->name) : tr("Edit %1").arg(matched->name);
+    const QString subtitle = !matched->standardId.isEmpty() ? tr("Changes this standard type in this vault")
+                                                            : tr("Changes the fields of all entries of this type");
     TemplateEditorDialog dlg(
         m_session, *initial, heading, subtitle, tr("Save Type"), dialogParent ? dialogParent : this);
     connect(this, &ModernWindow::vaultLocking, &dlg, &QDialog::reject);
@@ -11756,8 +11765,17 @@ void ModernWindow::showTypeContextMenu(const QString& typeId, const QPoint& glob
         auto* icon = add(QStringLiteral("ui-image"), tr("Change Icon…"), QStringLiteral("actionTypeIcon"));
         connect(icon, &QAction::triggered, this, [this, type] { changeTypeIcon(type); });
         if (!type.builtIn && !type.entryUuid.isNull()) {
-            auto* remove = add(QStringLiteral("trash"), tr("Delete Type…"), QStringLiteral("actionDeleteType"));
-            connect(remove, &QAction::triggered, this, [this, type] { deleteType(type); });
+            if (type.standardId.isEmpty()) {
+                auto* remove = add(QStringLiteral("trash"), tr("Delete Type…"), QStringLiteral("actionDeleteType"));
+                connect(remove, &QAction::triggered, this, [this, type] { deleteType(type); });
+            } else {
+                auto* reset = add(QStringLiteral("view-history"), tr("Reset Type…"), QStringLiteral("actionResetType"));
+                connect(reset, &QAction::triggered, this, [this, type] {
+                    if (confirmDiscardDraft() && TemplateManagerDialog::resetType(m_session, type, this)) {
+                        refreshAfterSidebarEdit();
+                    }
+                });
+            }
         }
         menu->addSeparator();
     }

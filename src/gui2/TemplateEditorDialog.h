@@ -117,6 +117,9 @@ public:
     bool customIconsModified() const;
     QString selectedTemplateId() const;
 
+    // Asks first. False if it was not done.
+    static bool resetType(VaultSession* session, const VaultSession::TemplateInfo& type, QWidget* parent);
+
 signals:
     void templatesChanged();
     void useTemplateRequested(const QString& templateId);

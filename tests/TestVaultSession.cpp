@@ -1047,9 +1047,19 @@ void TestVaultSession::testTemplatesListBuiltInMaterializationAndCreditCard()
         if (tmpl.name == QStringLiteral("Credit Card")) {
             ++creditCardCount;
             QVERIFY(!tmpl.builtIn);
+            // It is a standard type nevertheless, and stays among them
+            QCOMPARE(tmpl.standardId, QStringLiteral("builtin:credit-card"));
         }
     }
     QCOMPARE(creditCardCount, 1);
+    bool standardOnes = false;
+    for (const auto& tmpl : updatedTemplates) {
+        QVERIFY(!standardOnes || !tmpl.standardId.isEmpty());
+        standardOnes = !tmpl.standardId.isEmpty();
+    }
+    const auto standard = VaultSession::standardTemplate(QStringLiteral("builtin:credit-card"));
+    QVERIFY(standard && standard->name == QStringLiteral("Credit Card") && !standard->fields.isEmpty());
+    QVERIFY(!VaultSession::standardTemplate(QString()));
 
     QVERIFY2(session.save(&error), qPrintable(error));
     session.lock();
@@ -3017,7 +3027,8 @@ void TestVaultSession::testNothingOfTwoVaultsStaysAfterLocking()
 
     const int leftA = baseline(1);
     const int leftB = baseline(2);
-    qInfo("copies of a password in memory: from creating the file %d, %d, %d; open %d; after locking: one vault %d, two vaults %d and %d",
+    qInfo("copies of a password in memory: from creating the file %d, %d, %d; open %d; after locking: one vault %d, "
+          "two vaults %d and %d",
           before[0],
           before[1],
           before[2],

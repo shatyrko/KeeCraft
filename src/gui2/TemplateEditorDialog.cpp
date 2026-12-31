@@ -961,13 +961,13 @@ void TemplateManagerDialog::refreshTemplates(const QString& selectTemplateId)
     for (int i = 0; i < m_templates.size(); ++i) {
         const auto& tmpl = m_templates.at(i);
         const int fieldCount = countSelectableFields(tmpl.fields);
-        const QString origin = tmpl.builtIn ? tr("Built-in default") : tr("Yours");
+        const QString origin = !tmpl.standardId.isEmpty() ? tr("Built-in") : tr("Yours");
         const QString text = QStringLiteral("%1  —  %2 (%3)").arg(tmpl.name, tr("%1 field(s)").arg(fieldCount), origin);
         auto* item = new QListWidgetItem(text, m_list);
         item->setData(Qt::UserRole, tmpl.id);
         item->setData(TemplateNameRole, tmpl.name);
         item->setData(TemplateFieldCountRole, fieldCount);
-        item->setData(TemplateBuiltInRole, tmpl.builtIn);
+        item->setData(TemplateBuiltInRole, !tmpl.standardId.isEmpty());
         item->setData(TemplatePixmapRole, templatePreviewPixmap(m_session, tmpl.iconNumber, tmpl.iconUuid));
         if (!selectTemplateId.isEmpty() && tmpl.id == selectTemplateId) {
             selectRow = i;
@@ -992,7 +992,10 @@ void TemplateManagerDialog::updateButtons()
     m_duplicateButton->setEnabled(editable && hasSelection);
     m_deleteButton->setEnabled(editable && hasSelection && !tmpl->builtIn && !tmpl->entryUuid.isNull());
 
-    if (hasSelection && tmpl->builtIn) {
+    // A standard type cannot be deleted, only go back to how it was
+    const bool standard = hasSelection && !tmpl->standardId.isEmpty();
+    m_deleteButton->setText(standard ? tr("Reset…") : tr("Delete"));
+    if (standard) {
         m_editButton->setText(tr("Customize…"));
     } else {
         m_editButton->setText(tr("Edit…"));
@@ -1046,9 +1049,10 @@ void TemplateManagerDialog::editSelectedTemplate()
         return;
     }
 
-    const QString heading = tmpl->builtIn ? tr("Customize %1").arg(tmpl->name) : tr("Edit %1").arg(tmpl->name);
-    const QString subtitle = tmpl->builtIn ? tr("Makes your own version of this standard type")
-                                           : tr("Changes the fields of all entries of this type");
+    const QString heading =
+        !tmpl->standardId.isEmpty() ? tr("Customize %1").arg(tmpl->name) : tr("Edit %1").arg(tmpl->name);
+    const QString subtitle = !tmpl->standardId.isEmpty() ? tr("Changes this standard type in this vault")
+                                                         : tr("Changes the fields of all entries of this type");
     TemplateEditorDialog dlg(m_session, *initial, heading, subtitle, tr("Save Type"), this);
     const int rc = Sheet::exec(&dlg);
     if (dlg.customIconsModified()) {
@@ -1117,6 +1121,28 @@ void TemplateManagerDialog::duplicateSelectedTemplate()
     refreshTemplates(Tools::uuidToHex(createdId).toUpper());
 }
 
+bool TemplateManagerDialog::resetType(VaultSession* session, const VaultSession::TemplateInfo& type, QWidget* parent)
+{
+    const auto standard = VaultSession::standardTemplate(type.standardId);
+    if (!standard
+        || MessageBox::question(parent,
+                                tr("Reset Type"),
+                                tr("Give the type \"%1\" its standard fields and icon again?\nEntries of this type "
+                                   "keep all their values.")
+                                    .arg(type.name.toHtmlEscaped()),
+                                MessageBox::Yes | MessageBox::No,
+                                MessageBox::No)
+               != MessageBox::Yes) {
+        return false;
+    }
+    QString error;
+    if (!session->updateTemplate(type.entryUuid, *standard, &error)) {
+        MessageBox::warning(parent, tr("Unable to Reset Type"), error.toHtmlEscaped());
+        return false;
+    }
+    return true;
+}
+
 void TemplateManagerDialog::deleteSelectedTemplate()
 {
     if (!m_session || !m_session->canEdit() || m_session->isBusy()) {
@@ -1124,6 +1150,13 @@ void TemplateManagerDialog::deleteSelectedTemplate()
     }
     const auto tmpl = currentTemplate();
     if (!tmpl || tmpl->builtIn || tmpl->entryUuid.isNull()) {
+        return;
+    }
+    if (!tmpl->standardId.isEmpty()) {
+        if (resetType(m_session, *tmpl, this)) {
+            emit templatesChanged();
+            refreshTemplates(tmpl->id);
+        }
         return;
     }
 
