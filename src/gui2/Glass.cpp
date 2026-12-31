@@ -603,6 +603,9 @@ namespace Glass
         static QRectF readySheet;
         static qreal readySplit = 0;
         static bool readyDark = false;
+        static bool readyWhole = false;
+        // On the whole screen the desktop does not cut the corners
+        const bool whole = body->window()->isFullScreen() || body->window()->isMaximized();
         const qreal ratio = body->devicePixelRatioF();
         const QSize device = (all.size() * ratio).toSize();
         const auto show = [&] {
@@ -611,7 +614,7 @@ namespace Glass
             onto.drawPixmap(0, 0, ready);
         };
         if (ready.size() == device && ready.devicePixelRatio() == ratio && readySheet == sheet && readyDark == dark
-            && readySplit == split) {
+            && readySplit == split && readyWhole == whole) {
             show();
             return;
         }
@@ -621,10 +624,14 @@ namespace Glass
         readySheet = sheet;
         readySplit = split;
         readyDark = dark;
+        readyWhole = whole;
         QPainter painter(&ready);
         painter.setRenderHint(QPainter::Antialiasing);
         // The clear pane, all of the window
         painter.fillRect(all, dark ? QColor(12, 12, 18, 104) : QColor(255, 255, 255, 118));
+
+        // The desktop cuts the corners of the window, and does not know about the scale of the app
+        const qreal corner = 12 / ownScale();
 
         // Toward the middle the pane gets denser. The bent rim stays clear.
         constexpr int Steps = 14;
@@ -635,7 +642,9 @@ namespace Glass
                               : QColor::fromRgbF(1, 1, 1, float(each)));
         for (int i = 0; i < Steps; ++i) {
             const qreal in = 3 + i * 1.4;
-            painter.drawRoundedRect(all.adjusted(in, in, -in, -in), 14, 14);
+            // As round as the window, or its corners would stay darker than its sides
+            const qreal round = std::max<qreal>(6, corner - in);
+            painter.drawRoundedRect(all.adjusted(in, in, -in, -in), round, round);
         }
 
         // The dense sheet the text is on
@@ -683,7 +692,15 @@ namespace Glass
             side(x - thin, dark ? QColor(0, 0, 0, 150) : QColor(0, 0, 0, 40));
             side(x, dark ? QColor(255, 255, 255, 34) : QColor(255, 255, 255, 230));
         }
-        rim(painter, all, 12, dark ? 0.55 : 0.9);
+        if (whole) {
+            QPainterPath corners;
+            corners.addRect(all);
+            corners.addRoundedRect(all, corner, corner);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::black);
+            painter.drawPath(corners); // What is in both of them stays free
+        }
+        rim(painter, all, corner, dark ? 0.55 : 0.9);
         painter.end();
         show();
     }

@@ -19,6 +19,7 @@
 - One-time passwords: everything of the format fits in one line, with small minus and plus buttons for the numbers.
 - The scroll bar of the entries lies beside the list, no longer on the selected entry.
 - The looks Simple and Glass have icons that fit.
+- Fixed: small gray corners in the light Glass look, most of all in full screen.
 - Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.
 - Fixed: a part of the form flashed when it was opened.
 - Fixed: "OK" was higher than "Cancel" beside it.
