@@ -1,6 +1,6 @@
 # Release Notes
 
-## Unreleased
+## 2.10.0
 
 - **A new icon**: a golden snake around a key, also in the tray and larger in "About".
 - **The form of an entry is new**: title, username, password and URL come first. No more big fields for folder, type, tags and expiration.
@@ -25,7 +25,7 @@
 - Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone. So is the one that the database was saved, as the disk in the lock shows it.
 - What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
 - Glass: in the sidebar, the lists and the form of an entry, what scrolls out at the top goes on behind the controls there, more and more blurred, until it is gone.
-- How long a one-time password is still valid shows a circle beside its buttons, without a number.
+- A circle beside the buttons shows how long a one-time password is still valid. The number of seconds is gone.
 - One-time passwords: everything of the format fits in one line, with small minus and plus buttons for the numbers.
 - The list of entries has more room: its name and number are only in the sidebar, and the button to sort is beside the search. Its menu has icons.
 - The scroll bar of the entries lies beside the list, no longer on the selected entry.
