@@ -1177,17 +1177,17 @@ namespace ModernTheme
             QPushButton[role="primaryAction"], QPushButton:default {
                 background: %12;
                 color: %15;
-                border: 1px solid %12;
+                border: 1px solid transparent;
                 border-radius: 6px;
             }
             /* Not for every default button: the one that is pressed becomes it, and would no longer have room */
             QPushButton[role="primaryAction"] {
                 font-weight: 600;
-                padding: 5px 12px;
+                padding: 4px 12px;
             }
             QPushButton[role="primaryAction"]:hover, QPushButton:default:hover {
                 background: %16;
-                border: 1px solid %16;
+                border: 1px solid transparent;
             }
             QPushButton[role="primaryAction"]:disabled, QPushButton:default:disabled {
                 background: %10;
@@ -1208,7 +1208,7 @@ namespace ModernTheme
             QPushButton[role="subtleAction"]:checked {
                 background: %12;
                 color: %15;
-                border: 1px solid %12;
+                border: 1px solid transparent;
             }
             QPushButton[role="subtleAction"]:disabled {
                 background: transparent;
@@ -2257,7 +2257,7 @@ namespace ModernTheme
             QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDateTimeEdit { padding: 2px 7px; }
             QPlainTextEdit { padding: 3px 7px; }
             QPushButton, QPushButton[role="subtleAction"], QPushButton[role="dangerAction"] { padding: 2px 9px; }
-            QPushButton[role="primaryAction"] { padding: 3px 11px; }
+            QPushButton[role="primaryAction"] { padding: 2px 11px; }
             QMenu::item { padding: 3px 24px 3px 10px; }
             QMenu::separator { margin: 3px 8px; }
         )");

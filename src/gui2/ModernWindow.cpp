@@ -2043,8 +2043,8 @@ void ModernWindow::buildThemeMenu()
         m_lookActions->addAction(action);
         connect(action, &QAction::triggered, this, [this, id] { switchLook(id); });
     };
-    addLook(tr("Simple"), QStringLiteral("simple"), QStringLiteral("ui-interface-classic"));
-    addLook(tr("Glass"), QStringLiteral("glass"), QStringLiteral("ui-interface-modern"));
+    addLook(tr("Simple"), QStringLiteral("simple"), QStringLiteral("ui-look-simple"));
+    addLook(tr("Glass"), QStringLiteral("glass"), QStringLiteral("ui-look-glass"));
 
     m_themeMenu->addSeparator();
 

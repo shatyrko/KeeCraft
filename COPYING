@@ -393,8 +393,8 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/ui-globe.svg
        share/icons/application/scalable/actions/ui-identity.svg
        share/icons/application/scalable/actions/ui-image.svg
-       share/icons/application/scalable/actions/ui-interface-classic.svg
-       share/icons/application/scalable/actions/ui-interface-modern.svg
+       share/icons/application/scalable/actions/ui-look-simple.svg
+       share/icons/application/scalable/actions/ui-look-glass.svg
        share/icons/application/scalable/actions/ui-italic.svg
        share/icons/application/scalable/actions/ui-key.svg
        share/icons/application/scalable/actions/ui-link.svg

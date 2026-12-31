@@ -83,8 +83,8 @@
         <file>application/scalable/actions/ui-theme-light.svg</file>
         <file>application/scalable/actions/ui-theme-dark.svg</file>
         <file>application/scalable/actions/ui-theme-classic.svg</file>
-        <file>application/scalable/actions/ui-interface-classic.svg</file>
-        <file>application/scalable/actions/ui-interface-modern.svg</file>
+        <file>application/scalable/actions/ui-look-simple.svg</file>
+        <file>application/scalable/actions/ui-look-glass.svg</file>
         <file>application/scalable/actions/ui-pin.svg</file>
         <file>application/scalable/actions/ui-capture.svg</file>
         <file>application/scalable/actions/ui-compact.svg</file>
