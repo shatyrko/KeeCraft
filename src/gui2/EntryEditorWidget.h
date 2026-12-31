@@ -18,6 +18,7 @@
 #ifndef KEEPASSXC_ENTRYEDITORWIDGET_H
 #define KEEPASSXC_ENTRYEDITORWIDGET_H
 
+#include "EntryChoices.h"
 #include "config-keepassx.h"
 #include "core/VaultSession.h"
 
@@ -99,13 +100,7 @@ public:
                       QWidget* parent = nullptr);
     ~EntryEditorWidget() override;
 
-    // The icons that folders, types and tags have in the sidebar
-    struct ChoiceIcons
-    {
-        std::function<QIcon(const QUuid&)> folder;
-        std::function<QIcon(const QString&)> type;
-        std::function<QIcon(const QString&)> tag; // Without a name: the usual one
-    };
+    using ChoiceIcons = EntryChoices::Icons;
     void setChoiceIcons(const ChoiceIcons& choiceIcons);
 
     bool isNewEntry() const;
@@ -203,9 +198,6 @@ private:
     void updateLinkRows();
     void placeError();
     QList<VaultSession::LinkItem> currentLinks() const;
-    QIcon folderIcon(int row) const;
-    QIcon typeIcon(int row) const;
-    QIcon tagIcon(const QString& tag) const;
     void syncSshControls();
     void syncSshAttachmentChoices();
     bool isSshKeyTemplateActive() const;
@@ -236,21 +228,14 @@ private:
     };
 
     void fillChoices(ChoiceMenu* menu, QComboBox* list);
-    void updateChoices();
     void updateSummaries();
-    void setExpiry(const QDateTime& when);
-    void fillTagsMenu();
-    void setTag(const QString& tag, bool wanted);
-    void addNewTag();
     void markDirty();
 
     bool m_isNew = false;
     bool m_dirty = false;
     bool m_passwordChanged = false;
-    bool m_tagsChanged = false;
     bool m_templateChanged = false;
     bool m_iconChanged = false;
-    bool m_expiryChanged = false;
     bool m_autoTypeChanged = false;
     bool m_autoTypeAssocsChanged = false;
     bool m_browserChanged = false;
@@ -335,16 +320,7 @@ private:
     QComboBox* m_totpAlgorithm = nullptr;
     QLabel* m_totpUriHint = nullptr;
 
-    bool m_expires = false;
-    QDateTime m_expiry;
-    ChoiceIcons m_choiceIcons;
-    ChoiceButton* m_folderChoice = nullptr;
-    ChoiceButton* m_typeChoice = nullptr;
-    ChoiceButton* m_tagsChoice = nullptr;
-    ChoiceButton* m_expiryChoice = nullptr;
-    QMenu* m_tagsMenu = nullptr;
-    QLineEdit* m_newTag = nullptr;
-    QStringList m_knownTags;
+    EntryChoices* m_choices = nullptr;
     QCheckBox* m_autoTypeEnabled = nullptr;
     QLineEdit* m_autoTypeSequence = nullptr;
     FoldButton* m_autoTypeFold = nullptr;
@@ -399,7 +375,6 @@ private:
     QPushButton* m_sshBrowseButton = nullptr;
 #endif
 
-    QLineEdit* m_tagsEdit = nullptr;
     CustomFieldsEditor* m_customFields = nullptr;
     QWidget* m_attachmentsListHost = nullptr;
     QVBoxLayout* m_attachmentsListLayout = nullptr;

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- **The form of an entry is new**: title, username, password and URL come first. Folder, type, tags and expiration are small buttons with a menu at the end of the form, no longer big fields.
+- **The form of an entry is new**: title, username, password and URL come first. No more big fields for folder, type, tags and expiration.
+- **Folder, type, tags and expiration are changed right on the page of the entry**, with a small button for each, and saved at once. Only a new entry has them in the form.
 - The menus for folder, type and tags show the icons of the sidebar, your own ones too. Tags are ticked in a menu that stays open, and a new one is typed right there.
 - Expiration is chosen in words, such as "In 90 days", or in a calendar.
 - How strong a password is stands beside the word "Password", slim, and only while there is a password. A button shows the password in large type.

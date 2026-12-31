@@ -441,6 +441,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/GrowingTextEdit.cpp
         gui2/CustomFieldsEditor.cpp
         gui2/EntryBar.cpp
+        gui2/EntryChoices.cpp
         gui2/EntryEditorWidget.cpp
         gui2/EntryIconButton.cpp
         gui2/IconLibrary.cpp

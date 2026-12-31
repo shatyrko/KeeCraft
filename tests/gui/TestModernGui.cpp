@@ -10529,10 +10529,9 @@ void TestModernGui::testErrorsStandBesideTheirField()
 void TestModernGui::testMenusOpenInTheMiddle()
 {
     m_window->openDatabase(createDisposableVault(QStringLiteral("menus.kdbx")), QStringLiteral("disposable"));
-    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
-    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    auto* editor = m_window->findChild<QWidget*>(QStringLiteral("viewChoices"));
     QVERIFY(editor);
-    auto* expiry = editor->findChild<QMenu*>(QStringLiteral("editorExpiryMenu"));
+    auto* expiry = editor->findChild<QMenu*>(QStringLiteral("viewExpiryMenu"));
     QVERIFY(expiry);
     auto* button = qobject_cast<QPushButton*>(expiry->property("openBelow").value<QWidget*>());
     QVERIFY(button);
@@ -10633,18 +10632,19 @@ void TestModernGui::testAttachmentPictures()
     QTRY_VERIFY(shown);
     editor->findChild<QPushButton*>(QStringLiteral("editorRemoveAttachment_new.png"))->click();
     QVERIFY(list->isHidden());
-    // Folder, type, tags and expiration are the last of all
-    const auto lower = [editor](const QString& name) {
-        auto* widget = editor->findChild<QWidget*>(name);
-        return widget->mapTo(editor, QPoint(0, 0)).y();
-    };
-    QTRY_VERIFY(lower(QStringLiteral("editorExpiryChoice")) > lower(QStringLiteral("editorAutoTypeFold")));
+    // Folder, type, tags and expiration are on the page of the entry
+    QVERIFY(editor->findChild<QWidget*>(QStringLiteral("editorChoices"))->isHidden());
     handleNextMessageBox([](QMessageBox* box) {
         if (auto* discard = box->button(QMessageBox::Discard)) {
             discard->click();
         } else {
             box->reject();
         }
+    });
+    editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
+    QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
+}
+
 void TestModernGui::testFoldsKeepTheRestOfTheForm()
 {
     m_window->openDatabase(createDisposableVault(QStringLiteral("folds.kdbx")), QStringLiteral("disposable"));
@@ -10759,11 +10759,6 @@ void TestModernGui::testChoicesOnThePage()
     auto* editor = m_window->findChild<EntryEditorWidget*>();
     QVERIFY(editor);
     QVERIFY(editor->findChild<QWidget*>(QStringLiteral("editorChoices"))->isVisibleTo(editor));
-    editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
-    QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
-}
-
-    });
     editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
     QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
 }
@@ -11236,21 +11231,11 @@ void TestModernGui::testSidebarSymmetryAndPaneMargins()
              qPrintable(QStringLiteral("gapLeftMiddle=%1 gapMiddleRight=%2").arg(gapLeftMiddle).arg(gapMiddleRight)));
 
     // 3. The button of the tags shows all of its text
-    auto* editBtn = m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"));
-    QVERIFY(editBtn);
-    editBtn->click();
-    auto* editor = m_window->findChild<EntryEditorWidget*>();
-    QTRY_VERIFY((editor = m_window->findChild<EntryEditorWidget*>()) != nullptr);
-    QApplication::processEvents();
-
-    auto* tagsChoice = editor->findChild<QPushButton*>(QStringLiteral("editorTagsChoice"));
+    auto* tagsChoice = m_window->findChild<QPushButton*>(QStringLiteral("viewTagsChoice"));
     QVERIFY(tagsChoice && tagsChoice->text().contains(QStringLiteral("Favorite")));
     const int textWidth = tagsChoice->fontMetrics().horizontalAdvance(tagsChoice->text());
     QVERIFY2(tagsChoice->width() >= textWidth + 16 + 24,
              qPrintable(QStringLiteral("width=%1 text=%2").arg(tagsChoice->width()).arg(textWidth)));
-
-    editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
-    QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
 }
 
 void TestModernGui::testAsyncSortFilterAndRapidCancellationOnLargeVault()

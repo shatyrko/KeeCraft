@@ -318,6 +318,9 @@ private:
     void startEditEntry(const QUuid& id, bool focusCustomFields = false);
     void addNotePage(QVBoxLayout* layout, const QUuid& id, const VaultSession::EntryDetails& details, bool editable);
     void saveNote(const QUuid& id, const QString& markdown);
+    // A change made on the page of the entry, without the form. Custom fields stay as they are.
+    void saveInPlace(const QUuid& id, const VaultSession::EntryEdit& edit);
+    QWidget* entryChoices(const QUuid& id, const VaultSession::EntryDetails& details, bool editable, QWidget* parent);
     void exportNote(const QUuid& id, bool pdf);
     void openEditorIconPicker();
     bool commitEdit();

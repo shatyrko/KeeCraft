@@ -19,6 +19,7 @@
 
 #include "EntryEditorWidget.h"
 #include "EntryBar.h"
+#include "EntryChoices.h"
 
 #include "EntryControls.h"
 #include "EntryIconButton.h"
@@ -82,8 +83,6 @@
 namespace
 {
     // What the lists of folders and types know about a line
-    constexpr int ShortNameRole = Qt::UserRole + 1;
-    constexpr int DepthRole = Qt::UserRole + 2;
 
     QLabel* makeLabel(const QString& text, QWidget* parent, const QString& role = {})
     {
@@ -94,19 +93,6 @@ namespace
             widget->setProperty("role", role);
         }
         return widget;
-    }
-
-    QStringList parseTagsText(const QString& raw)
-    {
-        static const QRegularExpression splitter(QStringLiteral("[,;\\t]"));
-        QStringList result;
-        for (const auto& part : raw.split(splitter, Qt::SkipEmptyParts)) {
-            const auto trimmed = part.trimmed();
-            if (!trimmed.isEmpty() && !result.contains(trimmed)) {
-                result.append(trimmed);
-            }
-        }
-        return result;
     }
 
     bool templateIncludesKey(const VaultSession::TemplateInfo* tmpl, const QString& key)
@@ -255,7 +241,6 @@ EntryEditorWidget::EntryEditorWidget(const VaultSession::EntryDetails& details,
         const QSignalBlocker blocker(m_templateCombo);
         m_templateCombo->setCurrentIndex(std::max(0, m_templateCombo->findText(details.templateName)));
         updateLoginFieldsVisibility();
-        updateChoices();
     }
 }
 
@@ -619,129 +604,23 @@ void EntryEditorWidget::initUi(const QString& nameless,
 
     fieldsCardLayout->addWidget(bottomFormHost);
 
-    // Where it is, what it is and how it is marked: buttons with menus instead of a field for each
-    auto* choices = new QWidget(fieldsCard);
-    choices->setObjectName(QStringLiteral("editorChoices"));
-    auto* choicesLayout = new FlowLayout(8, 8, choices);
-    choicesLayout->setContentsMargins(0, 6, 0, 4);
-    // The two lists hold what can be chosen and what is, the menus of the buttons show it
-    m_groupCombo = new QComboBox(choices);
-    m_groupCombo->setObjectName(QStringLiteral("editorGroupCombo"));
-    m_groupCombo->hide();
-    QHash<QUuid, QString> pathById;
-    QHash<QUuid, int> depthById;
-    for (const auto& group : groups) {
-        if (group.isRecycleBin || group.isRecycled) {
-            continue;
-        }
-        const auto parentPath = pathById.value(group.parent);
-        const auto fullPath = parentPath.isEmpty() ? group.name : QStringLiteral("%1 / %2").arg(parentPath, group.name);
-        pathById.insert(group.id, fullPath);
-        m_groupCombo->addItem(fullPath, group.id);
-        const int last = m_groupCombo->count() - 1;
-        m_groupCombo->setItemData(last, group.name, ShortNameRole);
-        m_groupCombo->setItemData(last, depthById.value(group.parent, -1) + 1, DepthRole);
-        depthById.insert(group.id, depthById.value(group.parent, -1) + 1);
-    }
-    if (!initialGroupId.isNull()) {
-        const int groupIdx = m_groupCombo->findData(initialGroupId);
-        if (groupIdx >= 0) {
-            m_groupCombo->setCurrentIndex(groupIdx);
-        } else if (!canChangeGroup) {
-            m_groupCombo->addItem(tr("Recycle Bin"), initialGroupId);
-            m_groupCombo->setCurrentIndex(m_groupCombo->count() - 1);
-        }
-    }
-    m_groupCombo->setEnabled(canChangeGroup && m_groupCombo->count() > 0);
-    auto* folderMenu = new ChoiceMenu(this);
-    connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] { fillChoices(folderMenu, m_groupCombo); });
-    m_folderChoice = new ChoiceButton(QStringLiteral("editorFolderChoice"), folderMenu, choices);
-    m_folderChoice->setEnabled(m_groupCombo->isEnabled());
-    choicesLayout->addWidget(m_folderChoice);
-
-    m_templateCombo = new QComboBox(choices);
-    m_templateCombo->setObjectName(QStringLiteral("editorTemplateCombo"));
-    m_templateCombo->hide();
-    m_templateCombo->addItem(tr("Login (Default)"), QString());
-    for (const auto& tmpl : m_templates) {
-        m_templateCombo->addItem(tmpl.name, tmpl.id);
-    }
-    if (!m_selectedTemplateId.isEmpty()) {
-        const int idx = m_templateCombo->findData(m_selectedTemplateId);
-        if (idx >= 0) {
-            m_templateCombo->setCurrentIndex(idx);
-        }
-    }
-    auto* typeMenu = new ChoiceMenu(this);
-    connect(typeMenu, &QMenu::aboutToShow, this, [this, typeMenu] { fillChoices(typeMenu, m_templateCombo); });
-    m_typeChoice = new ChoiceButton(QStringLiteral("editorTypeChoice"), typeMenu, choices);
-    choicesLayout->addWidget(m_typeChoice);
-
-    m_tagsEdit = new QLineEdit(entryTags.join(QStringLiteral(", ")), choices);
-    m_tagsEdit->setObjectName(QStringLiteral("editorTags"));
-    m_tagsEdit->hide();
-    m_knownTags = vaultTags;
-    m_tagsMenu = new TickMenu(this);
-    m_tagsMenu->setObjectName(QStringLiteral("editorTagsMenu"));
-    auto* newTagRow = new QWidget(m_tagsMenu);
-    auto* newTagLayout = new QHBoxLayout(newTagRow);
-    newTagLayout->setContentsMargins(4, 4, 4, 4);
-    m_newTag = new QLineEdit(newTagRow);
-    m_newTag->setObjectName(QStringLiteral("editorNewTag"));
-    m_newTag->setPlaceholderText(tr("New tag"));
-    m_newTag->setAccessibleName(tr("New tag"));
-    m_newTag->setFixedWidth(128);
-    newTagLayout->addWidget(m_newTag);
-    auto* newTagAction = new QWidgetAction(m_tagsMenu);
-    newTagAction->setDefaultWidget(newTagRow);
-    m_tagsMenu->addAction(newTagAction);
-    m_tagsChoice = new ChoiceButton(QStringLiteral("editorTagsChoice"), m_tagsMenu, choices);
-    choicesLayout->addWidget(m_tagsChoice);
-    connect(m_tagsMenu, &QMenu::aboutToShow, this, [this] {
-        fillTagsMenu();
-        QTimer::singleShot(0, m_newTag, [this] { m_newTag->setFocus(); });
-    });
-    connect(m_newTag, &QLineEdit::returnPressed, this, &EntryEditorWidget::addNewTag);
-    connect(m_tagsMenu, &QMenu::aboutToHide, this, &EntryEditorWidget::addNewTag);
-
-    m_expires = initialExpires && initialExpiryTime.isValid();
-    m_expiry = m_expires ? initialExpiryTime.toLocalTime() : QDateTime();
-    auto* expiryMenu = new QMenu(this);
-    auto* never = expiryMenu->addAction(tr("Never"), this, [this] { setExpiry({}); });
-    never->setObjectName(QStringLiteral("editorExpiryNever"));
-    never->setCheckable(true);
-    expiryMenu->addSeparator();
-    const auto addPeriod = [&](const QString& text, const QString& name, int days, int years) {
-        expiryMenu
-            ->addAction(text,
-                        this,
-                        [this, days, years] {
-                            setExpiry(Clock::currentDateTime().toLocalTime().addDays(days).addYears(years));
-                        })
-            ->setObjectName(name);
-    };
-    addPeriod(tr("In 30 days"), QStringLiteral("editorExpiry30d"), 30, 0);
-    addPeriod(tr("In 90 days"), QStringLiteral("editorExpiry90d"), 90, 0);
-    addPeriod(tr("In a year"), QStringLiteral("editorExpiry1y"), 0, 1);
-    expiryMenu->addSeparator();
-    expiryMenu->setObjectName(QStringLiteral("editorExpiryMenu"));
-    auto* dayMenu = expiryMenu->addMenu(tr("On a date"));
-    Popups::centerBelow(dayMenu, expiryMenu);
-    auto* calendar = new DayPicker(dayMenu);
-    auto* calendarAction = new QWidgetAction(dayMenu);
-    calendarAction->setDefaultWidget(calendar);
-    dayMenu->addAction(calendarAction);
-    connect(calendar, &QCalendarWidget::clicked, this, [this, expiryMenu, dayMenu](const QDate& day) {
-        setExpiry(QDateTime(day, m_expires ? m_expiry.time() : QTime(23, 59)));
-        dayMenu->close();
-        expiryMenu->close();
-    });
-    connect(expiryMenu, &QMenu::aboutToShow, this, [this, never, calendar] {
-        never->setChecked(!m_expires);
-        calendar->setSelectedDate(m_expires ? m_expiry.date() : Clock::currentDateTime().toLocalTime().date());
-    });
-    m_expiryChoice = new ChoiceButton(QStringLiteral("editorExpiryChoice"), expiryMenu, choices);
-    choicesLayout->addWidget(m_expiryChoice);
+    // Where it is, what it is and how it is marked. It cannot be saved without that, later it is on the page of the
+    // entry
+    m_choices = new EntryChoices(QStringLiteral("editor"),
+                                 {initialGroupId,
+                                  canChangeGroup,
+                                  initialTemplateId,
+                                  {},
+                                  entryTags,
+                                  initialExpires ? initialExpiryTime : QDateTime()},
+                                 groups,
+                                 vaultTags,
+                                 m_templates,
+                                 fieldsCard);
+    m_choices->setVisible(m_isNew);
+    m_groupCombo = m_choices->folders();
+    m_templateCombo = m_choices->types();
+    connect(m_choices, &EntryChoices::changed, this, &EntryEditorWidget::markDirty);
     body->addWidget(fieldsCard);
 
     QList<VaultSession::Field> extraCustomFields;
@@ -1145,7 +1024,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     }
 #endif
 
-    body->addWidget(choices);
+    body->addWidget(m_choices);
     body->addStretch();
 
     m_scroll->setWidget(panel);
@@ -1177,13 +1056,11 @@ void EntryEditorWidget::initUi(const QString& nameless,
     connect(saveShortcut, &QShortcut::activated, this, &EntryEditorWidget::saveRequested);
 
     connect(m_groupCombo, &QComboBox::currentIndexChanged, this, [this] {
-        updateChoices();
         if (m_groupCombo->currentData().toUuid() != m_initialGroupId) {
             markDirty();
         }
     });
     connect(m_templateCombo, &QComboBox::currentIndexChanged, this, [this] {
-        updateChoices();
         for (const auto& row : m_templateRows) {
             if (row.type == VaultSession::FieldType::Divider) {
                 continue;
@@ -1285,7 +1162,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
     updateLoginFieldsVisibility();
     updatePasswordStrengthDisplay();
     updateTotpState();
-    updateChoices();
     updateSummaries();
 }
 
@@ -1293,61 +1169,14 @@ void EntryEditorWidget::fillChoices(ChoiceMenu* menu, QComboBox* list)
 {
     menu->clear();
     for (int i = 0; i < list->count(); ++i) {
-        const auto shortName = list->itemData(i, ShortNameRole).toString();
-        auto* action = menu->addChoice(list == m_groupCombo      ? folderIcon(i)
-                                       : list == m_templateCombo ? typeIcon(i)
-                                                                 : QIcon(),
-                                       shortName.isEmpty() ? list->itemText(i) : shortName,
-                                       list->itemData(i, DepthRole).toInt(),
-                                       i == list->currentIndex());
+        auto* action = menu->addChoice(QIcon(), list->itemText(i), 0, i == list->currentIndex());
         connect(action, &QAction::triggered, list, [list, i] { list->setCurrentIndex(i); });
     }
 }
 
 void EntryEditorWidget::setChoiceIcons(const ChoiceIcons& choiceIcons)
 {
-    m_choiceIcons = choiceIcons;
-    updateChoices();
-}
-
-QIcon EntryEditorWidget::folderIcon(int row) const
-{
-    return m_choiceIcons.folder ? m_choiceIcons.folder(m_groupCombo->itemData(row).toUuid())
-                                : icons()->icon(QStringLiteral("ui-folder"));
-}
-
-QIcon EntryEditorWidget::typeIcon(int row) const
-{
-    return m_choiceIcons.type ? m_choiceIcons.type(m_templateCombo->itemData(row).toString())
-                              : icons()->icon(QStringLiteral("ui-template"));
-}
-
-QIcon EntryEditorWidget::tagIcon(const QString& tag) const
-{
-    return m_choiceIcons.tag ? m_choiceIcons.tag(tag) : icons()->icon(QStringLiteral("tag"));
-}
-
-void EntryEditorWidget::updateChoices()
-{
-    const auto folder = m_groupCombo->currentData(ShortNameRole).toString();
-    m_folderChoice->showChoice(folderIcon(m_groupCombo->currentIndex()),
-                               folder.isEmpty() ? m_groupCombo->currentText() : folder,
-                               m_folderChoice->isEnabled()
-                                   ? tr("Folder: %1").arg(m_groupCombo->currentText())
-                                   : tr("Restore entry from Recycle Bin to change its folder."));
-    const auto type = m_templateCombo->currentText();
-    m_typeChoice->showChoice(typeIcon(m_templateCombo->currentIndex()), type, tr("Type: %1").arg(type));
-    const auto chosenTags = parseTagsText(m_tagsEdit->text());
-    const auto tags = chosenTags.join(QStringLiteral(", "));
-    m_tagsChoice->showChoice(tagIcon(chosenTags.value(0)),
-                             tags.isEmpty() ? tr("No tags") : tags,
-                             tags.isEmpty() ? tr("Tags") : tr("Tags: %1").arg(tags));
-    const auto day = QLocale().toString(m_expiry.date(), QLocale::ShortFormat);
-    m_expiryChoice->showChoice(icons()->icon(QStringLiteral("entry-expire")),
-                               !m_expires                                          ? tr("Never expires")
-                               : m_expiry < Clock::currentDateTime().toLocalTime() ? tr("Expired %1").arg(day)
-                                                                                   : tr("Expires %1").arg(day),
-                               m_expires ? QLocale().toString(m_expiry, QLocale::LongFormat) : tr("Expiration"));
+    m_choices->setIcons(choiceIcons);
 }
 
 void EntryEditorWidget::updateSummaries()
@@ -1371,75 +1200,6 @@ void EntryEditorWidget::updateSummaries()
         m_sshFold->setSummary(m_sshEnableCheck->isChecked() ? tr("On") : QString());
     }
 #endif
-}
-
-void EntryEditorWidget::setExpiry(const QDateTime& when)
-{
-    m_expires = when.isValid();
-    m_expiry = when;
-    m_expiryChanged = true;
-    markDirty();
-    updateChoices();
-}
-
-void EntryEditorWidget::fillTagsMenu()
-{
-    const auto lines = m_tagsMenu->actions();
-    for (auto* line : lines.mid(1)) {
-        m_tagsMenu->removeAction(line);
-        line->deleteLater();
-    }
-    const auto chosen = parseTagsText(m_tagsEdit->text());
-    auto tags = m_knownTags;
-    for (const auto& tag : chosen) {
-        if (!tags.contains(tag)) {
-            tags.append(tag);
-        }
-    }
-    tags.sort(Qt::CaseInsensitive);
-    for (const auto& tag : tags) {
-        auto* action = m_tagsMenu->addAction(ModernTheme::plainActionText(tag));
-        action->setCheckable(true);
-        action->setChecked(chosen.contains(tag));
-        action->setIcon(tagIcon(tag));
-        connect(action, &QAction::toggled, this, [this, tag](bool wanted) { setTag(tag, wanted); });
-    }
-}
-
-void EntryEditorWidget::setTag(const QString& tag, bool wanted)
-{
-    auto tags = parseTagsText(m_tagsEdit->text());
-    if (tags.contains(tag) == wanted) {
-        return;
-    }
-    if (wanted) {
-        tags.append(tag);
-    } else {
-        tags.removeAll(tag);
-    }
-    m_tagsEdit->setText(tags.join(QStringLiteral(", ")));
-    m_tagsChanged = true;
-    markDirty();
-    updateChoices();
-}
-
-// Also when the menu is closed with something typed, which would be lost otherwise
-void EntryEditorWidget::addNewTag()
-{
-    const auto tags = parseTagsText(m_newTag->text());
-    m_newTag->clear();
-    if (tags.isEmpty()) {
-        return;
-    }
-    for (const auto& tag : tags) {
-        if (!m_knownTags.contains(tag)) {
-            m_knownTags.append(tag);
-        }
-        setTag(tag, true);
-    }
-    if (m_tagsMenu->isVisible()) {
-        fillTagsMenu();
-    }
 }
 
 void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Field& field)
@@ -2208,9 +1968,9 @@ VaultSession::EntryEdit EntryEditorWidget::buildEdit() const
         }
     }
 
-    const auto parsedTags = parseTagsText(m_tagsEdit->text());
-    if (m_isNew || m_tagsChanged || parsedTags != m_initialTags) {
-        edit.tags = parsedTags;
+    const auto tags = m_choices->tags();
+    if (m_isNew || tags != m_initialTags) {
+        edit.tags = tags;
     }
 
     if (m_removeTotp && m_removeTotp->isChecked()) {
@@ -2281,10 +2041,10 @@ VaultSession::EntryEdit EntryEditorWidget::buildEdit() const
             edit.iconNumber = m_iconNumber;
         }
     }
-    if (m_expiryChanged || (m_isNew && m_expires)) {
-        edit.expires = m_expires;
-        if (m_expires) {
-            edit.expiryTime = m_expiry.toUTC();
+    if (m_choices->expiryChosen()) {
+        edit.expires = m_choices->expiry().isValid();
+        if (*edit.expires) {
+            edit.expiryTime = m_choices->expiry().toUTC();
         }
     }
     if (m_autoTypeChanged

@@ -8862,6 +8862,9 @@ void ModernWindow::updateDetail()
                 layout->addWidget(histFrame);
             }
         }
+        if (!details.isTemplateDefinition) {
+            layout->addWidget(entryChoices(id, details, editable, panel));
+        }
     } else {
         auto* emptyCard = new QFrame(panel);
         emptyCard->setObjectName(QStringLiteral("fieldCard"));
@@ -9429,30 +9432,96 @@ void ModernWindow::addNotePage(QVBoxLayout* layout,
 
 void ModernWindow::saveNote(const QUuid& id, const QString& markdown)
 {
+    VaultSession::EntryEdit edit;
+    edit.standardFields.insert(EntryAttributes::NotesKey, markdown);
+    saveInPlace(id, edit);
+}
+
+void ModernWindow::saveInPlace(const QUuid& id, const VaultSession::EntryEdit& edit)
+{
     if (!m_session->isUnlocked() || !m_session->canEdit() || m_editor || !m_session->legacyEntry(id)) {
         return;
     }
     if (m_session->isBusy()) {
-        // The save of the last tick
-        QTimer::singleShot(SessionBusyRetryMs, this, [this, id, markdown] { saveNote(id, markdown); });
+        // The save of the last change
+        QTimer::singleShot(SessionBusyRetryMs, this, [this, id, edit] { saveInPlace(id, edit); });
         return;
     }
-    VaultSession::EntryEdit edit;
-    edit.standardFields.insert(EntryAttributes::NotesKey, markdown);
-    keepCustomFields(edit, m_session->details(id));
+    auto whole = edit;
+    keepCustomFields(whole, m_session->details(id));
     QString error;
-    if (!m_session->updateEntry(id, edit, &error)) {
+    if (!m_session->updateEntry(id, whole, &error)) {
         statusBar()->showMessage(error, 5000);
         updateDetail();
         return;
     }
     const int scrolled = m_detail->verticalScrollBar()->value();
+    if (edit.tags || edit.templateId || edit.groupId || edit.expires) {
+        refreshGroups(); // Other numbers in the sidebar
+    }
     updateEntries(m_currentEntryId);
     updateSaveAction();
     QTimer::singleShot(0, this, [this, scrolled] { m_detail->verticalScrollBar()->setValue(scrolled); });
     if (config()->get(Config::AutoSaveAfterEveryChange).toBool()) {
         scheduleAutoSave();
     }
+}
+
+QWidget*
+ModernWindow::entryChoices(const QUuid& id, const VaultSession::EntryDetails& details, bool editable, QWidget* parent)
+{
+    auto* choices =
+        new EntryChoices(QStringLiteral("view"),
+                         {details.groupId,
+                          !details.recycled,
+                          details.templateId.isNull() ? QString() : Tools::uuidToHex(details.templateId).toUpper(),
+                          details.templateName,
+                          details.tags,
+                          details.expires ? details.expiryTime : QDateTime()},
+                         m_session->groups(),
+                         m_session->tags() + ownTags(),
+                         m_session->templates(),
+                         parent);
+    choices->setIcons(choiceIcons());
+    choices->setEnabled(editable && !details.recycled);
+    // Later, as the page is built anew with the button that was clicked
+    const auto save = [this, id](const auto& set) {
+        VaultSession::EntryEdit edit;
+        set(edit);
+        saveInPlace(id, edit);
+    };
+    connect(
+        choices,
+        &EntryChoices::folderChanged,
+        this,
+        [save](const QUuid& folder) { save([&](auto& edit) { edit.groupId = folder; }); },
+        Qt::QueuedConnection);
+    connect(
+        choices,
+        &EntryChoices::typeChanged,
+        this,
+        [save](const QString& type) { save([&](auto& edit) { edit.templateId = type; }); },
+        Qt::QueuedConnection);
+    connect(
+        choices,
+        &EntryChoices::tagsChosen,
+        this,
+        [save](const QStringList& tags) { save([&](auto& edit) { edit.tags = tags; }); },
+        Qt::QueuedConnection);
+    connect(
+        choices,
+        &EntryChoices::expiryChanged,
+        this,
+        [save](const QDateTime& expiry) {
+            save([&](auto& edit) {
+                edit.expires = expiry.isValid();
+                if (expiry.isValid()) {
+                    edit.expiryTime = expiry.toUTC();
+                }
+            });
+        },
+        Qt::QueuedConnection);
+    return choices;
 }
 
 void ModernWindow::exportNote(const QUuid& id, bool pdf)
