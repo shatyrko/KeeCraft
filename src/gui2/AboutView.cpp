@@ -79,7 +79,7 @@ AboutView::AboutView(QWidget* parent)
     root->setSpacing(4);
 
     auto* icon = new QLabel(this);
-    icon->setPixmap(icons()->applicationIcon().pixmap(QSize(72, 72), devicePixelRatioF()));
+    icon->setPixmap(icons()->applicationIcon().pixmap(QSize(120, 120), devicePixelRatioF()));
     icon->setAlignment(Qt::AlignCenter);
     root->addWidget(icon);
     root->addSpacing(6);

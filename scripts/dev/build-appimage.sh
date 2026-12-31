@@ -126,11 +126,10 @@ ICON_SVG="$REPO_ROOT/share/icons/application/scalable/apps/keepassxc.svg"
 cp "$ICON_SVG" "$APPDIR/keewarden.svg"
 cp "$ICON_SVG" "$APPDIR/.DirIcon"
 cp "$ICON_SVG" "$APPDIR/usr/share/icons/hicolor/scalable/apps/keewarden.svg"
-if [[ -f "$APPDIR/usr/share/icons/hicolor/256x256/apps/keepassxc.png" ]]; then
-    mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps"
-    cp "$APPDIR/usr/share/icons/hicolor/256x256/apps/keepassxc.png" \
-        "$APPDIR/usr/share/icons/hicolor/256x256/apps/keewarden.png"
-fi
+for size in 16 22 24 32 48 64 128 256; do
+    install -D -m 0644 "$REPO_ROOT/share/icons/application/${size}x${size}/apps/keepassxc.png" \
+        "$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps/keewarden.png"
+done
 
 install -m 0755 "$SCRIPT_DIR/appimage-modern-apprun.sh" "$APPDIR/AppRun"
 

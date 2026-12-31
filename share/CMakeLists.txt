@@ -59,8 +59,10 @@ if(UNIX AND NOT APPLE AND NOT HAIKU)
                 PATTERN "status" EXCLUDE PATTERN "actions" EXCLUDE PATTERN "categories" EXCLUDE)
         install(FILES icons/application/scalable/apps/keepassxc.svg
                 DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps RENAME keewarden.svg)
-        install(FILES icons/application/256x256/apps/keepassxc.png
-                DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/256x256/apps RENAME keewarden.png)
+        foreach(ICON_SIZE 16x16 22x22 24x24 32x32 48x48 64x64 128x128 256x256)
+            install(FILES icons/application/${ICON_SIZE}/apps/keepassxc.png
+                    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${ICON_SIZE}/apps RENAME keewarden.png)
+        endforeach()
         install(DIRECTORY icons/application/ DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor
                 FILES_MATCHING PATTERN "application-x-keepassxc.svg" PATTERN "status"
                 EXCLUDE PATTERN "actions" EXCLUDE PATTERN "categories" EXCLUDE)

@@ -69,7 +69,8 @@ Files: share/icons/application/scalable/apps/keepassxc.svg
        share/icons/application/scalable/apps/keepassxc-monochrome-dark-locked.svg
        share/icons/application/scalable/apps/keepassxc-monochrome-light.svg
        share/icons/application/scalable/apps/keepassxc-monochrome-light-locked.svg
-       share/icons/application/256x256/apps/keepassxc.png
+       share/icons/application/*x*/apps/keepassxc.png
+       share/icons/keewarden-small.svg
        src/gui2/icons/switch-knob-*.svg
 Copyright: 2026, Oleksiy Shatyrko
 License: GPL-2 or GPL-3
