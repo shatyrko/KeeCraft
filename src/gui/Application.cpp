@@ -39,6 +39,10 @@
 #include <QSocketNotifier>
 #include <QStandardPaths>
 #include <QWidget>
+#include <QWindow>
+#ifdef KPXC_WIDGETS_PRIVATE
+#include <private/qwidget_p.h>
+#endif
 
 #include <cmath>
 
@@ -68,6 +72,29 @@ namespace
     constexpr int MaxUnixSocketPathBytes = 96;
     const char BlockSizeProperty[] = "blockSize";
     int g_OriginalFontSize = 0;
+
+    bool isFractional(qreal scale)
+    {
+        return !qFuzzyCompare(scale, std::round(scale));
+    }
+
+    // Qt does not paint what is below an opaque widget. At a fractional scale the edges of the two are between pixels,
+    // so a line that nobody paints can be left there, and the desktop shines through it.
+    void paintBelowOpaqueWidgets(const QWidget* window)
+    {
+#ifdef KPXC_WIDGETS_PRIVATE
+        const auto widgets = window->findChildren<QWidget*>();
+        for (auto* widget : widgets) {
+            auto* internals = QWidgetPrivate::get(widget);
+            // One that covers everything has no edges in the window
+            if (internals->isOpaque && !widget->isWindow() && widget->size() != window->size()) {
+                internals->setOpaque(false);
+            }
+        }
+#else
+        Q_UNUSED(window)
+#endif
+    }
 } // namespace
 
 Application::Application(int& argc, char** argv)
@@ -294,11 +321,19 @@ bool Application::eventFilter(QObject* object, QEvent* event)
     // larger than the painted one, which leaves see-through lines, so paint the whole window instead.
     if (event->type() == QEvent::UpdateRequest && object->isWidgetType()) {
         auto* window = static_cast<QWidget*>(object);
-        const auto scale = window->devicePixelRatioF();
-        if (window->isWindow() && !qFuzzyCompare(scale, std::round(scale))) {
+        if (window->isWindow() && isFractional(window->devicePixelRatioF())) {
+            paintBelowOpaqueWidgets(window);
             window->update();
             // This event already paints it, a second one would never end
             removePostedEvents(window, QEvent::UpdateRequest);
+        }
+    }
+    if ((event->type() == QEvent::Expose || event->type() == QEvent::Paint) && object->isWindowType()
+        && isFractional(static_cast<QWindow*>(object)->devicePixelRatio())) {
+        for (const auto* window : topLevelWidgets()) {
+            if (window->windowHandle() == object) {
+                paintBelowOpaqueWidgets(window);
+            }
         }
     }
     return QApplication::eventFilter(object, event);
