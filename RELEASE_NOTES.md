@@ -1,6 +1,6 @@
 # Release Notes
 
-## Unreleased
+## 2.9.0
 
 - **Glass works in the light theme, too**, and in full screen the desktop still shines through (Umbriel needs `opaque_fullscreen = false`, see `share/umbriel`).
 - **One line goes through everything at the top**: the vault, the search, the new button and the entry, which starts with its icon and its name, right above the fields. Its menu is a round button beside the name, the star one beside "Edit". The top stays the same while editing, and there a click on the icon changes it.
@@ -17,6 +17,7 @@
 - Icons of entries without an empty border, thinner scroll bars, and a round button for new entries.
 - The modern interface is always the default. Classic is only used when it was chosen in the settings.
 - Fixed: cut off letters on some buttons, and lines left behind by a dialog that was moved.
+- Fixed: the round buttons to choose one of several, such as Password and Passphrase in the generator, were cut off at the top and bottom.
 - Fixed: Return now presses the preselected answer of a question. In some, such as deleting for good, that is "Cancel", but it pressed "Yes".
 - Fixed: ticking a box in a secure note removed the custom fields of that note.
 - Fixed: changed tags, "Clone with options" and moving an entry up or down were not saved automatically.
