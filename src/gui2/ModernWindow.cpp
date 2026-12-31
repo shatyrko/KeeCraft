@@ -8789,7 +8789,7 @@ void ModernWindow::updateDetail()
                 histLayout->addLayout(histHeader);
                 auto* histRows = new QWidget(histCard);
                 auto* histRowsLayout = new QVBoxLayout(histRows);
-                histRowsLayout->setContentsMargins(0, 0, 0, 0);
+                histRowsLayout->setContentsMargins(0, 10, 0, 0); // "Clear" is higher than the line it is in
                 histRowsLayout->setSpacing(0);
                 histLayout->addWidget(histRows);
                 histRows->setVisible(m_historyExpanded);
