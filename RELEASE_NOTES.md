@@ -3,9 +3,10 @@
 ## Unreleased
 
 - **Glass works in the light theme, too**, and in full screen the desktop still shines through (Umbriel needs `opaque_fullscreen = false`, see `share/umbriel`).
-- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which has a pill of its own with its menu. The star is a round button beside "Edit".
+- **One line goes through everything at the top**: the vault, the search, the new button and the entry, which has a pill of its own with only its icon and name. Its menu is a round button beside the pill, the star one beside "Edit". While editing the pill stays the same.
 - **Menus have depth.** They cast a soft shadow, also on the menu before them, and fade in.
 - Sections and folders of the sidebar slide open and shut.
+- Notes and other long texts start as a small box that grows while you type, and scroll only when they get long.
 - **The lock shows when the vault is being saved**: it turns into a green disk that fills up, then into a lock again.
 - **Dialogs can be made larger and smaller** at the right and bottom edge. Small questions open inside of the window and look like the other dialogs.
 - "Show Password in Large Type" opens inside of the window. Esc or the cross closes it.

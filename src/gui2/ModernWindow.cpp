@@ -19,6 +19,7 @@
 
 #include "ModernWindow.h"
 #include "Glass.h"
+#include "GrowingTextEdit.h"
 
 #include "AutoTypeQuickDialog.h"
 #include "BarService.h"
@@ -7724,18 +7725,12 @@ void ModernWindow::updateDetail()
         auto* bar = new EntryBar(panel);
         bar->setIcon(entryIcon);
 
-        QStringList metaParts;
-        if (!details.groupName.isEmpty()) {
-            metaParts.append(details.groupName);
-        }
-        if (!details.isTemplateDefinition && !details.templateName.isEmpty()) {
-            metaParts.append(details.templateName);
-        }
-        bar->setTexts(entryDisplayTitle(details), metaParts.join(QStringLiteral(", ")))
-            ->setObjectName(QStringLiteral("viewEntryTitle"));
-        auto* moreButton = iconButton(tr("More"), bar, QStringLiteral("ui-menu"));
-        bar->addButton(moreButton);
+        bar->setTitle(entryDisplayTitle(details))->setObjectName(QStringLiteral("viewEntryTitle"));
         header->addWidget(bar, 1000);
+        header->addSpacing(4);
+        auto* moreButton = iconButton(tr("More"), panel, QStringLiteral("ui-menu"));
+        moreButton->setProperty("role", QStringLiteral("subtleAction")); // A round one beside the pill
+        header->addWidget(moreButton, 0, Qt::AlignVCenter);
         header->addStretch(1);
 
         if (details.isTemplateDefinition) {
@@ -9198,23 +9193,13 @@ void ModernWindow::startNewEntryWithTemplate(const QString& templateId)
         return;
     }
 
-    const auto allGroups = m_session->groups();
-    QString targetGroupName;
-    for (const auto& group : allGroups) {
-        if (group.id == targetGroupId) {
-            targetGroupName = group.name;
-            break;
-        }
-    }
-
     m_totpTimer.stop();
     m_editingEntryId = QUuid();
     m_editingTargetGroupId = targetGroupId;
 
     const auto autoSave = config()->get(Config::AutoSaveAfterEveryChange).toBool();
     auto* editor = new EntryEditorWidget(targetGroupId,
-                                         targetGroupName,
-                                         allGroups,
+                                         m_session->groups(),
                                          m_session->defaultUserName(),
                                          m_session->tags() + ownTags(),
                                          m_session->templates(),
@@ -10658,9 +10643,8 @@ void ModernWindow::createGroupInteractive(const QUuid& parentGroupId)
     iconRow->addStretch();
     form->addRow(label(tr("Icon"), &dlg, QStringLiteral("fieldLabel")), iconRow);
 
-    auto* notesEdit = new QPlainTextEdit(&dlg);
+    auto* notesEdit = new GrowingTextEdit(&dlg);
     notesEdit->setObjectName(QStringLiteral("groupNotesEdit"));
-    notesEdit->setFixedHeight(84);
     form->addRow(label(tr("Notes"), &dlg, QStringLiteral("fieldLabel")), notesEdit);
     layout->addLayout(form);
 
@@ -10810,9 +10794,9 @@ void ModernWindow::editGroupInteractive(const QUuid& groupId)
     iconRow->addStretch();
     generalForm->addRow(label(tr("Icon"), generalTab, QStringLiteral("fieldLabel")), iconRow);
 
-    auto* notesEdit = new QPlainTextEdit(group.notes, generalTab);
+    auto* notesEdit = new GrowingTextEdit(generalTab);
+    notesEdit->setPlainText(group.notes);
     notesEdit->setObjectName(QStringLiteral("groupNotesEdit"));
-    notesEdit->setFixedHeight(72);
     generalForm->addRow(label(tr("Notes"), generalTab, QStringLiteral("fieldLabel")), notesEdit);
 
     auto* expireRow = new QHBoxLayout;

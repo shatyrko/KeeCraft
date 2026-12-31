@@ -37,6 +37,7 @@ class QCheckBox;
 class QComboBox;
 class QDateTimeEdit;
 class QFormLayout;
+class EntryBar;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -82,7 +83,6 @@ public:
                       QWidget* parent = nullptr,
                       const QHash<QString, QString>& initialSecrets = {});
     EntryEditorWidget(const QUuid& targetGroupId,
-                      const QString& targetGroupName,
                       const QList<VaultSession::GroupItem>& groups,
                       const QString& defaultUserName,
                       const QStringList& vaultTags,
@@ -142,8 +142,7 @@ private:
         bool existsOnEntry = false;
     };
 
-    void initUi(const QString& heading,
-                const QString& subtitle,
+    void initUi(const QString& nameless,
                 const QList<VaultSession::Field>& fields,
                 const QList<VaultSession::AttachmentInfo>& attachments,
                 const VaultSession::PasswordStrength& initialStrength,
@@ -238,6 +237,7 @@ private:
     QScrollArea* m_scroll = nullptr;
     NotePanel* m_note = nullptr;
     QWidget* m_header = nullptr;
+    EntryBar* m_bar = nullptr;
     QWidget* m_column = nullptr;
     QWidget* m_noteBar = nullptr;
     QTimer* m_noteTimer = nullptr;

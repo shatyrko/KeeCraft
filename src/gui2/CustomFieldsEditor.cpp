@@ -19,6 +19,8 @@
 
 #include "CustomFieldsEditor.h"
 
+#include "GrowingTextEdit.h"
+
 #include "gui/Icons.h"
 #include "gui2/ModernTheme.h"
 
@@ -199,11 +201,11 @@ namespace
             m_multilineHeader->setVisible(false);
             plainLayout->addWidget(m_multilineHeader);
 
-            m_plain = new QPlainTextEdit(m_plainPage);
+            m_plain = new GrowingTextEdit(m_plainPage);
             m_plain->setObjectName(QStringLiteral("customFieldPlainValue"));
-            m_plain->setMinimumHeight(m_plain->fontMetrics().lineSpacing() * 4 + 12);
             m_plain->setAccessibleName(CustomFieldsEditor::tr("Value"));
-            plainLayout->addWidget(m_plain, 1);
+            plainLayout->addWidget(m_plain);
+            plainLayout->addStretch();
 
             // Page 1: Single-line protected editor with inline Show/Hide toggle
             m_secretSinglePage = new QWidget(m_values);

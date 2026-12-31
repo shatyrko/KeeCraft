@@ -458,6 +458,7 @@ private slots:
     void testDialogsInsideOfTheWindow();
     void testAboutWindow();
     void testSyncWithDevices();
+    void testEntryPillAndGrowingNotes();
     void testNotePage();
     void testNoteTyping();
     void testNoteProtected();
@@ -7896,6 +7897,60 @@ namespace
     }
 } // namespace
 
+void TestModernGui::testEntryPillAndGrowingNotes()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("pill.kdbx")), QStringLiteral("disposable"));
+    QTRY_VERIFY(m_window->findChild<QPushButton*>(QStringLiteral("viewMoreButton")));
+    auto* bar = m_window->findChild<QFrame*>(QStringLiteral("entryBar"));
+    auto* more = m_window->findChild<QPushButton*>(QStringLiteral("viewMoreButton"));
+    QCoreApplication::processEvents();
+    // Only icon and name in the pill, the menu right beside it
+    QCOMPARE(bar->findChildren<QLabel*>().size(), 1);
+    QVERIFY(!bar->isAncestorOf(more));
+    const int gap =
+        more->mapTo(m_window.get(), QPoint(0, 0)).x() - bar->mapTo(m_window.get(), QPoint(bar->width(), 0)).x();
+    QVERIFY2(gap >= 4 && gap <= 16, qPrintable(QString::number(gap)));
+    const auto name = m_window->findChild<QLabel*>(QStringLiteral("viewEntryTitle"))->text();
+    const auto place = bar->mapTo(m_window.get(), QPoint(0, 0));
+    const auto size = bar->size();
+
+    // The same pill while editing, it follows the name
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    QTRY_VERIFY(m_window->findChild<EntryEditorWidget*>());
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    auto* shown = editor->findChild<QLabel*>(QStringLiteral("editorEntryTitle"));
+    auto* title = editor->findChild<QLineEdit*>(QStringLiteral("editorTitle"));
+    QVERIFY(shown && title);
+    QCOMPARE(shown->text(), name);
+    auto* pill = editor->findChild<QFrame*>(QStringLiteral("entryBar"));
+    QTRY_COMPARE(pill->mapTo(m_window.get(), QPoint(0, 0)), place);
+    QCOMPARE(pill->size(), size);
+    title->setText(QStringLiteral("Other"));
+    QCOMPARE(shown->text(), QStringLiteral("Other"));
+    title->clear();
+    QCOMPARE(shown->text(), QStringLiteral("Untitled entry"));
+    title->setText(name);
+
+    // Notes are small when empty, grow with the text and then scroll
+    auto* notes = editor->findChild<QPlainTextEdit*>(QStringLiteral("editorNotes"));
+    QVERIFY(notes);
+    notes->clear();
+    QCoreApplication::processEvents();
+    const int empty = notes->height();
+    const int line = notes->fontMetrics().lineSpacing();
+    QVERIFY2(empty < line * 5, qPrintable(QString::number(empty)));
+    notes->setPlainText(QStringLiteral("a\nb\nc\nd\ne\nf"));
+    QTRY_VERIFY(notes->height() > empty + 2 * line);
+    const int six = notes->height();
+    QCOMPARE(notes->verticalScrollBar()->maximum(), 0);
+    notes->setPlainText(QStringLiteral("word ").repeated(3000));
+    QTRY_VERIFY(notes->height() > six + 6 * line);
+    QVERIFY(notes->height() < six + 9 * line);
+    QVERIFY(notes->verticalScrollBar()->maximum() > 0);
+    notes->clear();
+    QTRY_COMPARE(notes->height(), empty);
+}
+
 void TestModernGui::testNotePage()
 {
     const auto note = QStringLiteral(
@@ -8482,7 +8537,7 @@ void TestModernGui::testVaultBarAndFolderMenu()
     };
     QTRY_VERIFY(m_window->findChild<QWidget*>(QStringLiteral("viewEditButton")));
     QCoreApplication::processEvents();
-    for (const auto* name : {"searchLineEdit", "newEntryButton", "entryBar", "viewEditButton"}) {
+    for (const auto* name : {"searchLineEdit", "newEntryButton", "entryBar", "viewMoreButton", "viewEditButton"}) {
         QVERIFY2(std::abs(middle(QString::fromLatin1(name)) - middle(QStringLiteral("vaultBar"))) <= 1, name);
     }
 

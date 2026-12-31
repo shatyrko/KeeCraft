@@ -33,11 +33,10 @@ namespace
     class EndingLabel final : public QLabel
     {
     public:
-        EndingLabel(const QString& text, const QString& role, QWidget* parent)
+        EndingLabel(const QString& role, QWidget* parent)
             : QLabel(parent)
         {
             setTextFormat(Qt::PlainText);
-            setText(text);
             setProperty("role", role);
             setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         }
@@ -71,11 +70,14 @@ namespace
                              fontMetrics().elidedText(text().simplified(), Qt::ElideRight, width()));
         }
 
-        void resizeEvent(QResizeEvent* event) override
+        bool event(QEvent* event) override
         {
-            QLabel::resizeEvent(event);
-            const auto full = text().simplified();
-            setToolTip(fontMetrics().horizontalAdvance(full) > width() ? ModernTheme::plainToolTip(full) : QString());
+            if (event->type() == QEvent::ToolTip) {
+                const auto full = text().simplified();
+                const bool cut = fontMetrics().horizontalAdvance(full) > width();
+                setToolTip(cut ? ModernTheme::plainToolTip(full) : QString());
+            }
+            return QLabel::event(event);
         }
     };
 } // namespace
@@ -91,11 +93,6 @@ EntryBar::EntryBar(QWidget* parent)
     m_layout->setSpacing(2);
 }
 
-void EntryBar::addButton(QWidget* button)
-{
-    m_layout->addWidget(button, 0, Qt::AlignVCenter);
-}
-
 void EntryBar::setIcon(QWidget* icon)
 {
     if (auto* button = qobject_cast<EntryIconButton*>(icon)) {
@@ -107,18 +104,18 @@ void EntryBar::setIcon(QWidget* icon)
     m_layout->addSpacing(5);
 }
 
-QLabel* EntryBar::setTexts(const QString& title, const QString& subtitle)
+QLabel* EntryBar::setTitle(const QString& title)
 {
-    auto* texts = new QVBoxLayout;
-    texts->setSpacing(0);
-    texts->addStretch();
-    auto* name = new EndingLabel(title, QStringLiteral("paneTitle"), this);
-    texts->addWidget(name);
-    if (!subtitle.isEmpty()) {
-        texts->addWidget(new EndingLabel(subtitle, QStringLiteral("infoText"), this));
+    if (!m_title) {
+        m_title = new EndingLabel(QStringLiteral("paneTitle"), this);
+        m_layout->addWidget(m_title, 1, Qt::AlignVCenter);
+        m_layout->addSpacing(10);
     }
-    texts->addStretch();
-    m_layout->addLayout(texts, 1);
-    m_layout->addSpacing(8);
-    return name;
+    m_title->setText(title);
+    return m_title;
+}
+
+QString EntryBar::title() const
+{
+    return m_title ? m_title->text() : QString();
 }

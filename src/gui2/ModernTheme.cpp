@@ -1214,7 +1214,7 @@ namespace ModernTheme
                 background: transparent;
                 border: none;
             }
-            QPushButton#viewFavoriteButton {
+            QPushButton#viewFavoriteButton, QPushButton#viewMoreButton {
                 border-radius: 15px;
                 padding: 0px;
             }
@@ -1987,7 +1987,7 @@ namespace ModernTheme
             QPushButton[role="iconAction"]:focus {
                 border: 1px solid %5;
             }
-            QPushButton[role="iconAction"]::menu-indicator {
+            QPushButton[role="iconAction"]::menu-indicator, QPushButton#viewMoreButton::menu-indicator {
                 image: none;
                 width: 0px;
             }

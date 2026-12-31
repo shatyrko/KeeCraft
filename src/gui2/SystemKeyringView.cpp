@@ -353,9 +353,7 @@ void SystemKeyringView::updateDetail()
     icon->setAlignment(Qt::AlignCenter);
     icon->setPixmap(kindIcon(m_kind, DetailIconSize));
     bar->setIcon(icon);
-    const bool wifi = item->kind == SystemKeyring::Kind::Wifi;
-    bar->setTexts(item->title, wifi ? tr("Wi-Fi network") : tr("App password"))
-        ->setObjectName(QStringLiteral("keyringItemTitle"));
+    bar->setTitle(item->title)->setObjectName(QStringLiteral("keyringItemTitle"));
     header->addWidget(bar, 1000);
     header->addStretch(1);
     layout->addLayout(header);

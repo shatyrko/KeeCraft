@@ -21,6 +21,7 @@
 #include "EntryBar.h"
 
 #include "EntryIconButton.h"
+#include "GrowingTextEdit.h"
 #include "NotePanel.h"
 
 #include "CustomFieldsEditor.h"
@@ -213,9 +214,7 @@ EntryEditorWidget::EntryEditorWidget(const VaultSession::EntryDetails& details,
 {
     const auto initialTemplateId =
         details.templateId.isNull() ? QString() : Tools::uuidToHex(details.templateId).toUpper();
-    const auto subtitle = details.templateName.isEmpty() ? QString() : tr("Type · %1").arg(details.templateName);
-    initUi(tr("Edit entry"),
-           subtitle,
+    initUi(tr("Untitled entry"),
            details.fields,
            details.attachments,
            details.passwordStrength,
@@ -250,7 +249,6 @@ EntryEditorWidget::EntryEditorWidget(const VaultSession::EntryDetails& details,
 }
 
 EntryEditorWidget::EntryEditorWidget(const QUuid& targetGroupId,
-                                     const QString& targetGroupName,
                                      const QList<VaultSession::GroupItem>& groups,
                                      const QString& defaultUserName,
                                      const QStringList& vaultTags,
@@ -266,15 +264,9 @@ EntryEditorWidget::EntryEditorWidget(const QUuid& targetGroupId,
     const QString effectiveUserName =
         (!initialTemplate || templateIncludesKey(initialTemplate, EntryAttributes::UserNameKey)) ? defaultUserName
                                                                                                  : QString();
-    QString subtitle = targetGroupName.isEmpty() ? QString() : tr("Folder · %1").arg(targetGroupName);
-    if (initialTemplate) {
-        subtitle = subtitle.isEmpty() ? tr("Type · %1").arg(initialTemplate->name)
-                                      : tr("%1 · %2").arg(subtitle, initialTemplate->name);
-    }
     const int initialIconNumber = initialTemplate ? initialTemplate->iconNumber : 0;
     const QUuid initialIconUuid = initialTemplate ? initialTemplate->iconUuid : QUuid();
     initUi(tr("New entry"),
-           subtitle,
            defaultNewFields(effectiveUserName),
            {},
            {},
@@ -307,8 +299,7 @@ EntryEditorWidget::~EntryEditorWidget()
     clearSecrets();
 }
 
-void EntryEditorWidget::initUi(const QString& heading,
-                               const QString& subtitle,
+void EntryEditorWidget::initUi(const QString& nameless,
                                const QList<VaultSession::Field>& fields,
                                const QList<VaultSession::AttachmentInfo>& attachments,
                                const VaultSession::PasswordStrength& initialStrength,
@@ -381,10 +372,10 @@ void EntryEditorWidget::initUi(const QString& heading,
     m_iconButton = new EntryIconButton(EntryIconButton::Badge::Always, headerPanel);
     m_iconButton->setObjectName(QStringLiteral("editorIconButton"));
     m_iconButton->setIcon(QIcon(databaseIcons()->icon(std::max(0, m_iconNumber), IconSize::Large)));
-    auto* bar = new EntryBar(headerPanel);
-    bar->setIcon(m_iconButton);
-    bar->setTexts(heading, subtitle);
-    headerLayout->addWidget(bar, 1000);
+    m_bar = new EntryBar(headerPanel);
+    m_bar->setIcon(m_iconButton);
+    m_bar->setTitle(nameless)->setObjectName(QStringLiteral("editorEntryTitle"));
+    headerLayout->addWidget(m_bar, 1000);
     headerLayout->addStretch(1);
 
     auto* cancelButton = new QPushButton(tr("Cancel"), headerPanel);
@@ -1449,12 +1440,11 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
             controls->addWidget(row.show);
             vbox->addLayout(controls);
 
-            row.text = new QPlainTextEdit(container);
+            row.text = new GrowingTextEdit(container);
             row.text->setPlainText(initialValue);
             if (isNotes) {
                 row.text->setObjectName(QStringLiteral("editorNotes"));
             }
-            row.text->setMinimumHeight(row.text->fontMetrics().lineSpacing() * 5 + 14);
             row.text->setAccessibleName(field.label);
             row.text->setVisible(false);
             vbox->addWidget(row.text);
@@ -1477,12 +1467,11 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
                 markDirty();
             });
         } else {
-            row.text = new QPlainTextEdit(parent);
+            row.text = new GrowingTextEdit(parent);
             row.text->setPlainText(initialValue);
             if (isNotes) {
                 row.text->setObjectName(QStringLiteral("editorNotes"));
             }
-            row.text->setMinimumHeight(row.text->fontMetrics().lineSpacing() * 5 + 14);
             row.text->setAccessibleName(field.label);
             form->addRow(makeLabel(field.label, parent, QStringLiteral("fieldLabel")), row.text);
             connect(row.text, &QPlainTextEdit::textChanged, this, [this, fieldKey] {
@@ -1497,6 +1486,13 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
         if (field.key == EntryAttributes::TitleKey) {
             row.line->setObjectName(QStringLiteral("editorTitle"));
             m_title = row.line;
+            // The pill at the top looks as if the entry was not being edited, and follows the name
+            const auto showName = [this, hidden = field.protectedValue, nameless = m_bar->title()] {
+                const auto name = m_title->text().trimmed();
+                m_bar->setTitle(name.isEmpty() ? nameless : hidden ? tr("Protected") : name);
+            };
+            connect(m_title, &QLineEdit::textChanged, this, showName);
+            showName();
         } else if (field.key == EntryAttributes::UserNameKey) {
             row.line->setObjectName(QStringLiteral("editorUsername"));
             m_userName = row.line;
@@ -1651,10 +1647,9 @@ void EntryEditorWidget::rebuildTemplateFields()
                 controls->addWidget(row.show);
                 vbox->addLayout(controls);
 
-                row.text = new QPlainTextEdit(container);
+                row.text = new GrowingTextEdit(container);
                 row.text->setObjectName(QStringLiteral("editorTemplateField_%1").arg(sf.key));
                 row.text->setPlainText(initialValue);
-                row.text->setMinimumHeight(row.text->fontMetrics().lineSpacing() * 4 + 12);
                 row.text->setAccessibleName(sf.label);
                 row.text->setVisible(!startMasked);
                 vbox->addWidget(row.text);
@@ -1711,10 +1706,9 @@ void EntryEditorWidget::rebuildTemplateFields()
                                                controls);
             }
         } else if (sf.type == VaultSession::FieldType::Multiline || initialValue.contains(QLatin1Char('\n'))) {
-            row.text = new QPlainTextEdit(m_templateFieldsHost);
+            row.text = new GrowingTextEdit(m_templateFieldsHost);
             row.text->setObjectName(QStringLiteral("editorTemplateField_%1").arg(sf.key));
             row.text->setPlainText(initialValue);
-            row.text->setMinimumHeight(row.text->fontMetrics().lineSpacing() * 4 + 12);
             row.text->setAccessibleName(sf.label);
             if (sf.key == QLatin1String("Public Key")) {
                 row.text->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
@@ -2703,10 +2697,9 @@ QWidget* EntryEditorWidget::buildSshKeyPanel(QWidget* parent)
     pasteForm->addRow(makeLabel(tr("Attachment filename"), m_sshPasteDrawer, QStringLiteral("fieldLabel")),
                       m_sshPasteName);
 
-    m_sshPasteEdit = new QPlainTextEdit(m_sshPasteDrawer);
+    m_sshPasteEdit = new GrowingTextEdit(m_sshPasteDrawer);
     m_sshPasteEdit->setObjectName(QStringLiteral("editorSshPasteEdit"));
     m_sshPasteEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_sshPasteEdit->setMinimumHeight(m_sshPasteEdit->fontMetrics().lineSpacing() * 5 + 14);
     m_sshPasteEdit->setPlaceholderText(QStringLiteral("-----BEGIN OPENSSH PRIVATE KEY-----\n..."));
     pasteForm->addRow(makeLabel(tr("Private Key (PEM)"), m_sshPasteDrawer, QStringLiteral("fieldLabel")),
                       m_sshPasteEdit);

@@ -23,7 +23,7 @@
 class QHBoxLayout;
 class QLabel;
 
-// Icon, name and what it is in one pill, like the one of the vault. All of the bars at the top of the window have the
+// Icon and name in one pill, like the one of the vault. All of the bars at the top of the window have the
 // same height and margin, so that one line goes through the middle of everything there.
 class EntryBar final : public QFrame
 {
@@ -33,13 +33,14 @@ public:
 
     explicit EntryBar(QWidget* parent);
 
-    void addButton(QWidget* button);
     void setIcon(QWidget* icon);
     // A name that is too long gets dots, and is shown in full when the pointer is on it
-    QLabel* setTexts(const QString& title, const QString& subtitle);
+    QLabel* setTitle(const QString& title);
+    QString title() const;
 
 private:
     QHBoxLayout* m_layout;
+    QLabel* m_title = nullptr;
 };
 
 #endif // KEEWARDEN_ENTRYBAR_H

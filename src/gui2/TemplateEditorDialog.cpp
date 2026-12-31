@@ -19,6 +19,8 @@
 
 #include "TemplateEditorDialog.h"
 
+#include "GrowingTextEdit.h"
+
 #include "core/EntryAttributes.h"
 #include "core/Tools.h"
 #include "core/Totp.h"
@@ -301,11 +303,11 @@ TemplateEditorDialog::TemplateEditorDialog(VaultSession* session,
     m_nameEdit->setAccessibleName(tr("Type name"));
     metaForm->addRow(makeSectionLabel(tr("Type Name"), metaCard, QStringLiteral("fieldLabel")), m_nameEdit);
 
-    m_notesEdit = new QPlainTextEdit(initialEdit.notes, metaCard);
+    m_notesEdit = new GrowingTextEdit(metaCard);
+    m_notesEdit->setPlainText(initialEdit.notes);
     m_notesEdit->setObjectName(QStringLiteral("templateNotesEdit"));
     m_notesEdit->setPlaceholderText(tr("Optional description or usage notes"));
     m_notesEdit->setAccessibleName(tr("Type notes"));
-    m_notesEdit->setFixedHeight(m_notesEdit->fontMetrics().lineSpacing() * 2 + 18);
     metaForm->addRow(makeSectionLabel(tr("Notes (optional)"), metaCard, QStringLiteral("fieldLabel")), m_notesEdit);
 
     root->addWidget(metaCard);
