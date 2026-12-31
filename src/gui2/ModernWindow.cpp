@@ -143,6 +143,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QProcess>
@@ -393,17 +394,17 @@ namespace
     }
 
     // The time left for a one-time password, drawn as a closing ring
+    // How long the one-time password is valid: a circle as high as its digits, and the seconds beside it
     class CountdownRing final : public QProgressBar
     {
     public:
         explicit CountdownRing(QWidget* parent)
             : QProgressBar(parent)
         {
-            setFixedSize(Size, Size);
             setTextVisible(false);
         }
 
-        // The name of the row, the code and this circle stand on one line
+        // The name of the row, the code, the circle and the seconds stand on one line
         void standOnLineWith(QLabel* name, QLabel* code)
         {
             m_name = name;
@@ -422,48 +423,48 @@ namespace
             m_name->ensurePolished();
             m_code->ensurePolished();
             // From the top of the row to the line
-            constexpr int Above = 3; // Room to the divider
-            constexpr int own = Size - 1; // The lower edge of the circle
             const int nameAscent = m_name->fontMetrics().ascent();
             const int codeAscent = m_code->fontMetrics().ascent();
-            const int line = std::max({nameAscent, codeAscent, own}) + Above;
-            m_name->setContentsMargins(0, line - nameAscent, 12, 0);
-            m_code->setContentsMargins(0, line - codeAscent, 0, 0);
-            m_lower = line - own;
-            setProperty("line", line);
-            setFixedSize(Size, Size + m_lower);
+            m_line = std::max(6 + nameAscent, codeAscent);
+            m_name->setContentsMargins(0, m_line - nameAscent, 12, 0);
+            m_code->setContentsMargins(0, m_line - codeAscent, 0, 0);
+            QPainterPath digit; // The metrics of the font are rounded up
+            digit.addText(0, 0, m_code->font(), QStringLiteral("0"));
+            m_size = digit.boundingRect().height();
+            m_below = digit.boundingRect().bottom();
+            setProperty("line", m_line);
+            const QFontMetrics seconds(m_name->font());
+            setFixedSize(qCeil(m_size) + Gap + seconds.horizontalAdvance(QStringLiteral("000")),
+                         m_line + seconds.descent());
         }
 
         void paintEvent(QPaintEvent*) override
         {
+            if (!m_name) {
+                return;
+            }
             const auto c = ModernTheme::colors(QApplication::palette());
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing);
-            const QRectF area(0, m_lower, Size, Size);
-            const auto circle = area.adjusted(2, 2, -2, -2);
+            const auto circle = QRectF(0, m_line + m_below - m_size, m_size, m_size).adjusted(1, 1, -1, -1);
             const auto color = value() <= 5 ? c.dangerText : c.accentIcon();
             painter.setPen(QPen(c.cardBorder, 2));
             painter.drawEllipse(circle);
             painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
             painter.drawArc(circle, 90 * 16, qRound(360.0 * 16 * value() / std::max(1, maximum())));
-            painter.setFont(numbers());
-            painter.setPen(c.labelText);
-            painter.drawText(area, Qt::AlignCenter, QString::number(value()));
+            painter.setFont(m_name->font());
+            painter.setPen(value() <= 5 ? c.dangerText : c.labelText);
+            painter.drawText(QPointF(m_size + Gap, m_line), QString::number(value()));
         }
 
     private:
-        static constexpr int Size = 26;
-
-        QFont numbers() const
-        {
-            auto small = font();
-            small.setPointSizeF(7.5);
-            return small;
-        }
+        static constexpr int Gap = 7;
 
         QPointer<QLabel> m_name;
         QPointer<QLabel> m_code;
-        int m_lower = 0;
+        qreal m_size = 0;
+        qreal m_below = 0; // Round digits reach a little below the line
+        int m_line = 0;
     };
 
     QFrame* makeDivider(QWidget* parent)
@@ -8314,17 +8315,12 @@ void ModernWindow::updateDetail()
                 totpRow->addWidget(m_totpProgress, 0, Qt::AlignTop);
                 ring->standOnLineWith(qobject_cast<QLabel*>(totpRow->itemAt(0)->widget()), m_totpCodeLabel);
                 totpRow->addStretch(1);
-                auto* buttons = new QHBoxLayout; // At the height of the digits
-                buttons->setContentsMargins(0, 6, 0, 0);
-                buttons->setSpacing(totpRow->spacing());
-                totpRow->addLayout(buttons);
-                totpRow->setAlignment(buttons, Qt::AlignTop);
                 if (config()->get(Config::Security_HideTotpPreviewPanel).toBool()) {
                     m_totpCodeLabel->setProperty("concealed", true);
                     auto* reveal = iconButton(tr("Reveal one-time password"), card, QStringLiteral("password-show-on"));
                     reveal->setObjectName(QStringLiteral("viewTotpReveal"));
                     reveal->setCheckable(true);
-                    buttons->addWidget(reveal);
+                    totpRow->addWidget(reveal);
                     connect(reveal, &QPushButton::toggled, this, [this, reveal](bool show) {
                         reveal->setIcon(icons()->icon(show ? QStringLiteral("password-show-off")
                                                            : QStringLiteral("password-show-on")));
@@ -8334,8 +8330,8 @@ void ModernWindow::updateDetail()
                         }
                     });
                 }
-                buttons->addWidget(qrTotp);
-                buttons->addWidget(copyTotp);
+                totpRow->addWidget(qrTotp);
+                totpRow->addWidget(copyTotp);
                 connect(qrTotp, &QPushButton::clicked, this, [this, id] { showTotpQrDialog(id); });
                 connect(copyTotp, &QPushButton::clicked, this, [this, id] {
                     if (m_session->isUnlocked() && !m_session->isBusy()) {
