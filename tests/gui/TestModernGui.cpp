@@ -462,6 +462,7 @@ private slots:
     void testSyncWithDevices();
     void testEntryTopAndGrowingNotes();
     void testQuestionLinesUp();
+    void testRadioButtonsAreRound();
     void testNotePage();
     void testNoteTyping();
     void testNoteProtected();
@@ -7900,6 +7901,45 @@ namespace
         }
     }
 } // namespace
+
+void TestModernGui::testRadioButtonsAreRound()
+{
+    m_window->findChild<QPushButton*>(QStringLiteral("generatorButton"))->click();
+    QTRY_VERIFY(m_window->findChild<QRadioButton*>(QStringLiteral("generatorPassphraseMode")));
+    auto* second = m_window->findChild<QRadioButton*>(QStringLiteral("generatorPassphraseMode"));
+    QTRY_VERIFY(second->isVisible());
+    // How many pixels of each row and column of the button differ from the background
+    const auto shape = [&](bool checked) {
+        second->setChecked(checked);
+        if (!checked) {
+            for (auto* other : second->parentWidget()->findChildren<QRadioButton*>()) {
+                if (other != second) {
+                    other->setChecked(true);
+                }
+            }
+        }
+        const auto image =
+            second->grab().toImage().copy(0, 0, qRound(18 * second->devicePixelRatioF()), second->grab().height());
+        const auto empty = image.pixel(0, 0);
+        QRect found;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixel(x, y) != empty) {
+                    found |= QRect(x, y, 1, 1);
+                }
+            }
+        }
+        return std::make_pair(found, image.rect());
+    };
+    for (const bool checked : {true, false}) {
+        const auto [found, room] = shape(checked);
+        QVERIFY(std::abs(found.width() - found.height()) <= 1);
+        QVERIFY(found.width() >= 16);
+        // Not cut off
+        QVERIFY(found.top() > room.top() && found.bottom() < room.bottom());
+    }
+    QCOMPARE(shape(true).first, shape(false).first);
+}
 
 void TestModernGui::testQuestionLinesUp()
 {

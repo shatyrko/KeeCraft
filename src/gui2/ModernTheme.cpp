@@ -47,6 +47,7 @@
 #include <QPixmapCache>
 #include <QPointer>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QRegularExpression>
 #include <QStyle>
 #include <QStyleOptionButton>
@@ -336,6 +337,51 @@ namespace
         painter.drawPixmap(0, 0, shadow);
     }
 
+    QColor blend(const QColor& a, const QColor& b, qreal weightA);
+
+    // Round and of the same size in both states, which borders of a style sheet are not
+    void paintRadio(const QRadioButton* button)
+    {
+        const auto c = ModernTheme::colors(QApplication::palette());
+        QStyleOptionButton option;
+        option.initFrom(button);
+        option.text = button->text();
+        option.icon = button->icon();
+        option.iconSize = button->iconSize();
+        const auto text = button->isEnabled() ? c.primaryText : blend(c.primaryText, c.cardBg, c.dark ? 0.58 : 0.50);
+        option.palette.setColor(QPalette::WindowText, text);
+        option.palette.setColor(QPalette::ButtonText, text);
+        const auto place = button->style()->subElementRect(QStyle::SE_RadioButtonIndicator, &option, button);
+        QPainter painter(const_cast<QRadioButton*>(button));
+        auto label = option;
+        label.rect = button->style()->subElementRect(QStyle::SE_RadioButtonContents, &option, button);
+        button->style()->drawControl(QStyle::CE_RadioButtonLabel, &label, &painter, button);
+
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setOpacity(button->isEnabled() ? 1.0 : 0.5);
+        QRectF circle(0, 0, 16, 16);
+        circle.moveCenter(QRectF(place).center());
+        // Everything stays inside of the circle, there is no room around it
+        const bool focused = button->hasFocus() && button->window()->testAttribute(Qt::WA_KeyboardFocusChange);
+        const bool lit = button->isEnabled() && (button->underMouse() || focused);
+        if (button->isChecked()) {
+            if (focused) {
+                painter.setPen(QPen(c.linkText, 1.5));
+                painter.drawEllipse(circle.adjusted(0.75, 0.75, -0.75, -0.75));
+                circle.adjust(2.5, 2.5, -2.5, -2.5);
+            }
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(c.accent);
+            painter.drawEllipse(circle);
+            painter.setBrush(c.accentText);
+            painter.drawEllipse(circle.center(), 3, 3);
+        } else {
+            painter.setPen(QPen(lit ? c.accent : blend(c.primaryText, c.cardBg, c.dark ? 0.38 : 0.34), 1));
+            painter.setBrush(c.paneBg);
+            painter.drawEllipse(circle.adjusted(0.5, 0.5, -0.5, -0.5));
+        }
+    }
+
     class MenuPolish : public QObject
     {
     public:
@@ -359,6 +405,12 @@ namespace
                 const auto* window = static_cast<QWidget*>(object)->window();
                 if (window != object && window != m_rendered && window->property(PictureKey).isValid()) {
                     return true; // Already in the picture that fades in
+                }
+            }
+            if (event->type() == QEvent::Paint) {
+                if (const auto* radio = qobject_cast<QRadioButton*>(object)) {
+                    paintRadio(radio);
+                    return true;
                 }
             }
             if (event->type() == QEvent::Paint && isMenu(object)) {
@@ -1429,32 +1481,11 @@ namespace ModernTheme
             QRadioButton:disabled {
                 color: %9;
             }
-            QRadioButton::indicator {
-                width: 16px;
-                height: 16px;
-                border: 1px solid %5;
-                border-radius: 8px;
-                background: %6;
-            }
-            QRadioButton::indicator:hover {
-                border: 1px solid %7;
-            }
-            QRadioButton::indicator:checked {
-                width: 6px;
-                height: 6px;
-                border: 5px solid %7;
-                border-radius: 8px;
-                background: %10;
-            }
-            QRadioButton::indicator:checked:disabled {
-                width: 6px;
-                height: 6px;
-                border: 5px solid %4;
-                background: %11;
-            }
-            QRadioButton::indicator:unchecked:disabled {
-                background: %11;
-                border: 1px solid %4;
+            QRadioButton::indicator { /* Painted by paintRadio */
+                width: 18px;
+                height: 18px;
+                border: none;
+                background: transparent;
             }
             QPushButton[hasMenu="true"] {
                 padding-right: 22px;
