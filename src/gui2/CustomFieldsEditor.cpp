@@ -19,42 +19,30 @@
 
 #include "CustomFieldsEditor.h"
 
+#include "EntryControls.h"
 #include "GrowingTextEdit.h"
+#include "Popups.h"
 
 #include "gui/Icons.h"
 #include "gui2/ModernTheme.h"
 
 #include <QApplication>
-#include <QCheckBox>
 #include <QFontDatabase>
 #include <QFontMetrics>
-#include <QFormLayout>
-#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
-#include <QPainter>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStackedWidget>
-#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 #include <algorithm>
 
 namespace
 {
-    QColor blendColor(const QColor& a, const QColor& b, qreal weightA)
-    {
-        const qreal t = std::clamp(weightA, 0.0, 1.0);
-        return QColor::fromRgbF(a.redF() * t + b.redF() * (1.0 - t),
-                                a.greenF() * t + b.greenF() * (1.0 - t),
-                                a.blueF() * t + b.blueF() * (1.0 - t),
-                                a.alphaF() * t + b.alphaF() * (1.0 - t));
-    }
-
     QLabel* makeLabel(const QString& text, QWidget* parent, const QString& role = {})
     {
         auto* widget = new QLabel(text, parent);
@@ -99,56 +87,7 @@ namespace
         return CustomFieldsEditor::tr("•••••••• (%n line(s))", "", lines);
     }
 
-    class CustomFieldListDelegate final : public QStyledItemDelegate
-    {
-    public:
-        explicit CustomFieldListDelegate(QObject* parent = nullptr)
-            : QStyledItemDelegate(parent)
-        {
-        }
-
-        void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
-        {
-            painter->save();
-            painter->setRenderHint(QPainter::Antialiasing, true);
-
-            const auto c = ModernTheme::colors(QApplication::palette());
-            const bool selected = option.state.testFlag(QStyle::State_Selected);
-            const bool hovered = option.state.testFlag(QStyle::State_MouseOver);
-            const QRect pillRect = option.rect.adjusted(2, 1, -2, -1);
-
-            if (selected) {
-                const auto fill =
-                    option.state.testFlag(QStyle::State_Active) ? c.accent : blendColor(c.accent, c.paneBg, 0.72);
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(fill);
-                painter->drawRoundedRect(pillRect, ModernTheme::RadiusControl, ModernTheme::RadiusControl);
-            } else if (hovered) {
-                painter->setPen(Qt::NoPen);
-                painter->setBrush(c.hoverBg);
-                painter->drawRoundedRect(pillRect, ModernTheme::RadiusControl, ModernTheme::RadiusControl);
-            }
-
-            const QRect textRect = pillRect.adjusted(8, 0, -8, 0);
-            auto textFont = option.font;
-            if (selected) {
-                textFont.setWeight(QFont::DemiBold);
-            }
-            painter->setFont(textFont);
-            painter->setPen(selected ? c.accentText : c.primaryText);
-            const auto elided = QFontMetrics(textFont).elidedText(
-                index.data(Qt::DisplayRole).toString(), Qt::ElideRight, std::max(0, textRect.width()));
-            painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, elided);
-
-            painter->restore();
-        }
-
-        QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& /*index*/) const override
-        {
-            return QSize(option.rect.width(), std::max(30, option.fontMetrics.height() + 12));
-        }
-    };
-
+    // Name, value and what can be done with them, in one line
     class FieldForm : public QWidget
     {
     public:
@@ -156,26 +95,40 @@ namespace
             : QWidget(parent)
             , m_originalKey(field ? std::optional<QString>(field->key) : std::nullopt)
         {
-            auto* form = new QFormLayout(this);
-            form->setContentsMargins(6, 0, 0, 0);
-            form->setRowWrapPolicy(QFormLayout::WrapAllRows);
-            form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-            form->setVerticalSpacing(8);
+            setObjectName(QStringLiteral("customFieldRow"));
+            auto* row = new QHBoxLayout(this);
+            row->setContentsMargins(0, 0, 0, 0);
+            row->setSpacing(6);
 
             m_name = new QLineEdit(field ? field->key : QString(), this);
             m_name->setObjectName(QStringLiteral("customFieldName"));
+            m_name->setPlaceholderText(CustomFieldsEditor::tr("Name"));
+            m_name->setAccessibleName(CustomFieldsEditor::tr("Name"));
             m_name->setReadOnly(field && !field->canRename);
-            form->addRow(makeLabel(CustomFieldsEditor::tr("Name"), this, QStringLiteral("fieldLabel")), m_name);
             if (m_name->isReadOnly()) {
-                form->addRow(makeLabel(
-                    CustomFieldsEditor::tr("The type defines this field name."), this, QStringLiteral("infoText")));
+                m_name->setToolTip(CustomFieldsEditor::tr("The type defines this field name."));
             }
+            row->addWidget(m_name, 2, Qt::AlignTop);
 
             const bool isProtected = field && field->protectedValue;
-            m_protect = new QCheckBox(CustomFieldsEditor::tr("&Protect value"), this);
+            m_protect = new QPushButton(this);
             m_protect->setObjectName(QStringLiteral("customFieldProtect"));
+            m_protect->setProperty("role", QStringLiteral("iconAction"));
+            m_protect->setCheckable(true);
+            m_protect->setAutoDefault(false);
+            m_protect->setFixedSize(30, 30);
+            m_protect->setIconSize(QSize(17, 17));
             m_protect->setChecked(isProtected);
-            form->addRow(m_protect);
+            const auto showProtection = [this] {
+                const bool hidden = m_protect->isChecked();
+                m_protect->setIcon(icons()->icon(hidden ? QStringLiteral("lock") : QStringLiteral("lock-open")));
+                const auto tip = hidden ? CustomFieldsEditor::tr("Hidden like a password. Click to show it openly.")
+                                        : CustomFieldsEditor::tr("Hide the value like a password");
+                m_protect->setToolTip(tip);
+                m_protect->setAccessibleName(tip);
+            };
+            showProtection();
+            connect(m_protect, &QPushButton::toggled, this, showProtection);
 
             m_values = new QStackedWidget(this);
 
@@ -201,9 +154,11 @@ namespace
             m_multilineHeader->setVisible(false);
             plainLayout->addWidget(m_multilineHeader);
 
-            m_plain = new GrowingTextEdit(m_plainPage);
+            m_plain = new GrowingTextEdit(m_plainPage, 1);
             m_plain->setObjectName(QStringLiteral("customFieldPlainValue"));
             m_plain->setAccessibleName(CustomFieldsEditor::tr("Value"));
+            m_plain->setPlaceholderText(CustomFieldsEditor::tr("Value"));
+            m_plain->setTabChangesFocus(true);
             plainLayout->addWidget(m_plain);
             plainLayout->addStretch();
 
@@ -225,7 +180,8 @@ namespace
             m_secret->setAccessibleName(CustomFieldsEditor::tr("Protected value"));
             secretRow->addWidget(m_secret, 1);
 
-            m_showSecret = new QPushButton(CustomFieldsEditor::tr("Show"), m_secretSinglePage);
+            m_showSecret =
+                new SteadyButton({CustomFieldsEditor::tr("Show"), CustomFieldsEditor::tr("Hide")}, m_secretSinglePage);
             m_showSecret->setObjectName(QStringLiteral("customFieldShowSecret"));
             m_showSecret->setProperty("role", QStringLiteral("subtleAction"));
             m_showSecret->setCheckable(true);
@@ -247,7 +203,8 @@ namespace
             m_multilineMaskLabel = makeLabel({}, m_secretMultilineHiddenPage, QStringLiteral("infoText"));
             multiHiddenRow->addWidget(m_multilineMaskLabel, 1);
 
-            m_showMultilineSecret = new QPushButton(CustomFieldsEditor::tr("Show"), m_secretMultilineHiddenPage);
+            m_showMultilineSecret = new SteadyButton({CustomFieldsEditor::tr("Show"), CustomFieldsEditor::tr("Hide")},
+                                                     m_secretMultilineHiddenPage);
             m_showMultilineSecret->setObjectName(QStringLiteral("customFieldShowMultilineSecret"));
             m_showMultilineSecret->setProperty("role", QStringLiteral("subtleAction"));
             m_showMultilineSecret->setAccessibleName(CustomFieldsEditor::tr("Show protected value"));
@@ -278,8 +235,49 @@ namespace
                 m_values->setCurrentWidget(m_secretMultilineHiddenPage);
             }
 
-            form->addRow(makeLabel(CustomFieldsEditor::tr("Value"), this, QStringLiteral("fieldLabel")), m_values);
-            form->setFormAlignment(Qt::AlignTop);
+            row->addWidget(m_values, 3, Qt::AlignTop);
+            row->addWidget(m_protect, 0, Qt::AlignTop);
+
+            auto* menu = new QMenu(this);
+            m_up = menu->addAction(icons()->icon(QStringLiteral("move-up")), CustomFieldsEditor::tr("Move up"));
+            m_down = menu->addAction(icons()->icon(QStringLiteral("move-down")), CustomFieldsEditor::tr("Move down"));
+            menu->addSeparator();
+            m_remove = menu->addAction(icons()->icon(QStringLiteral("trash")), CustomFieldsEditor::tr("Remove"));
+            m_remove->setObjectName(QStringLiteral("customFieldRemove"));
+            auto* more = new QPushButton(this);
+            more->setObjectName(QStringLiteral("customFieldMore"));
+            more->setProperty("role", QStringLiteral("iconAction"));
+            more->setAutoDefault(false);
+            more->setFixedSize(30, 30);
+            more->setIconSize(QSize(17, 17));
+            more->setIcon(icons()->icon(QStringLiteral("ui-menu")));
+            more->setToolTip(CustomFieldsEditor::tr("More"));
+            more->setAccessibleName(CustomFieldsEditor::tr("More"));
+            more->setMenu(menu);
+            Popups::endWithButton(menu);
+            row->addWidget(more, 0, Qt::AlignTop);
+            // The keyboard goes from left to right
+            QWidget* previous = m_name;
+            for (QWidget* next : std::initializer_list<QWidget*>{
+                     m_hideMultilineSecret, m_plain, m_secret, m_showSecret, m_showMultilineSecret, m_protect, more}) {
+                setTabOrder(previous, next);
+                previous = next;
+            }
+
+            // The hidden pages take no room
+            const auto fitPages = [this] {
+                for (int i = 0; i < m_values->count(); ++i) {
+                    const bool shown = i == m_values->currentIndex();
+                    m_values->widget(i)->setSizePolicy(QSizePolicy::Preferred,
+                                                       shown ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+                }
+                m_values->updateGeometry();
+                if (isVisible()) {
+                    settleLayouts();
+                }
+            };
+            fitPages();
+            connect(m_values, &QStackedWidget::currentChanged, this, fitPages);
 
             connect(m_showSecret, &QPushButton::toggled, this, [this](bool show) {
                 m_secret->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
@@ -298,7 +296,7 @@ namespace
                 m_values->setCurrentWidget(m_secretMultilineHiddenPage);
             });
 
-            connect(m_protect, &QCheckBox::toggled, this, [this](bool protect) {
+            connect(m_protect, &QPushButton::toggled, this, [this](bool protect) {
                 const QSignalBlocker blockPlain(m_plain);
                 const QSignalBlocker blockSecret(m_secret);
                 const QSignalBlocker blockShow(m_showSecret);
@@ -347,9 +345,24 @@ namespace
             return m_name;
         }
 
-        QCheckBox* protectCheckBox() const
+        QPushButton* protectButton() const
         {
             return m_protect;
+        }
+
+        QAction* upAction() const
+        {
+            return m_up;
+        }
+
+        QAction* downAction() const
+        {
+            return m_down;
+        }
+
+        QAction* removeAction() const
+        {
+            return m_remove;
         }
 
         QPlainTextEdit* plainEditor() const
@@ -379,6 +392,19 @@ namespace
             m_valueEdited = false;
         }
 
+    protected:
+        // All fields of a line are as high as a value of one line
+        void showEvent(QShowEvent* event) override
+        {
+            QWidget::showEvent(event);
+            const QFontMetrics metrics(m_plain->font());
+            const int around = m_plain->height() - m_plain->viewport()->height();
+            const int height = metrics.lineSpacing() + 3 + std::max(around, 10);
+            m_name->setFixedHeight(height);
+            m_secret->setFixedHeight(height);
+        }
+
+    public:
         VaultSession::CustomFieldEdit edit() const
         {
             VaultSession::CustomFieldEdit draft;
@@ -405,7 +431,10 @@ namespace
         bool m_multilineSecret = false;
         bool m_valueEdited = false;
         QLineEdit* m_name = nullptr;
-        QCheckBox* m_protect = nullptr;
+        QPushButton* m_protect = nullptr;
+        QAction* m_up = nullptr;
+        QAction* m_down = nullptr;
+        QAction* m_remove = nullptr;
         QStackedWidget* m_values = nullptr;
         QWidget* m_plainPage = nullptr;
         QWidget* m_multilineHeader = nullptr;
@@ -418,11 +447,6 @@ namespace
         QLabel* m_multilineMaskLabel = nullptr;
         QPushButton* m_showMultilineSecret = nullptr;
     };
-
-    FieldForm* fieldForm(const QListWidgetItem* item)
-    {
-        return static_cast<FieldForm*>(item->data(Qt::UserRole).value<QWidget*>());
-    }
 } // namespace
 
 CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
@@ -432,75 +456,28 @@ CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
 {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    m_hint = makeLabel(tr("For anything else that belongs to this entry, for example a PIN, a security question or a "
-                          "customer number."),
-                       this,
-                       QStringLiteral("infoText"));
+    layout->setSpacing(8);
+    m_hint = makeLabel({}, this, QStringLiteral("infoText"));
     m_hint->setObjectName(QStringLiteral("customFieldsHint"));
     layout->addWidget(m_hint);
-    auto* controls = new QHBoxLayout;
+    m_body = new QWidget(this);
+    m_body->setObjectName(QStringLiteral("customFieldsList"));
+    m_rows = new QVBoxLayout(m_body);
+    m_rows->setContentsMargins(0, 0, 0, 0);
+    m_rows->setSpacing(6);
+    layout->addWidget(m_body);
     auto* add = new QPushButton(tr("Add field"), this);
     add->setObjectName(QStringLiteral("customFieldAdd"));
     add->setProperty("role", QStringLiteral("subtleAction"));
-    m_remove = new QPushButton(tr("Remove"), this);
-    m_remove->setProperty("role", QStringLiteral("subtleAction"));
-    m_remove->setObjectName(QStringLiteral("customFieldRemove"));
-    m_up = new QPushButton(tr("Move up"), this);
-    m_up->setProperty("role", QStringLiteral("subtleAction"));
-    m_down = new QPushButton(tr("Move down"), this);
-    m_down->setProperty("role", QStringLiteral("subtleAction"));
-    controls->addWidget(add);
-    controls->addWidget(m_remove);
-    controls->addStretch();
-    controls->addWidget(m_up);
-    controls->addWidget(m_down);
-    layout->addLayout(controls);
-
-    m_body = new QWidget(this);
-    m_body->setMinimumHeight(240);
-    auto* body = new QHBoxLayout(m_body);
-    body->setContentsMargins(0, 0, 0, 0);
-    auto* listFrame = new QFrame(m_body);
-    listFrame->setObjectName(QStringLiteral("customFieldsListFrame"));
-    listFrame->setMinimumWidth(160);
-    listFrame->setMaximumWidth(230);
-    auto* listFrameLayout = new QVBoxLayout(listFrame);
-    listFrameLayout->setContentsMargins(4, 4, 4, 4);
-    listFrameLayout->setSpacing(0);
-
-    m_fields = new QListWidget(listFrame);
-    m_fields->setObjectName(QStringLiteral("customFieldsList"));
-    m_fields->setFrameShape(QFrame::NoFrame);
-    m_fields->viewport()->setAutoFillBackground(false);
-    m_fields->setItemDelegate(new CustomFieldListDelegate(m_fields));
-    m_fields->setUniformItemSizes(true);
-    m_fields->setSpacing(2);
-    m_fields->setMouseTracking(true);
-    m_fields->viewport()->setMouseTracking(true);
-    m_fields->setTextElideMode(Qt::ElideRight);
-    m_fields->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_fields->setAccessibleName(tr("Custom fields"));
-    listFrameLayout->addWidget(m_fields);
-    setFocusProxy(m_fields);
-    body->addWidget(listFrame, 2);
-    m_forms = new QStackedWidget(m_body);
-    m_forms->addWidget(new QWidget(m_forms)); // Shown for a moment while nothing is selected
-    body->addWidget(m_forms, 3);
-    layout->addWidget(m_body, 1);
+    layout->addWidget(add, 0, Qt::AlignLeft);
 
     for (const auto& field : fields) {
         if (field.custom) {
             appendField(&field, field.protectedValue ? initialSecrets.value(field.key) : QString());
         }
     }
-
     connect(add, &QPushButton::clicked, this, [this] { appendField(); });
-    connect(m_remove, &QPushButton::clicked, this, &CustomFieldsEditor::removeField);
-    connect(m_up, &QPushButton::clicked, this, [this] { moveField(-1); });
-    connect(m_down, &QPushButton::clicked, this, [this] { moveField(1); });
-    connect(m_fields, &QListWidget::currentItemChanged, this, &CustomFieldsEditor::updateSelection);
-    m_fields->setCurrentRow(0);
-    updateSelection();
+    updateRows();
 }
 
 CustomFieldsEditor::~CustomFieldsEditor()
@@ -510,72 +487,66 @@ CustomFieldsEditor::~CustomFieldsEditor()
 
 void CustomFieldsEditor::appendField(const VaultSession::Field* field, const QString& initialSecretValue)
 {
-    const auto untitled = tr("Unnamed field");
-    auto* form = new FieldForm(field, initialSecretValue, m_forms);
-    m_forms->addWidget(form);
-    const QString displayText = field && !field->label.isEmpty() ? field->label : untitled;
-    auto* item = new QListWidgetItem(displayText, m_fields);
-    item->setToolTip(ModernTheme::plainToolTip(displayText));
-    item->setData(Qt::UserRole, QVariant::fromValue(static_cast<QWidget*>(form)));
-    connect(form->nameEditor(), &QLineEdit::textEdited, form, [this, item, untitled](const QString& name) {
-        const QString nextLabel = name.trimmed().isEmpty() ? untitled : name;
-        item->setText(nextLabel);
-        item->setToolTip(ModernTheme::plainToolTip(nextLabel));
-        markDirty();
-    });
-    connect(form->protectCheckBox(), &QCheckBox::toggled, this, [this] { markDirty(); });
+    auto* form = new FieldForm(field, initialSecretValue, m_body);
+    m_forms.append(form);
+    m_rows->addWidget(form);
+    connect(form->nameEditor(), &QLineEdit::textEdited, this, [this] { markDirty(); });
+    connect(form->protectButton(), &QPushButton::toggled, this, [this] { markDirty(); });
     connect(form->plainEditor(), &QPlainTextEdit::textChanged, this, [this] { markDirty(); });
     connect(form->secretEditor(), &QLineEdit::textChanged, this, [this] { markDirty(); });
+    connect(form->upAction(), &QAction::triggered, this, [this, form] { moveField(form, -1); });
+    connect(form->downAction(), &QAction::triggered, this, [this, form] { moveField(form, 1); });
+    connect(form->removeAction(), &QAction::triggered, this, [this, form] { removeField(form); });
     if (!field) {
-        m_fields->setCurrentItem(item);
-        updateSelection();
+        m_body->show();
+        form->show(); // A layout would show it later, after the first picture
+        updateRows();
         form->nameEditor()->setFocus();
         markDirty();
     }
 }
 
-void CustomFieldsEditor::removeField()
+void CustomFieldsEditor::removeField(QWidget* form)
 {
-    const auto row = m_fields->currentRow();
-    if (row < 0) {
-        return;
-    }
-    auto* item = m_fields->takeItem(row);
-    delete fieldForm(item);
-    delete item;
+    m_forms.removeOne(form);
+    m_rows->removeWidget(form);
+    form->hide();
+    static_cast<FieldForm*>(form)->clearSecrets();
+    form->deleteLater(); // Its own menu is still being used
     markDirty();
-    updateSelection();
+    updateRows();
 }
 
-void CustomFieldsEditor::moveField(int offset)
+void CustomFieldsEditor::moveField(QWidget* form, int offset)
 {
-    const auto row = m_fields->currentRow();
+    const auto row = m_forms.indexOf(form);
     const auto destination = row + offset;
-    if (row < 0 || destination < 0 || destination >= m_fields->count()) {
+    if (row < 0 || destination < 0 || destination >= m_forms.size()) {
         return;
     }
-    auto* item = m_fields->takeItem(row);
-    m_fields->insertItem(destination, item);
-    m_fields->setCurrentItem(item);
+    m_forms.move(row, destination);
+    m_rows->removeWidget(form);
+    m_rows->insertWidget(static_cast<int>(destination), form);
     m_orderChanged = true;
     markDirty();
-    updateSelection();
+    updateRows();
 }
 
-void CustomFieldsEditor::updateSelection()
+void CustomFieldsEditor::updateRows()
 {
-    const auto* item = m_fields->currentItem();
-    const auto row = m_fields->currentRow();
-    const bool any = m_fields->count() > 0;
-    m_hint->setVisible(!any);
+    const bool any = !m_forms.isEmpty();
+    m_hint->setText(any ? tr("They are saved together with the entry.")
+                        : tr("For anything else that belongs to this entry, for example a PIN, a security question or "
+                             "a customer number."));
     m_body->setVisible(any);
-    m_remove->setVisible(any);
-    m_up->setVisible(m_fields->count() > 1);
-    m_down->setVisible(m_fields->count() > 1);
-    m_remove->setEnabled(item);
-    m_up->setEnabled(row > 0);
-    m_down->setEnabled(item && row + 1 < m_fields->count());
-    m_forms->setCurrentWidget(item ? fieldForm(item) : m_forms->widget(0));
+    for (int i = 0; i < m_forms.size(); ++i) {
+        auto* form = static_cast<FieldForm*>(m_forms.at(i));
+        form->upAction()->setEnabled(i > 0);
+        form->downAction()->setEnabled(i + 1 < m_forms.size());
+    }
+    if (isVisible()) {
+        settleLayouts();
+    }
 }
 
 void CustomFieldsEditor::markDirty()
@@ -587,8 +558,8 @@ void CustomFieldsEditor::markDirty()
 QList<VaultSession::CustomFieldEdit> CustomFieldsEditor::edits() const
 {
     QList<VaultSession::CustomFieldEdit> result;
-    for (int row = 0; row < m_fields->count(); ++row) {
-        result.append(fieldForm(m_fields->item(row))->edit());
+    for (auto* form : m_forms) {
+        result.append(static_cast<FieldForm*>(form)->edit());
     }
     return result;
 }
@@ -605,7 +576,7 @@ bool CustomFieldsEditor::isDirty() const
 
 void CustomFieldsEditor::clearSecrets()
 {
-    for (int row = 0; row < m_fields->count(); ++row) {
-        fieldForm(m_fields->item(row))->clearSecrets();
+    for (auto* form : m_forms) {
+        static_cast<FieldForm*>(form)->clearSecrets();
     }
 }

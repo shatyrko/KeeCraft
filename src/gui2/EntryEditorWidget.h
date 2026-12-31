@@ -30,17 +30,19 @@
 #include <QTimer>
 #include <QWidget>
 
+class ChoiceButton;
 class CustomFieldsEditor;
+class FoldButton;
 class NotePanel;
 class PasswordGeneratorPanel;
 class QCheckBox;
 class QComboBox;
-class QDateTimeEdit;
 class QFormLayout;
 class EntryBar;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QPixmap;
 class QPlainTextEdit;
 class QProgressBar;
@@ -172,7 +174,7 @@ private:
     void rebuildTemplateFields();
     void rebuildAttachmentsUi();
     void rebuildAutoTypeAssociationsUi();
-    QWidget* createLinksCard(QWidget* parent);
+    QWidget* createLinks(QWidget* parent);
     void addLinkFromInput();
     void rebuildLinksUi();
     void syncSshControls();
@@ -195,7 +197,13 @@ private:
     QPlainTextEdit* notesText() const;
     void updatePasswordStrengthDisplay();
     void updateTotpState();
-    void syncTagButtons();
+    void fillChoices(QMenu* menu, QComboBox* list);
+    void updateChoices();
+    void updateSummaries();
+    void setExpiry(const QDateTime& when);
+    void fillTagsMenu();
+    void setTag(const QString& tag, bool wanted);
+    void addNewTag();
     void markDirty();
 
     bool m_isNew = false;
@@ -284,11 +292,18 @@ private:
     QComboBox* m_totpAlgorithm = nullptr;
     QLabel* m_totpUriHint = nullptr;
 
-    QCheckBox* m_expiresCheck = nullptr;
-    QDateTimeEdit* m_expiryDateTime = nullptr;
+    bool m_expires = false;
+    QDateTime m_expiry;
+    ChoiceButton* m_folderChoice = nullptr;
+    ChoiceButton* m_typeChoice = nullptr;
+    ChoiceButton* m_tagsChoice = nullptr;
+    ChoiceButton* m_expiryChoice = nullptr;
+    QMenu* m_tagsMenu = nullptr;
+    QLineEdit* m_newTag = nullptr;
+    QStringList m_knownTags;
     QCheckBox* m_autoTypeEnabled = nullptr;
     QLineEdit* m_autoTypeSequence = nullptr;
-    QPushButton* m_autoTypeAssocToggle = nullptr;
+    FoldButton* m_autoTypeFold = nullptr;
     QWidget* m_autoTypeAssocContainer = nullptr;
     QListWidget* m_autoTypeAssocList = nullptr;
     QComboBox* m_autoTypeWindowCombo = nullptr;
@@ -296,12 +311,13 @@ private:
     QPushButton* m_autoTypeAddAssoc = nullptr;
     QPushButton* m_autoTypeRemoveAssoc = nullptr;
 
+    QWidget* m_linksBox = nullptr;
     QWidget* m_linksHost = nullptr;
     QVBoxLayout* m_linksLayout = nullptr;
     QLineEdit* m_linkInput = nullptr;
 
 #ifdef KPXC_FEATURE_BROWSER
-    QPushButton* m_browserToggle = nullptr;
+    FoldButton* m_browserFold = nullptr;
     QWidget* m_browserContainer = nullptr;
     QCheckBox* m_browserHideCheck = nullptr;
     QCheckBox* m_browserSkipAutoSubmitCheck = nullptr;
@@ -323,7 +339,7 @@ private:
     QLineEdit* m_sshPasteName = nullptr;
     QPlainTextEdit* m_sshPasteEdit = nullptr;
 
-    QPushButton* m_sshToggle = nullptr;
+    FoldButton* m_sshFold = nullptr;
     QWidget* m_sshContainer = nullptr;
     QCheckBox* m_sshEnableCheck = nullptr;
     QCheckBox* m_sshAddOnOpenCheck = nullptr;
@@ -340,7 +356,6 @@ private:
 #endif
 
     QLineEdit* m_tagsEdit = nullptr;
-    QHash<QString, QPushButton*> m_tagButtons;
     CustomFieldsEditor* m_customFields = nullptr;
     QWidget* m_attachmentsListHost = nullptr;
     QVBoxLayout* m_attachmentsListLayout = nullptr;

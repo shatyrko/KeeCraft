@@ -436,6 +436,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/Padlock.cpp
         gui2/FittingLabel.cpp
         gui2/Glass.cpp
+        gui2/EntryControls.cpp
         gui2/GrowingTextEdit.cpp
         gui2/CustomFieldsEditor.cpp
         gui2/EntryBar.cpp

@@ -1,5 +1,20 @@
 # Release Notes
 
+## Unreleased
+
+- **The form of an entry is new**: title, username, password and URL come first. Folder, type, tags and expiration are small buttons with a menu below them, no longer big fields.
+- Tags are ticked in a menu that stays open, and a new one is typed right there.
+- Expiration is chosen in words, such as "In 90 days", or in a calendar.
+- Further websites and apps of a login are added right below its URL.
+- Each custom field is one line with its name, its value, a lock to hide it and a menu.
+- Auto-Type, browser and SSH agent open with a click on their title and say in plain words what they do.
+- Only one question, not two, when an entry is still being changed and the vault is left: "Save" saves it for good.
+- The looks Simple and Glass have icons that fit.
+- Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.
+- Fixed: a part of the form flashed when it was opened.
+- Fixed: "OK" was higher than "Cancel" beside it.
+- Fixed: the password field changed its width with "Show" and "Hide".
+
 ## 2.9.0
 
 - **Glass works in the light theme, too**, and in full screen the desktop still shines through (Umbriel needs `opaque_fullscreen = false`, see `share/umbriel`).

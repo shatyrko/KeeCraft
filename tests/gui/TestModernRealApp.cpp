@@ -737,13 +737,11 @@ void TestModernRealApp::testCreateEditSaveAndReopenPersistence()
             10000));
 
         // Create a new entry purely via keyboard shortcuts & Tab traversal:
-        // Ctrl+N focuses Title -> Tab (Group) -> Tab (Template) -> Tab (Username) -> Tab (Password)
+        // Ctrl+N focuses Title -> Tab (Username) -> Tab (Password)
         // -> Tab (Show) -> Tab (Generate) -> Tab (URL) -> Ctrl+Return (Commit) -> Ctrl+S (Save).
         QVERIFY(sendKey(QStringLiteral("ctrl+n")));
         QTest::qWait(250);
         QVERIFY(typeText(QStringLiteral("Created In E2E")));
-        QVERIFY(sendKey(QStringLiteral("Tab"))); // Group combo
-        QVERIFY(sendKey(QStringLiteral("Tab"))); // Template combo
         QVERIFY(sendKey(QStringLiteral("Tab"))); // Username
         QVERIFY(typeText(QStringLiteral("created.user@example.test")));
         QVERIFY(sendKey(QStringLiteral("Tab"))); // Password

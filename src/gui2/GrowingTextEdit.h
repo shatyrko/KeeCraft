@@ -27,7 +27,7 @@ public:
     static constexpr int FewestLines = 3;
     static constexpr int MostLines = 13;
 
-    explicit GrowingTextEdit(QWidget* parent);
+    explicit GrowingTextEdit(QWidget* parent, int fewestLines = FewestLines);
 
 protected:
     void changeEvent(QEvent* event) override;
@@ -36,6 +36,8 @@ protected:
 
 private:
     void fit();
+
+    const int m_fewestLines;
 };
 
 #endif // KEEWARDEN_GROWINGTEXTEDIT_H

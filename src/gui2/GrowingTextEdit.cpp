@@ -27,9 +27,14 @@
 #include <algorithm>
 #include <cmath>
 
-GrowingTextEdit::GrowingTextEdit(QWidget* parent)
+GrowingTextEdit::GrowingTextEdit(QWidget* parent, int fewestLines)
     : QPlainTextEdit(parent)
+    , m_fewestLines(fewestLines)
 {
+    if (fewestLines == 1) {
+        // As high as a field for one line
+        document()->setDocumentMargin(1);
+    }
     setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     connect(document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this, [this] { fit(); });
     fit();
@@ -66,7 +71,7 @@ void GrowingTextEdit::fit()
             text += i < layout->lineCount() ? layout->lineAt(i).height() : fontMetrics().lineSpacing();
         }
     }
-    text += std::max(0, FewestLines - lines) * fontMetrics().lineSpacing();
+    text += std::max(0, m_fewestLines - lines) * fontMetrics().lineSpacing();
     const int around = height() - viewport()->height();
     // One more pixel, or Qt takes the last line for one that does not fit
     const int wanted = static_cast<int>(std::ceil(text + document()->documentMargin() * 2)) + 1 + around;

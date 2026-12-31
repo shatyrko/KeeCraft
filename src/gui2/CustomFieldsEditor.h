@@ -26,9 +26,7 @@
 #include <QWidget>
 
 class QLabel;
-class QListWidget;
-class QPushButton;
-class QStackedWidget;
+class QVBoxLayout;
 
 class CustomFieldsEditor : public QWidget
 {
@@ -49,18 +47,15 @@ signals:
 
 private:
     void appendField(const VaultSession::Field* field = nullptr, const QString& initialSecretValue = {});
-    void removeField();
-    void moveField(int offset);
-    void updateSelection();
+    void removeField(QWidget* form);
+    void moveField(QWidget* form, int offset);
+    void updateRows();
     void markDirty();
 
     QLabel* m_hint;
     QWidget* m_body;
-    QListWidget* m_fields;
-    QStackedWidget* m_forms;
-    QPushButton* m_remove;
-    QPushButton* m_up;
-    QPushButton* m_down;
+    QVBoxLayout* m_rows;
+    QList<QWidget*> m_forms;
     bool m_orderChanged = false;
     bool m_dirty = false;
 };

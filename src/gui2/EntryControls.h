@@ -1,0 +1,87 @@
+/*
+ *  Copyright (C) 2026 Oleksiy Shatyrko
+ *
+ *  This program is free software: you can redistribute it and/or modify
+ *  it under the terms of the GNU General Public License as published by
+ *  the Free Software Foundation, either version 2 or (at your option)
+ *  version 3 of the License.
+ *
+ *  This program is distributed in the hope that it will be useful,
+ *  but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *  GNU General Public License for more details.
+ *
+ *  You should have received a copy of the GNU General Public License
+ *  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef KEEWARDEN_ENTRYCONTROLS_H
+#define KEEWARDEN_ENTRYCONTROLS_H
+
+#include <QCalendarWidget>
+#include <QMenu>
+#include <QPushButton>
+
+// To be called after something was shown or hidden. A form in a form takes several rounds to find its size, and
+// each of them would be painted: things flash at the wrong place for a moment.
+void settleLayouts();
+
+// As wide as the longest of its texts, so that nothing beside it moves when the text changes
+class SteadyButton final : public QPushButton
+{
+public:
+    SteadyButton(const QStringList& texts, QWidget* parent);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+private:
+    QStringList m_texts;
+};
+
+// A button that shows what is chosen and opens a menu with the other choices
+class ChoiceButton final : public QPushButton
+{
+public:
+    ChoiceButton(const QString& name, QMenu* menu, QWidget* parent);
+    // Long texts are cut off and stay complete in the tooltip
+    void showChoice(const QIcon& icon, const QString& text, const QString& tip);
+};
+
+// Stays open while lines are ticked, until something else is clicked
+class TickMenu final : public QMenu
+{
+public:
+    using QMenu::QMenu;
+
+protected:
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+};
+
+// A month to click a day in, for a menu
+class DayPicker final : public QCalendarWidget
+{
+public:
+    explicit DayPicker(QWidget* parent);
+
+protected:
+    void paintCell(QPainter* painter, const QRect& rect, QDate date) const override;
+};
+
+// The title of a part that is seldom needed. A click opens and closes it. At the right it says what is set there.
+class FoldButton final : public QPushButton
+{
+public:
+    FoldButton(const QString& title, QWidget* content, QWidget* parent);
+    void setSummary(const QString& summary);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    QString m_summary;
+};
+
+#endif // KEEWARDEN_ENTRYCONTROLS_H

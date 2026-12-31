@@ -20,6 +20,7 @@
 #include "EntryEditorWidget.h"
 #include "EntryBar.h"
 
+#include "EntryControls.h"
 #include "EntryIconButton.h"
 #include "GrowingTextEdit.h"
 #include "NotePanel.h"
@@ -39,11 +40,11 @@
 #include "sshagent/OpenSSHKeyGen.h"
 #endif
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
-#include <QDateTimeEdit>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -57,6 +58,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -70,11 +72,16 @@
 #include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QWidgetAction>
 
 #include <algorithm>
 
 namespace
 {
+    // What the lists of folders and types know about a line
+    constexpr int ShortNameRole = Qt::UserRole + 1;
+    constexpr int DepthRole = Qt::UserRole + 2;
+
     QLabel* makeLabel(const QString& text, QWidget* parent, const QString& role = {})
     {
         auto* widget = new QLabel(text, parent);
@@ -245,6 +252,7 @@ EntryEditorWidget::EntryEditorWidget(const VaultSession::EntryDetails& details,
         const QSignalBlocker blocker(m_templateCombo);
         m_templateCombo->setCurrentIndex(std::max(0, m_templateCombo->findText(details.templateName)));
         updateLoginFieldsVisibility();
+        updateChoices();
     }
 }
 
@@ -440,61 +448,10 @@ void EntryEditorWidget::initUi(const QString& nameless,
     }
 
     // The title of a note and then its text, before the rest
-    auto* titleForm = topForm;
     fieldsCardLayout->addWidget(topFormHost);
     m_note = new NotePanel(true, fieldsCard);
     m_note->setObjectName(QStringLiteral("editorNotePage"));
     fieldsCardLayout->addWidget(m_note);
-    topFormHost = new QWidget(fieldsCard);
-    topForm = new QFormLayout(topFormHost);
-    topForm->setContentsMargins(0, 0, 0, 0);
-    topForm->setFormAlignment(Qt::AlignTop);
-    topForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
-    topForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    topForm->setSpacing(titleForm->spacing());
-
-    m_groupCombo = new QComboBox(topFormHost);
-    m_groupCombo->setObjectName(QStringLiteral("editorGroupCombo"));
-    QHash<QUuid, QString> pathById;
-    for (const auto& group : groups) {
-        if (group.isRecycleBin || group.isRecycled) {
-            continue;
-        }
-        const auto parentPath = pathById.value(group.parent);
-        const auto fullPath = parentPath.isEmpty() ? group.name : QStringLiteral("%1 / %2").arg(parentPath, group.name);
-        pathById.insert(group.id, fullPath);
-        m_groupCombo->addItem(fullPath, group.id);
-    }
-    if (!initialGroupId.isNull()) {
-        const int groupIdx = m_groupCombo->findData(initialGroupId);
-        if (groupIdx >= 0) {
-            m_groupCombo->setCurrentIndex(groupIdx);
-        } else if (!canChangeGroup) {
-            m_groupCombo->addItem(tr("Recycle Bin"), initialGroupId);
-            m_groupCombo->setCurrentIndex(m_groupCombo->count() - 1);
-        }
-    }
-    m_groupCombo->setEnabled(canChangeGroup && m_groupCombo->count() > 0);
-    if (!canChangeGroup) {
-        m_groupCombo->setToolTip(tr("Restore entry from Recycle Bin to change its folder."));
-    }
-    topForm->addRow(makeLabel(tr("Folder"), topFormHost, QStringLiteral("fieldLabel")), m_groupCombo);
-
-    m_templateCombo = new QComboBox(topFormHost);
-    m_templateCombo->setObjectName(QStringLiteral("editorTemplateCombo"));
-    m_templateCombo->addItem(tr("Login (Default)"), QString());
-    for (const auto& tmpl : m_templates) {
-        m_templateCombo->addItem(tmpl.name, tmpl.id);
-    }
-    if (!m_selectedTemplateId.isEmpty()) {
-        const int idx = m_templateCombo->findData(m_selectedTemplateId);
-        if (idx >= 0) {
-            m_templateCombo->setCurrentIndex(idx);
-        }
-    }
-    topForm->addRow(makeLabel(tr("Type"), topFormHost, QStringLiteral("fieldLabel")), m_templateCombo);
-    fieldsCardLayout->addWidget(topFormHost);
-
 #ifdef KPXC_FEATURE_SSHAGENT
     m_sshKeyPanel = buildSshKeyPanel(fieldsCard);
     m_sshKeyPanel->setVisible(false);
@@ -526,6 +483,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
             addStandardRow(form, field);
         }
     }
+    form->addRow(createLinks(m_loginContainer));
 
     // One-time password (TOTP) section
     auto* totpContainer = new QWidget(m_loginContainer);
@@ -563,7 +521,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_totpSecret->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     m_totpSecret->setPlaceholderText(tr("Base32 secret or otpauth:// URI"));
     m_totpSecret->setAccessibleName(tr("TOTP secret"));
-    m_showTotpSecret = new QPushButton(tr("Show"), m_totpDrawer);
+    m_showTotpSecret = new SteadyButton({tr("Show"), tr("Hide")}, m_totpDrawer);
     m_showTotpSecret->setObjectName(QStringLiteral("editorShowTotpSecret"));
     m_showTotpSecret->setProperty("role", QStringLiteral("subtleAction"));
     m_showTotpSecret->setCheckable(true);
@@ -619,123 +577,135 @@ void EntryEditorWidget::initUi(const QString& nameless,
     form->addRow(m_totpLabel, m_totpSection);
     fieldsCardLayout->addWidget(m_loginContainer);
 
+    // Where it is, what it is and how it is marked: buttons with menus instead of a field for each
+    auto* choices = new QWidget(fieldsCard);
+    choices->setObjectName(QStringLiteral("editorChoices"));
+    auto* choicesLayout = new FlowLayout(8, 8, choices);
+    choicesLayout->setContentsMargins(0, 6, 0, 4);
+    // The two lists hold what can be chosen and what is, the menus of the buttons show it
+    m_groupCombo = new QComboBox(choices);
+    m_groupCombo->setObjectName(QStringLiteral("editorGroupCombo"));
+    m_groupCombo->hide();
+    QHash<QUuid, QString> pathById;
+    QHash<QUuid, int> depthById;
+    for (const auto& group : groups) {
+        if (group.isRecycleBin || group.isRecycled) {
+            continue;
+        }
+        const auto parentPath = pathById.value(group.parent);
+        const auto fullPath = parentPath.isEmpty() ? group.name : QStringLiteral("%1 / %2").arg(parentPath, group.name);
+        pathById.insert(group.id, fullPath);
+        m_groupCombo->addItem(fullPath, group.id);
+        const int last = m_groupCombo->count() - 1;
+        m_groupCombo->setItemData(last, group.name, ShortNameRole);
+        m_groupCombo->setItemData(last, depthById.value(group.parent, -1) + 1, DepthRole);
+        depthById.insert(group.id, depthById.value(group.parent, -1) + 1);
+    }
+    if (!initialGroupId.isNull()) {
+        const int groupIdx = m_groupCombo->findData(initialGroupId);
+        if (groupIdx >= 0) {
+            m_groupCombo->setCurrentIndex(groupIdx);
+        } else if (!canChangeGroup) {
+            m_groupCombo->addItem(tr("Recycle Bin"), initialGroupId);
+            m_groupCombo->setCurrentIndex(m_groupCombo->count() - 1);
+        }
+    }
+    m_groupCombo->setEnabled(canChangeGroup && m_groupCombo->count() > 0);
+    auto* folderMenu = new QMenu(this);
+    connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] { fillChoices(folderMenu, m_groupCombo); });
+    m_folderChoice = new ChoiceButton(QStringLiteral("editorFolderChoice"), folderMenu, choices);
+    m_folderChoice->setEnabled(m_groupCombo->isEnabled());
+    choicesLayout->addWidget(m_folderChoice);
+
+    m_templateCombo = new QComboBox(choices);
+    m_templateCombo->setObjectName(QStringLiteral("editorTemplateCombo"));
+    m_templateCombo->hide();
+    m_templateCombo->addItem(tr("Login (Default)"), QString());
+    for (const auto& tmpl : m_templates) {
+        m_templateCombo->addItem(tmpl.name, tmpl.id);
+    }
+    if (!m_selectedTemplateId.isEmpty()) {
+        const int idx = m_templateCombo->findData(m_selectedTemplateId);
+        if (idx >= 0) {
+            m_templateCombo->setCurrentIndex(idx);
+        }
+    }
+    auto* typeMenu = new QMenu(this);
+    connect(typeMenu, &QMenu::aboutToShow, this, [this, typeMenu] { fillChoices(typeMenu, m_templateCombo); });
+    m_typeChoice = new ChoiceButton(QStringLiteral("editorTypeChoice"), typeMenu, choices);
+    choicesLayout->addWidget(m_typeChoice);
+
+    m_tagsEdit = new QLineEdit(entryTags.join(QStringLiteral(", ")), choices);
+    m_tagsEdit->setObjectName(QStringLiteral("editorTags"));
+    m_tagsEdit->hide();
+    m_knownTags = vaultTags;
+    m_tagsMenu = new TickMenu(this);
+    m_tagsMenu->setObjectName(QStringLiteral("editorTagsMenu"));
+    auto* newTagRow = new QWidget(m_tagsMenu);
+    auto* newTagLayout = new QHBoxLayout(newTagRow);
+    newTagLayout->setContentsMargins(4, 4, 4, 4);
+    m_newTag = new QLineEdit(newTagRow);
+    m_newTag->setObjectName(QStringLiteral("editorNewTag"));
+    m_newTag->setPlaceholderText(tr("New tag"));
+    m_newTag->setAccessibleName(tr("New tag"));
+    m_newTag->setMinimumWidth(170);
+    newTagLayout->addWidget(m_newTag);
+    auto* newTagAction = new QWidgetAction(m_tagsMenu);
+    newTagAction->setDefaultWidget(newTagRow);
+    m_tagsMenu->addAction(newTagAction);
+    m_tagsChoice = new ChoiceButton(QStringLiteral("editorTagsChoice"), m_tagsMenu, choices);
+    choicesLayout->addWidget(m_tagsChoice);
+    connect(m_tagsMenu, &QMenu::aboutToShow, this, [this] {
+        fillTagsMenu();
+        QTimer::singleShot(0, m_newTag, [this] { m_newTag->setFocus(); });
+    });
+    connect(m_newTag, &QLineEdit::returnPressed, this, &EntryEditorWidget::addNewTag);
+    connect(m_tagsMenu, &QMenu::aboutToHide, this, &EntryEditorWidget::addNewTag);
+
+    m_expires = initialExpires && initialExpiryTime.isValid();
+    m_expiry = m_expires ? initialExpiryTime.toLocalTime() : QDateTime();
+    auto* expiryMenu = new QMenu(this);
+    auto* never = expiryMenu->addAction(tr("Never"), this, [this] { setExpiry({}); });
+    never->setObjectName(QStringLiteral("editorExpiryNever"));
+    never->setCheckable(true);
+    expiryMenu->addSeparator();
+    const auto addPeriod = [&](const QString& text, const QString& name, int days, int years) {
+        expiryMenu
+            ->addAction(text,
+                        this,
+                        [this, days, years] {
+                            setExpiry(Clock::currentDateTime().toLocalTime().addDays(days).addYears(years));
+                        })
+            ->setObjectName(name);
+    };
+    addPeriod(tr("In 30 days"), QStringLiteral("editorExpiry30d"), 30, 0);
+    addPeriod(tr("In 90 days"), QStringLiteral("editorExpiry90d"), 90, 0);
+    addPeriod(tr("In a year"), QStringLiteral("editorExpiry1y"), 0, 1);
+    expiryMenu->addSeparator();
+    auto* dayMenu = expiryMenu->addMenu(tr("On a date"));
+    auto* calendar = new DayPicker(dayMenu);
+    auto* calendarAction = new QWidgetAction(dayMenu);
+    calendarAction->setDefaultWidget(calendar);
+    dayMenu->addAction(calendarAction);
+    connect(calendar, &QCalendarWidget::clicked, this, [this, expiryMenu, dayMenu](const QDate& day) {
+        setExpiry(QDateTime(day, m_expires ? m_expiry.time() : QTime(23, 59)));
+        dayMenu->close();
+        expiryMenu->close();
+    });
+    connect(expiryMenu, &QMenu::aboutToShow, this, [this, never, calendar] {
+        never->setChecked(!m_expires);
+        calendar->setSelectedDate(m_expires ? m_expiry.date() : Clock::currentDateTime().toLocalTime().date());
+    });
+    m_expiryChoice = new ChoiceButton(QStringLiteral("editorExpiryChoice"), expiryMenu, choices);
+    choicesLayout->addWidget(m_expiryChoice);
+    fieldsCardLayout->addWidget(choices);
+
     auto* bottomFormHost = new QWidget(fieldsCard);
     auto* bottomForm = new QFormLayout(bottomFormHost);
     bottomForm->setContentsMargins(0, 0, 0, 0);
     bottomForm->setFormAlignment(Qt::AlignTop);
     bottomForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
     bottomForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
-    // Tags section
-    auto* tagsContainer = new QWidget(bottomFormHost);
-    auto* tagsLayout = new QVBoxLayout(tagsContainer);
-    tagsLayout->setContentsMargins(0, 0, 0, 0);
-    tagsLayout->setSpacing(6);
-    m_tagsEdit = new QLineEdit(entryTags.join(QStringLiteral(", ")), tagsContainer);
-    m_tagsEdit->setObjectName(QStringLiteral("editorTags"));
-    m_tagsEdit->setPlaceholderText(tr("Comma-separated tags"));
-    m_tagsEdit->setAccessibleName(tr("Tags"));
-    tagsLayout->addWidget(m_tagsEdit);
-    if (!vaultTags.isEmpty()) {
-        auto* tagsWrap = new QWidget(tagsContainer);
-        auto* tagSuggestions = new FlowLayout(6, 6, tagsWrap);
-        tagSuggestions->setContentsMargins(0, 0, 0, 0);
-        const auto limit = std::min<int>(vaultTags.size(), 12);
-        for (int i = 0; i < limit; ++i) {
-            const auto& tag = vaultTags.at(i);
-            auto* button = new QPushButton(ModernTheme::plainActionText(tag), tagsWrap);
-            button->setCheckable(true);
-            button->setChecked(entryTags.contains(tag));
-            button->setProperty("role", QStringLiteral("filterChip"));
-            tagSuggestions->addWidget(button);
-            m_tagButtons.insert(tag, button);
-            connect(button, &QPushButton::clicked, this, [this, tag](bool checked) {
-                auto current = parseTagsText(m_tagsEdit->text());
-                if (checked) {
-                    if (!current.contains(tag)) {
-                        current.append(tag);
-                    }
-                } else {
-                    current.removeAll(tag);
-                }
-                m_tagsEdit->setText(current.join(QStringLiteral(", ")));
-                m_tagsChanged = true;
-                markDirty();
-                syncTagButtons();
-            });
-        }
-        tagsLayout->addWidget(tagsWrap);
-    }
-    bottomForm->addRow(makeLabel(tr("Tags"), bottomFormHost, QStringLiteral("fieldLabel")), tagsContainer);
-
-    auto* expiryContainer = new QWidget(bottomFormHost);
-    // Two lines, so that it fits into the narrowest window
-    auto* expiryLines = new QVBoxLayout(expiryContainer);
-    expiryLines->setContentsMargins(0, 0, 0, 0);
-    expiryLines->setSpacing(6);
-    auto* expiryRow = new QHBoxLayout;
-    auto* presetRow = new QHBoxLayout;
-    expiryLines->addLayout(expiryRow);
-    expiryLines->addLayout(presetRow);
-    presetRow->setSpacing(6);
-    expiryRow->setSpacing(6);
-
-    m_expiresCheck = new QCheckBox(tr("Expires"), expiryContainer);
-    m_expiresCheck->setObjectName(QStringLiteral("editorExpiresCheck"));
-    m_expiresCheck->setChecked(initialExpires);
-
-    m_expiryDateTime = new QDateTimeEdit(expiryContainer);
-    m_expiryDateTime->setObjectName(QStringLiteral("editorExpiryDateTime"));
-    m_expiryDateTime->setCalendarPopup(true);
-    m_expiryDateTime->setFixedHeight(32);
-    m_expiryDateTime->setDisplayFormat(QStringLiteral("yyyy-MM-dd HH:mm"));
-    m_expiryDateTime->setDateTime((initialExpires && initialExpiryTime.isValid())
-                                      ? initialExpiryTime.toLocalTime()
-                                      : Clock::currentDateTime().addDays(90));
-    m_expiryDateTime->setEnabled(initialExpires);
-
-    auto* preset30 = new QPushButton(tr("+30d"), expiryContainer);
-    preset30->setObjectName(QStringLiteral("editorExpiryPreset30d"));
-    preset30->setProperty("role", QStringLiteral("subtleAction"));
-    auto* preset90 = new QPushButton(tr("+90d"), expiryContainer);
-    preset90->setObjectName(QStringLiteral("editorExpiryPreset90d"));
-    preset90->setProperty("role", QStringLiteral("subtleAction"));
-    auto* preset1y = new QPushButton(tr("+1y"), expiryContainer);
-    preset1y->setObjectName(QStringLiteral("editorExpiryPreset1y"));
-    preset1y->setProperty("role", QStringLiteral("subtleAction"));
-
-    expiryRow->addWidget(m_expiresCheck);
-    expiryRow->addWidget(m_expiryDateTime, 1);
-    presetRow->addWidget(preset30);
-    presetRow->addWidget(preset90);
-    presetRow->addWidget(preset1y);
-    presetRow->addStretch(1);
-    bottomForm->addRow(makeLabel(tr("Expiration"), bottomFormHost, QStringLiteral("fieldLabel")), expiryContainer);
-
-    connect(m_expiresCheck, &QCheckBox::toggled, this, [this](bool checked) {
-        m_expiryDateTime->setEnabled(checked);
-        m_expiryChanged = true;
-        markDirty();
-    });
-    connect(m_expiryDateTime, &QDateTimeEdit::dateTimeChanged, this, [this] {
-        m_expiryChanged = true;
-        markDirty();
-    });
-    const auto applyExpiryPreset = [this](const QDateTime& dt) {
-        m_expiresCheck->setChecked(true);
-        m_expiryDateTime->setDateTime(dt);
-        m_expiryChanged = true;
-        markDirty();
-    };
-    connect(preset30, &QPushButton::clicked, this, [applyExpiryPreset] {
-        applyExpiryPreset(Clock::currentDateTime().addDays(30));
-    });
-    connect(preset90, &QPushButton::clicked, this, [applyExpiryPreset] {
-        applyExpiryPreset(Clock::currentDateTime().addDays(90));
-    });
-    connect(preset1y, &QPushButton::clicked, this, [applyExpiryPreset] {
-        applyExpiryPreset(Clock::currentDateTime().addYears(1));
-    });
 
     for (const auto& field : fields) {
         if (field.key == EntryAttributes::NotesKey) {
@@ -767,7 +737,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
 
     fieldsCardLayout->addWidget(bottomFormHost);
     body->addWidget(fieldsCard);
-    body->addWidget(createLinksCard(panel));
 
     QList<VaultSession::Field> extraCustomFields;
     for (const auto& field : fields) {
@@ -793,13 +762,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     auto* attachmentsCardLayout = new QVBoxLayout(attachmentsCard);
     attachmentsCardLayout->setContentsMargins(0, 0, 0, 0);
     attachmentsCardLayout->setSpacing(8);
-    auto* attHeader = new QHBoxLayout;
-    attHeader->addWidget(makeLabel(tr("Attachments"), attachmentsCard, QStringLiteral("sectionHeader")), 1);
-    m_addAttachmentButton = new QPushButton(tr("Add file…"), attachmentsCard);
-    m_addAttachmentButton->setObjectName(QStringLiteral("editorAddAttachment"));
-    m_addAttachmentButton->setProperty("role", QStringLiteral("subtleAction"));
-    attHeader->addWidget(m_addAttachmentButton);
-    attachmentsCardLayout->addLayout(attHeader);
+    attachmentsCardLayout->addWidget(makeLabel(tr("Attachments"), attachmentsCard, QStringLiteral("sectionHeader")));
 
     m_attachmentsListHost = new QWidget(attachmentsCard);
     m_attachmentsListHost->setObjectName(QStringLiteral("editorAttachmentsCard"));
@@ -807,6 +770,10 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_attachmentsListLayout->setContentsMargins(0, 0, 0, 0);
     m_attachmentsListLayout->setSpacing(6);
     attachmentsCardLayout->addWidget(m_attachmentsListHost);
+    m_addAttachmentButton = new QPushButton(tr("Add file…"), attachmentsCard);
+    m_addAttachmentButton->setObjectName(QStringLiteral("editorAddAttachment"));
+    m_addAttachmentButton->setProperty("role", QStringLiteral("subtleAction"));
+    attachmentsCardLayout->addWidget(m_addAttachmentButton, 0, Qt::AlignLeft);
     rebuildAttachmentsUi();
     body->addWidget(attachmentsCard);
 
@@ -816,48 +783,56 @@ void EntryEditorWidget::initUi(const QString& nameless,
     autoTypeCardLayout->setContentsMargins(0, 0, 0, 0);
     autoTypeCardLayout->setSpacing(8);
 
-    auto* autoTypeHeader = new QHBoxLayout;
-    autoTypeHeader->setSpacing(8);
-    autoTypeHeader->addWidget(makeLabel(tr("Auto-Type"), autoTypeCard, QStringLiteral("sectionHeader")), 1);
-    m_autoTypeAssocToggle = new QPushButton(tr("Window Associations"), autoTypeCard);
-    m_autoTypeAssocToggle->setObjectName(QStringLiteral("editorAutoTypeAssocToggle"));
-    m_autoTypeAssocToggle->setProperty("role", QStringLiteral("subtleAction"));
-    m_autoTypeAssocToggle->setCheckable(true);
-    m_autoTypeAssocToggle->setChecked(!m_autoTypeAssociations.isEmpty());
-    autoTypeHeader->addWidget(m_autoTypeAssocToggle);
-    autoTypeCardLayout->addLayout(autoTypeHeader);
+    auto* autoTypeContent = new QWidget(autoTypeCard);
+    autoTypeContent->setObjectName(QStringLiteral("editorAutoTypeContent"));
+    m_autoTypeFold = new FoldButton(tr("Auto-Type"), autoTypeContent, autoTypeCard);
+    m_autoTypeFold->setObjectName(QStringLiteral("editorAutoTypeFold"));
+    autoTypeCardLayout->addWidget(m_autoTypeFold);
+    autoTypeCardLayout->addWidget(autoTypeContent);
+    auto* autoTypeLayout = new QVBoxLayout(autoTypeContent);
+    autoTypeLayout->setContentsMargins(0, 0, 0, 0);
+    autoTypeLayout->setSpacing(8);
+    autoTypeLayout->addWidget(makeLabel(
+        tr("Types the username and the password into another program for you. Put the cursor into its first field and "
+           "press the Auto-Type shortcut. The entry is found by the title of the window."),
+        autoTypeContent,
+        QStringLiteral("infoText")));
+    if (!autoType()->isAvailable()) {
+        autoTypeLayout->addWidget(
+            makeLabel(tr("It does not work on this desktop. What you set here is kept for your other computers."),
+                      autoTypeContent,
+                      QStringLiteral("infoText")));
+    }
 
-    m_autoTypeEnabled = new QCheckBox(tr("Enable Auto-Type for this entry"), autoTypeCard);
+    m_autoTypeEnabled = new QCheckBox(tr("Use it for this entry"), autoTypeContent);
     m_autoTypeEnabled->setObjectName(QStringLiteral("editorAutoTypeEnabled"));
     m_autoTypeEnabled->setChecked(initialAutoTypeEnabled);
-    autoTypeCardLayout->addWidget(m_autoTypeEnabled);
+    autoTypeLayout->addWidget(m_autoTypeEnabled);
 
-    auto* autoTypeFormHost = new QWidget(autoTypeCard);
+    auto* autoTypeFormHost = new QWidget(autoTypeContent);
     auto* autoTypeForm = new QFormLayout(autoTypeFormHost);
     autoTypeForm->setContentsMargins(0, 0, 0, 0);
-    autoTypeForm->setHorizontalSpacing(14);
-    autoTypeForm->setVerticalSpacing(8);
+    autoTypeForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    autoTypeForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
     m_autoTypeSequence = new QLineEdit(initialAutoTypeSequence, autoTypeFormHost);
     m_autoTypeSequence->setObjectName(QStringLiteral("editorAutoTypeSequence"));
     m_autoTypeSequence->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_autoTypeSequence->setPlaceholderText(effectiveAutoTypeSequence.isEmpty()
-                                               ? tr("Inherit default")
-                                               : tr("Inherit default (%1)").arg(effectiveAutoTypeSequence));
+    m_autoTypeSequence->setPlaceholderText(effectiveAutoTypeSequence.isEmpty() ? tr("As the folder says")
+                                                                               : effectiveAutoTypeSequence);
+    m_autoTypeSequence->setToolTip(tr("Empty: the usual keys, as shown. {TAB} and {ENTER} are keys."));
     m_autoTypeSequence->setEnabled(initialAutoTypeEnabled);
-    autoTypeForm->addRow(makeLabel(tr("Sequence"), autoTypeFormHost, QStringLiteral("fieldLabel")), m_autoTypeSequence);
-    autoTypeCardLayout->addWidget(autoTypeFormHost);
+    autoTypeForm->addRow(makeLabel(tr("What is typed"), autoTypeFormHost, QStringLiteral("fieldLabel")),
+                         m_autoTypeSequence);
+    autoTypeLayout->addWidget(autoTypeFormHost);
 
-    m_autoTypeAssocContainer = new QWidget(autoTypeCard);
+    m_autoTypeAssocContainer = new QWidget(autoTypeContent);
     m_autoTypeAssocContainer->setObjectName(QStringLiteral("editorAutoTypeAssocContainer"));
-    m_autoTypeAssocContainer->setVisible(!m_autoTypeAssociations.isEmpty());
     auto* assocLayout = new QVBoxLayout(m_autoTypeAssocContainer);
-    assocLayout->setContentsMargins(0, 6, 0, 0);
+    assocLayout->setContentsMargins(0, 0, 0, 0);
     assocLayout->setSpacing(6);
 
-    assocLayout->addWidget(makeLabel(tr("Match target window titles (supports * wildcards):"),
-                                     m_autoTypeAssocContainer,
-                                     QStringLiteral("infoText")));
+    assocLayout->addWidget(makeLabel(tr("More window titles"), m_autoTypeAssocContainer, QStringLiteral("fieldLabel")));
     m_autoTypeAssocList = new QListWidget(m_autoTypeAssocContainer);
     m_autoTypeAssocList->setObjectName(QStringLiteral("editorAutoTypeAssocList"));
     m_autoTypeAssocList->setMaximumHeight(110);
@@ -870,19 +845,21 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_autoTypeWindowCombo->setObjectName(QStringLiteral("editorAutoTypeWindowCombo"));
     m_autoTypeWindowCombo->setEditable(true);
     if (m_autoTypeWindowCombo->lineEdit()) {
-        m_autoTypeWindowCombo->lineEdit()->setPlaceholderText(tr("Window title pattern (e.g. *GitHub*)"));
+        m_autoTypeWindowCombo->lineEdit()->setPlaceholderText(tr("Window title, for example *GitHub*"));
     }
     if (autoType()->isAvailable() && autoType()->hasWindowAccess()) {
         m_autoTypeWindowCombo->addItems(autoType()->windowTitles());
         m_autoTypeWindowCombo->setCurrentIndex(-1);
     }
+    // Without a list of the open windows it is a field for text
+    m_autoTypeWindowCombo->setProperty("onlyText", m_autoTypeWindowCombo->count() == 0);
     m_autoTypeWindowCombo->setEnabled(initialAutoTypeEnabled);
     assocInputRow->addWidget(m_autoTypeWindowCombo, 2);
 
     m_autoTypeAssocSequenceEdit = new QLineEdit(m_autoTypeAssocContainer);
     m_autoTypeAssocSequenceEdit->setObjectName(QStringLiteral("editorAutoTypeAssocSequenceEdit"));
     m_autoTypeAssocSequenceEdit->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    m_autoTypeAssocSequenceEdit->setPlaceholderText(tr("Optional custom sequence"));
+    m_autoTypeAssocSequenceEdit->setPlaceholderText(tr("Other keys (optional)"));
     m_autoTypeAssocSequenceEdit->setEnabled(initialAutoTypeEnabled);
     assocInputRow->addWidget(m_autoTypeAssocSequenceEdit, 2);
 
@@ -899,15 +876,14 @@ void EntryEditorWidget::initUi(const QString& nameless,
     assocInputRow->addWidget(m_autoTypeRemoveAssoc);
 
     assocLayout->addLayout(assocInputRow);
-    autoTypeCardLayout->addWidget(m_autoTypeAssocContainer);
+    assocLayout->addWidget(makeLabel(tr("Only needed if the title of the window has neither the name nor the website "
+                                        "of this entry. * stands for any text."),
+                                     m_autoTypeAssocContainer,
+                                     QStringLiteral("infoText")));
+    autoTypeLayout->addWidget(m_autoTypeAssocContainer);
     rebuildAutoTypeAssociationsUi();
     body->addWidget(autoTypeCard);
 
-    connect(m_autoTypeAssocToggle, &QPushButton::toggled, this, [this](bool expanded) {
-        if (m_autoTypeAssocContainer) {
-            m_autoTypeAssocContainer->setVisible(expanded);
-        }
-    });
     connect(m_autoTypeEnabled, &QCheckBox::toggled, this, [this](bool checked) {
         if (m_autoTypeSequence) {
             m_autoTypeSequence->setEnabled(checked);
@@ -921,10 +897,12 @@ void EntryEditorWidget::initUi(const QString& nameless,
         }
         m_autoTypeChanged = true;
         markDirty();
+        updateSummaries();
     });
     connect(m_autoTypeSequence, &QLineEdit::textEdited, this, [this] {
         m_autoTypeChanged = true;
         markDirty();
+        updateSummaries();
     });
     connect(m_autoTypeAssocList, &QListWidget::currentRowChanged, this, [this](int row) {
         if (m_autoTypeRemoveAssoc) {
@@ -959,8 +937,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
 
 #ifdef KPXC_FEATURE_BROWSER
     {
-        const bool hasBrowserCustom =
-            browserHideEntry || browserSkipAutoSubmit || browserOnlyHttpAuth || browserNotHttpAuth;
         auto* browserCard = new QFrame(panel);
         browserCard->setObjectName(QStringLiteral("editorBrowserCard"));
         browserCard->setProperty("card", true);
@@ -971,22 +947,13 @@ void EntryEditorWidget::initUi(const QString& nameless,
         cardLayout->setContentsMargins(0, 0, 0, 0);
         cardLayout->setSpacing(8);
 
-        auto* browserHeader = new QHBoxLayout;
-        browserHeader->setSpacing(8);
-        browserHeader->addWidget(makeLabel(tr("Browser integration"), cardFrame, QStringLiteral("sectionHeader")), 1);
-        m_browserToggle = new QPushButton(hasBrowserCustom ? tr("Hide") : tr("Configure"), cardFrame);
-        m_browserToggle->setObjectName(QStringLiteral("editorBrowserToggle"));
-        m_browserToggle->setProperty("role", QStringLiteral("subtleAction"));
-        m_browserToggle->setCheckable(true);
-        m_browserToggle->setChecked(hasBrowserCustom);
-        browserHeader->addWidget(m_browserToggle);
-        cardLayout->addLayout(browserHeader);
-
         m_browserContainer = new QWidget(cardFrame);
         m_browserContainer->setObjectName(QStringLiteral("editorBrowserContainer"));
-        m_browserContainer->setVisible(hasBrowserCustom);
+        m_browserFold = new FoldButton(tr("Browser"), m_browserContainer, cardFrame);
+        m_browserFold->setObjectName(QStringLiteral("editorBrowserToggle"));
+        cardLayout->addWidget(m_browserFold);
         auto* browserLayout = new QVBoxLayout(m_browserContainer);
-        browserLayout->setContentsMargins(0, 4, 0, 0);
+        browserLayout->setContentsMargins(0, 0, 0, 0);
         browserLayout->setSpacing(6);
 
         m_browserHideCheck = new QCheckBox(tr("Hide this entry from the browser extension"), m_browserContainer);
@@ -994,17 +961,20 @@ void EntryEditorWidget::initUi(const QString& nameless,
         m_browserHideCheck->setChecked(browserHideEntry);
         browserLayout->addWidget(m_browserHideCheck);
 
-        m_browserSkipAutoSubmitCheck = new QCheckBox(tr("Skip Auto-Submit for this entry"), m_browserContainer);
+        m_browserSkipAutoSubmitCheck =
+            new QCheckBox(tr("Only fill in the fields, do not log in by itself"), m_browserContainer);
         m_browserSkipAutoSubmitCheck->setObjectName(QStringLiteral("editorBrowserSkipAutoSubmitCheck"));
         m_browserSkipAutoSubmitCheck->setChecked(browserSkipAutoSubmit);
         browserLayout->addWidget(m_browserSkipAutoSubmitCheck);
 
-        m_browserOnlyHttpAuthCheck = new QCheckBox(tr("Use this entry only with HTTP Basic Auth"), m_browserContainer);
+        m_browserOnlyHttpAuthCheck = new QCheckBox(
+            tr("Use it only in the login window of the browser itself (HTTP Basic Auth)"), m_browserContainer);
         m_browserOnlyHttpAuthCheck->setObjectName(QStringLiteral("editorBrowserOnlyHttpAuthCheck"));
         m_browserOnlyHttpAuthCheck->setChecked(browserOnlyHttpAuth);
         browserLayout->addWidget(m_browserOnlyHttpAuthCheck);
 
-        m_browserNotHttpAuthCheck = new QCheckBox(tr("Do not use this entry with HTTP Basic Auth"), m_browserContainer);
+        m_browserNotHttpAuthCheck =
+            new QCheckBox(tr("Never use it in the login window of the browser itself"), m_browserContainer);
         m_browserNotHttpAuthCheck->setObjectName(QStringLiteral("editorBrowserNotHttpAuthCheck"));
         m_browserNotHttpAuthCheck->setChecked(browserNotHttpAuth);
         browserLayout->addWidget(m_browserNotHttpAuthCheck);
@@ -1012,13 +982,10 @@ void EntryEditorWidget::initUi(const QString& nameless,
         cardLayout->addWidget(m_browserContainer);
         body->addWidget(cardFrame);
 
-        connect(m_browserToggle, &QPushButton::toggled, this, [this](bool expanded) {
-            m_browserContainer->setVisible(expanded);
-            m_browserToggle->setText(expanded ? tr("Hide") : tr("Configure"));
-        });
         const auto onBrowserFlagToggled = [this] {
             m_browserChanged = true;
             markDirty();
+            updateSummaries();
         };
         connect(m_browserHideCheck, &QCheckBox::toggled, this, onBrowserFlagToggled);
         connect(m_browserSkipAutoSubmitCheck, &QCheckBox::toggled, this, onBrowserFlagToggled);
@@ -1029,6 +996,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
             }
             m_browserChanged = true;
             markDirty();
+            updateSummaries();
         });
         connect(m_browserNotHttpAuthCheck, &QCheckBox::toggled, this, [this](bool checked) {
             if (checked && m_browserOnlyHttpAuthCheck->isChecked()) {
@@ -1037,6 +1005,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
             }
             m_browserChanged = true;
             markDirty();
+            updateSummaries();
         });
     }
 #else
@@ -1054,43 +1023,38 @@ void EntryEditorWidget::initUi(const QString& nameless,
         sshCardLayout->setContentsMargins(0, 0, 0, 0);
         sshCardLayout->setSpacing(8);
 
-        auto* sshHeader = new QHBoxLayout;
-        sshHeader->setSpacing(8);
-        sshHeader->addWidget(makeLabel(tr("SSH agent"), sshFrame, QStringLiteral("sectionHeader")), 1);
-        m_sshToggle = new QPushButton(tr("Configure"), sshFrame);
-        m_sshToggle->setObjectName(QStringLiteral("editorSshToggle"));
-        m_sshToggle->setProperty("role", QStringLiteral("subtleAction"));
-        m_sshToggle->setCheckable(true);
-        sshHeader->addWidget(m_sshToggle);
-        sshCardLayout->addLayout(sshHeader);
-
         m_sshContainer = new QWidget(sshFrame);
         m_sshContainer->setObjectName(QStringLiteral("editorSshContainer"));
-        m_sshContainer->setVisible(false);
+        m_sshFold = new FoldButton(tr("SSH agent"), m_sshContainer, sshFrame);
+        m_sshFold->setObjectName(QStringLiteral("editorSshToggle"));
+        sshCardLayout->addWidget(m_sshFold);
         auto* sshLayout = new QVBoxLayout(m_sshContainer);
-        sshLayout->setContentsMargins(0, 4, 0, 0);
+        sshLayout->setContentsMargins(0, 0, 0, 0);
         sshLayout->setSpacing(6);
+        sshLayout->addWidget(makeLabel(tr("Hands an SSH key of this entry to ssh and git while the vault is unlocked."),
+                                       m_sshContainer,
+                                       QStringLiteral("infoText")));
 
-        m_sshEnableCheck = new QCheckBox(tr("Allow use of SSH key for this entry"), m_sshContainer);
+        m_sshEnableCheck = new QCheckBox(tr("Use an SSH key of this entry"), m_sshContainer);
         m_sshEnableCheck->setObjectName(QStringLiteral("editorSshEnableCheck"));
         sshLayout->addWidget(m_sshEnableCheck);
 
-        m_sshAddOnOpenCheck = new QCheckBox(tr("Add key to agent when database is opened/unlocked"), m_sshContainer);
+        m_sshAddOnOpenCheck = new QCheckBox(tr("Add the key to the agent when the vault is unlocked"), m_sshContainer);
         m_sshAddOnOpenCheck->setObjectName(QStringLiteral("editorSshAddOnOpenCheck"));
         sshLayout->addWidget(m_sshAddOnOpenCheck);
 
         m_sshRemoveOnCloseCheck =
-            new QCheckBox(tr("Remove key from agent when database is closed/locked"), m_sshContainer);
+            new QCheckBox(tr("Remove the key from the agent when the vault is locked"), m_sshContainer);
         m_sshRemoveOnCloseCheck->setObjectName(QStringLiteral("editorSshRemoveOnCloseCheck"));
         sshLayout->addWidget(m_sshRemoveOnCloseCheck);
 
-        m_sshConfirmCheck = new QCheckBox(tr("Require user confirmation when this key is used"), m_sshContainer);
+        m_sshConfirmCheck = new QCheckBox(tr("Ask before the key is used"), m_sshContainer);
         m_sshConfirmCheck->setObjectName(QStringLiteral("editorSshConfirmCheck"));
         sshLayout->addWidget(m_sshConfirmCheck);
 
         auto* lifetimeRow = new QHBoxLayout;
         lifetimeRow->setSpacing(8);
-        m_sshLifetimeCheck = new QCheckBox(tr("Remove key from agent after"), m_sshContainer);
+        m_sshLifetimeCheck = new QCheckBox(tr("Remove the key from the agent after"), m_sshContainer);
         m_sshLifetimeCheck->setObjectName(QStringLiteral("editorSshLifetimeCheck"));
         lifetimeRow->addWidget(m_sshLifetimeCheck);
         m_sshLifetimeSpin = new QSpinBox(m_sshContainer);
@@ -1133,13 +1097,10 @@ void EntryEditorWidget::initUi(const QString& nameless,
         sshCardLayout->addWidget(m_sshContainer);
         body->addWidget(sshFrame);
 
-        connect(m_sshToggle, &QPushButton::toggled, this, [this](bool expanded) {
-            m_sshContainer->setVisible(expanded);
-            m_sshToggle->setText(expanded ? tr("Hide") : tr("Configure"));
-        });
         const auto onSshEdited = [this] {
             m_sshDraft.modified = true;
             markDirty();
+            updateSummaries();
             syncSshControls();
             updateSshKeyUi();
         };
@@ -1201,11 +1162,13 @@ void EntryEditorWidget::initUi(const QString& nameless,
     connect(saveShortcut, &QShortcut::activated, this, &EntryEditorWidget::saveRequested);
 
     connect(m_groupCombo, &QComboBox::currentIndexChanged, this, [this] {
+        updateChoices();
         if (m_groupCombo->currentData().toUuid() != m_initialGroupId) {
             markDirty();
         }
     });
     connect(m_templateCombo, &QComboBox::currentIndexChanged, this, [this] {
+        updateChoices();
         for (const auto& row : m_templateRows) {
             if (row.type == VaultSession::FieldType::Divider) {
                 continue;
@@ -1298,17 +1261,143 @@ void EntryEditorWidget::initUi(const QString& nameless,
     connect(m_totpStep, &QSpinBox::valueChanged, this, &EntryEditorWidget::markDirty);
     connect(m_totpAlgorithm, &QComboBox::currentIndexChanged, this, &EntryEditorWidget::markDirty);
 
-    connect(m_tagsEdit, &QLineEdit::textEdited, this, [this] {
-        m_tagsChanged = true;
-        markDirty();
-        syncTagButtons();
-    });
     connect(m_customFields, &CustomFieldsEditor::modified, this, &EntryEditorWidget::markDirty);
 
     rebuildTemplateFields();
     updateLoginFieldsVisibility();
     updatePasswordStrengthDisplay();
     updateTotpState();
+    updateChoices();
+    updateSummaries();
+}
+
+void EntryEditorWidget::fillChoices(QMenu* menu, QComboBox* list)
+{
+    menu->clear();
+    auto* group = new QActionGroup(menu);
+    for (int i = 0; i < list->count(); ++i) {
+        const auto shortName = list->itemData(i, ShortNameRole).toString();
+        const auto indent = QString(list->itemData(i, DepthRole).toInt() * 4, QLatin1Char(' '));
+        auto* action = menu->addAction(
+            ModernTheme::plainActionText(indent + (shortName.isEmpty() ? list->itemText(i) : shortName)));
+        action->setCheckable(true);
+        action->setChecked(i == list->currentIndex());
+        group->addAction(action);
+        connect(action, &QAction::triggered, list, [list, i] { list->setCurrentIndex(i); });
+    }
+}
+
+void EntryEditorWidget::updateChoices()
+{
+    const auto folder = m_groupCombo->currentData(ShortNameRole).toString();
+    m_folderChoice->showChoice(icons()->icon(QStringLiteral("ui-folder")),
+                               folder.isEmpty() ? m_groupCombo->currentText() : folder,
+                               m_folderChoice->isEnabled()
+                                   ? tr("Folder: %1").arg(m_groupCombo->currentText())
+                                   : tr("Restore entry from Recycle Bin to change its folder."));
+    const auto type = m_templateCombo->currentText();
+    m_typeChoice->showChoice(icons()->icon(QStringLiteral("ui-template")), type, tr("Type: %1").arg(type));
+    const auto tags = parseTagsText(m_tagsEdit->text()).join(QStringLiteral(", "));
+    m_tagsChoice->showChoice(icons()->icon(QStringLiteral("tag")),
+                             tags.isEmpty() ? tr("No tags") : tags,
+                             tags.isEmpty() ? tr("Tags") : tr("Tags: %1").arg(tags));
+    const auto day = QLocale().toString(m_expiry.date(), QLocale::ShortFormat);
+    m_expiryChoice->showChoice(icons()->icon(QStringLiteral("entry-expire")),
+                               !m_expires                                          ? tr("Never expires")
+                               : m_expiry < Clock::currentDateTime().toLocalTime() ? tr("Expired %1").arg(day)
+                                                                                   : tr("Expires %1").arg(day),
+                               m_expires ? QLocale().toString(m_expiry, QLocale::LongFormat) : tr("Expiration"));
+}
+
+void EntryEditorWidget::updateSummaries()
+{
+    if (!m_autoTypeFold) {
+        return;
+    }
+    const bool usual = m_autoTypeSequence->text().trimmed().isEmpty() && m_autoTypeAssociations.isEmpty();
+    m_autoTypeFold->setSummary(!m_autoTypeEnabled->isChecked() ? tr("Off") : usual ? QString() : tr("Changed"));
+#ifdef KPXC_FEATURE_BROWSER
+    if (m_browserNotHttpAuthCheck) {
+        m_browserFold->setSummary(m_browserHideCheck->isChecked() ? tr("Hidden from the browser")
+                                  : m_browserSkipAutoSubmitCheck->isChecked() || m_browserOnlyHttpAuthCheck->isChecked()
+                                          || m_browserNotHttpAuthCheck->isChecked()
+                                      ? tr("Changed")
+                                      : QString());
+    }
+#endif
+#ifdef KPXC_FEATURE_SSHAGENT
+    if (m_sshFold) {
+        m_sshFold->setSummary(m_sshEnableCheck->isChecked() ? tr("On") : QString());
+    }
+#endif
+}
+
+void EntryEditorWidget::setExpiry(const QDateTime& when)
+{
+    m_expires = when.isValid();
+    m_expiry = when;
+    m_expiryChanged = true;
+    markDirty();
+    updateChoices();
+}
+
+void EntryEditorWidget::fillTagsMenu()
+{
+    const auto lines = m_tagsMenu->actions();
+    for (auto* line : lines.mid(1)) {
+        m_tagsMenu->removeAction(line);
+        line->deleteLater();
+    }
+    const auto chosen = parseTagsText(m_tagsEdit->text());
+    auto tags = m_knownTags;
+    for (const auto& tag : chosen) {
+        if (!tags.contains(tag)) {
+            tags.append(tag);
+        }
+    }
+    tags.sort(Qt::CaseInsensitive);
+    for (const auto& tag : tags) {
+        auto* action = m_tagsMenu->addAction(ModernTheme::plainActionText(tag));
+        action->setCheckable(true);
+        action->setChecked(chosen.contains(tag));
+        connect(action, &QAction::toggled, this, [this, tag](bool wanted) { setTag(tag, wanted); });
+    }
+}
+
+void EntryEditorWidget::setTag(const QString& tag, bool wanted)
+{
+    auto tags = parseTagsText(m_tagsEdit->text());
+    if (tags.contains(tag) == wanted) {
+        return;
+    }
+    if (wanted) {
+        tags.append(tag);
+    } else {
+        tags.removeAll(tag);
+    }
+    m_tagsEdit->setText(tags.join(QStringLiteral(", ")));
+    m_tagsChanged = true;
+    markDirty();
+    updateChoices();
+}
+
+// Also when the menu is closed with something typed, which would be lost otherwise
+void EntryEditorWidget::addNewTag()
+{
+    const auto tags = parseTagsText(m_newTag->text());
+    m_newTag->clear();
+    if (tags.isEmpty()) {
+        return;
+    }
+    for (const auto& tag : tags) {
+        if (!m_knownTags.contains(tag)) {
+            m_knownTags.append(tag);
+        }
+        setTag(tag, true);
+    }
+    if (m_tagsMenu->isVisible()) {
+        fillTagsMenu();
+    }
 }
 
 void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Field& field)
@@ -1338,7 +1427,7 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
         }
         controls->addWidget(m_password, 1);
 
-        m_showPassword = new QPushButton(tr("Show"), container);
+        m_showPassword = new SteadyButton({tr("Show"), tr("Hide")}, container);
         m_showPassword->setObjectName(QStringLiteral("editorShowPassword"));
         m_showPassword->setProperty("role", QStringLiteral("subtleAction"));
         m_showPassword->setCheckable(true);
@@ -1431,7 +1520,7 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
             auto* maskLabel = makeLabel(multilineMaskText(initialValue), container, QStringLiteral("infoText"));
             controls->addWidget(maskLabel, 1);
 
-            row.show = new QPushButton(tr("Show"), container);
+            row.show = new SteadyButton({tr("Show"), tr("Hide")}, container);
             row.show->setObjectName(isNotes ? QStringLiteral("editorShowNotes")
                                             : QStringLiteral("editorShowStandard_%1").arg(field.key));
             row.show->setProperty("role", QStringLiteral("subtleAction"));
@@ -1509,7 +1598,7 @@ void EntryEditorWidget::addStandardRow(QFormLayout* form, const VaultSession::Fi
             controls->setSpacing(6);
             controls->addWidget(row.line, 1);
 
-            row.show = new QPushButton(tr("Show"), parent);
+            row.show = new SteadyButton({tr("Show"), tr("Hide")}, parent);
             row.show->setObjectName(QStringLiteral("editorShowStandard_%1").arg(field.key));
             row.show->setProperty("role", QStringLiteral("subtleAction"));
             row.show->setCheckable(true);
@@ -1638,7 +1727,8 @@ void EntryEditorWidget::rebuildTemplateFields()
                               QStringLiteral("infoText"));
                 controls->addWidget(maskLabel, 1);
 
-                row.show = new QPushButton(startMasked ? tr("Show") : tr("Hide"), container);
+                row.show = new SteadyButton({tr("Show"), tr("Hide")}, container);
+                row.show->setText(startMasked ? tr("Show") : tr("Hide"));
                 row.show->setObjectName(QStringLiteral("editorTemplateShow_%1").arg(sf.key));
                 row.show->setProperty("role", QStringLiteral("subtleAction"));
                 row.show->setCheckable(true);
@@ -1687,7 +1777,7 @@ void EntryEditorWidget::rebuildTemplateFields()
                 }
                 controls->addWidget(row.line, 1);
 
-                row.show = new QPushButton(tr("Show"), m_templateFieldsHost);
+                row.show = new SteadyButton({tr("Show"), tr("Hide")}, m_templateFieldsHost);
                 row.show->setObjectName(QStringLiteral("editorTemplateShow_%1").arg(sf.key));
                 row.show->setProperty("role", QStringLiteral("subtleAction"));
                 row.show->setCheckable(true);
@@ -1817,7 +1907,7 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
     const bool hasUrl = m_url && !m_url->text().trimmed().isEmpty();
     const bool hasTotpAction = (m_addTotp && m_addTotp->isChecked()) || (m_replaceTotp && m_replaceTotp->isChecked());
     const bool hasTotp = (!m_isNew && m_initialTotpConfigured) || hasTotpAction;
-    const bool hasExtraLoginValues = hasUserName || hasUrl || hasTotp;
+    const bool hasExtraLoginValues = hasUserName || hasUrl || hasTotp || !m_links.isEmpty();
     const bool hasEnteredLogin =
         m_hasLoginValues || hasExtraLoginValues || (m_password && !m_password->text().isEmpty()) || m_passwordChanged;
 
@@ -1840,6 +1930,7 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
         if (m_url) {
             m_url->setVisible(visible);
         }
+        m_linksBox->setVisible(visible);
         if (m_totpLabel) {
             m_totpLabel->setVisible(visible);
         }
@@ -1868,6 +1959,9 @@ void EntryEditorWidget::updateLoginFieldsVisibility()
     } else {
         m_showLoginFields->setVisible(true);
         m_loginContainer->setVisible(m_showLoginFields->isChecked());
+    }
+    if (isVisible()) {
+        settleLayouts();
     }
 }
 
@@ -2005,6 +2099,9 @@ void EntryEditorWidget::rebuildAttachmentsUi()
 #ifdef KPXC_FEATURE_SSHAGENT
     updateSshKeyUi();
 #endif
+    if (isVisible()) {
+        settleLayouts();
+    }
 }
 
 VaultSession::EntryEdit EntryEditorWidget::buildEdit() const
@@ -2114,11 +2211,10 @@ VaultSession::EntryEdit EntryEditorWidget::buildEdit() const
             edit.iconNumber = m_iconNumber;
         }
     }
-    if (m_expiryChanged || (m_isNew && m_expiresCheck && m_expiresCheck->isChecked())) {
-        const bool expires = m_expiresCheck && m_expiresCheck->isChecked();
-        edit.expires = expires;
-        if (expires && m_expiryDateTime) {
-            edit.expiryTime = m_expiryDateTime->dateTime().toUTC();
+    if (m_expiryChanged || (m_isNew && m_expires)) {
+        edit.expires = m_expires;
+        if (m_expires) {
+            edit.expiryTime = m_expiry.toUTC();
         }
     }
     if (m_autoTypeChanged
@@ -2309,14 +2405,8 @@ void EntryEditorWidget::updateTotpState()
     const bool isCustom = !isUri && m_totpType->currentData().toInt() == 2;
     m_totpCustomGroup->setVisible(isCustom);
     m_totpCustomGroup->setEnabled(isCustom);
-}
-
-void EntryEditorWidget::syncTagButtons()
-{
-    const auto current = parseTagsText(m_tagsEdit->text());
-    for (auto it = m_tagButtons.cbegin(); it != m_tagButtons.cend(); ++it) {
-        const QSignalBlocker block(it.value());
-        it.value()->setChecked(current.contains(it.key()));
+    if (isVisible()) {
+        settleLayouts();
     }
 }
 
@@ -2332,57 +2422,76 @@ void EntryEditorWidget::rebuildAutoTypeAssociationsUi()
             assoc.sequence.isEmpty() ? tr("%1  (Default sequence)").arg(win) : tr("%1  →  %2").arg(win, assoc.sequence);
         m_autoTypeAssocList->addItem(label);
     }
-    if (m_autoTypeAssocToggle) {
-        m_autoTypeAssocToggle->setText(m_autoTypeAssociations.isEmpty()
-                                           ? tr("Window Associations")
-                                           : tr("Window Associations (%1)").arg(m_autoTypeAssociations.size()));
+    const bool any = !m_autoTypeAssociations.isEmpty();
+    m_autoTypeAssocList->setVisible(any);
+    m_autoTypeAssocList->setFixedHeight(std::min(110, 12 + 28 * static_cast<int>(m_autoTypeAssociations.size())));
+    if (m_autoTypeRemoveAssoc) {
+        m_autoTypeRemoveAssoc->setVisible(any);
     }
     if (m_autoTypeRemoveAssoc) {
         m_autoTypeRemoveAssoc->setEnabled(m_autoTypeEnabled && m_autoTypeEnabled->isChecked()
                                           && m_autoTypeAssocList->currentRow() >= 0);
     }
+    if (isVisible()) {
+        settleLayouts();
+    }
 }
 
-QWidget* EntryEditorWidget::createLinksCard(QWidget* parent)
+QWidget* EntryEditorWidget::createLinks(QWidget* parent)
 {
-    auto* card = new QFrame(parent);
-    card->setObjectName(QStringLiteral("fieldCard"));
-    auto* cardLayout = new QVBoxLayout(card);
-    cardLayout->setContentsMargins(0, 0, 0, 0);
-    cardLayout->setSpacing(8);
-    cardLayout->addWidget(makeLabel(tr("Websites and apps"), card, QStringLiteral("sectionHeader")));
+    m_linksBox = new QWidget(parent);
+    auto* layout = new QVBoxLayout(m_linksBox);
+    layout->setContentsMargins(0, 0, 0, 6);
+    layout->setSpacing(6);
 
-    auto* hint = makeLabel(tr("Other websites and Android apps that use this login. Apps are filled on Android only."),
-                           card,
-                           QStringLiteral("infoText"));
-    cardLayout->addWidget(hint);
-
-    m_linksHost = new QWidget(card);
+    m_linksHost = new QWidget(m_linksBox);
     m_linksHost->setObjectName(QStringLiteral("editorLinksHost"));
     m_linksLayout = new QVBoxLayout(m_linksHost);
     m_linksLayout->setContentsMargins(0, 0, 0, 0);
     m_linksLayout->setSpacing(6);
-    cardLayout->addWidget(m_linksHost);
+    layout->addWidget(m_linksHost);
 
+    auto* more = new QPushButton(tr("Add another website or app"), m_linksBox);
+    more->setObjectName(QStringLiteral("editorLinkMore"));
+    more->setProperty("role", QStringLiteral("subtleAction"));
+    more->setAutoDefault(false);
+    layout->addWidget(more, 0, Qt::AlignLeft);
+
+    auto* input = new QWidget(m_linksBox);
+    input->hide();
+    auto* inputLayout = new QVBoxLayout(input);
+    inputLayout->setContentsMargins(0, 0, 0, 0);
+    inputLayout->setSpacing(6);
     auto* inputRow = new QHBoxLayout;
     inputRow->setSpacing(6);
-    m_linkInput = new QLineEdit(card);
+    m_linkInput = new QLineEdit(input);
     m_linkInput->setObjectName(QStringLiteral("editorLinkInput"));
     m_linkInput->setPlaceholderText(tr("https://example.com or androidapp://com.example.app"));
     m_linkInput->setAccessibleName(tr("Website or app to add"));
     inputRow->addWidget(m_linkInput, 1);
-    auto* add = new QPushButton(tr("Add"), card);
+    auto* add = new QPushButton(tr("Add"), input);
     add->setObjectName(QStringLiteral("editorLinkAdd"));
     add->setProperty("role", QStringLiteral("subtleAction"));
     inputRow->addWidget(add);
-    cardLayout->addLayout(inputRow);
+    inputLayout->addLayout(inputRow);
+    inputLayout->addWidget(makeLabel(
+        tr("The same login works there, too. Websites are for the browser extension, apps for KeePass on Android."),
+        input,
+        QStringLiteral("infoText")));
+    layout->addWidget(input);
 
+    connect(more, &QPushButton::clicked, this, [this, more, input] {
+        more->hide();
+        input->show();
+        settleLayouts();
+        m_linkInput->setFocus();
+    });
     connect(m_linkInput, &QLineEdit::textEdited, this, [this] { markDirty(); });
     connect(add, &QPushButton::clicked, this, &EntryEditorWidget::addLinkFromInput);
     connect(m_linkInput, &QLineEdit::returnPressed, this, &EntryEditorWidget::addLinkFromInput);
 
     rebuildLinksUi();
-    return card;
+    return m_linksBox;
 }
 
 void EntryEditorWidget::addLinkFromInput()
@@ -2441,6 +2550,9 @@ void EntryEditorWidget::rebuildLinksUi()
         m_linksLayout->addWidget(row);
     }
     m_linksHost->setVisible(!m_links.isEmpty());
+    if (isVisible()) {
+        settleLayouts();
+    }
 }
 
 #ifdef KPXC_FEATURE_SSHAGENT
@@ -2480,14 +2592,7 @@ void EntryEditorWidget::setSshAgentDraft(const SshAgentDraft& draft)
             m_sshAttachmentCombo->setCurrentIndex(idx);
         }
     }
-    if (m_sshToggle) {
-        const QSignalBlocker bt(m_sshToggle);
-        m_sshToggle->setChecked(draft.allowUse);
-        m_sshToggle->setText(draft.allowUse ? tr("Hide") : tr("Configure"));
-    }
-    if (m_sshContainer) {
-        m_sshContainer->setVisible(draft.allowUse);
-    }
+    updateSummaries();
     syncSshControls();
     updateSshKeyUi();
 }
@@ -3060,11 +3165,8 @@ void EntryEditorWidget::updateSshKeyUi()
         m_sshAttachmentRadio->setChecked(true);
         m_sshFileRadio->setChecked(false);
         syncSshControls();
-        if (m_sshContainer && m_sshToggle && isSshKey) {
-            const QSignalBlocker bt(m_sshToggle);
-            m_sshToggle->setChecked(true);
-            m_sshToggle->setText(tr("Hide"));
-            m_sshContainer->setVisible(true);
+        if (m_sshFold && isSshKey) {
+            m_sshFold->setChecked(true);
         }
     }
 

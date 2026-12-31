@@ -1376,6 +1376,16 @@ namespace ModernTheme
                 width: 10px;
                 height: 10px;
             }
+            QComboBox[onlyText="true"] {
+                padding: 5px 1px;
+            }
+            QComboBox[onlyText="true"]::drop-down {
+                width: 0px;
+            }
+            QComboBox[onlyText="true"]::down-arrow {
+                image: none;
+                width: 0px;
+            }
             QDateTimeEdit {
                 padding: 5px 26px 5px 8px;
             }
@@ -1413,6 +1423,17 @@ namespace ModernTheme
             }
             QCalendarWidget QToolButton:hover {
                 background: %8;
+            }
+            QCalendarWidget QToolButton::menu-indicator {
+                image: none;
+            }
+            QCalendarWidget#dayPicker, QCalendarWidget#dayPicker QWidget {
+                alternate-background-color: transparent;
+            }
+            QCalendarWidget#dayPicker QWidget#qt_calendar_navigationbar,
+            QCalendarWidget#dayPicker QAbstractItemView, QCalendarWidget#dayPicker QAbstractItemView:enabled {
+                background: transparent;
+                selection-background-color: transparent;
             }
             QSpinBox {
                 padding: 4px 24px 4px 8px;
@@ -1489,6 +1510,9 @@ namespace ModernTheme
             }
             QPushButton[hasMenu="true"] {
                 padding-right: 22px;
+            }
+            QWidget#editorChoices QPushButton {
+                text-align: left;
             }
             QPushButton::menu-indicator {
                 image: url(%1);
@@ -2278,6 +2302,7 @@ namespace ModernTheme
             QDialog[onGlass="true"], QDialog#modernDialog[onGlass="true"] { background: transparent; }
             QMenu { background: transparent; border: 1px solid transparent; border-radius: 12px; }
             QFrame#searchHelpPopup { background: transparent; border: 1px solid transparent; border-radius: 12px; }
+            QPushButton[role="iconAction"]:focus { border: none; outline: none; }
             QMenu::item { border-radius: 7px; }
             QMenu::item:selected { background: %2; }
             QFrame#toast { background: %3; }
