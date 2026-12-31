@@ -359,6 +359,9 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/reports.svg
        share/icons/application/scalable/actions/sort-alphabetical-ascending.svg
        share/icons/application/scalable/actions/sort-alphabetical-descending.svg
+       share/icons/application/scalable/actions/sort-created.svg
+       share/icons/application/scalable/actions/sort-name-ascending.svg
+       share/icons/application/scalable/actions/sort-name-descending.svg
        share/icons/application/scalable/actions/statistics.svg
        share/icons/application/scalable/actions/system-help.svg
        share/icons/application/scalable/actions/system-search.svg
