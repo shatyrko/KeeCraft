@@ -19,13 +19,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  BUILD_PACKAGES: >-
-    build-essential cmake ninja-build ccache libbotan-3-dev libargon2-dev libminizip-dev zlib1g-dev libqrencode-dev
-    libxi-dev libxkbcommon-dev libxtst-dev libpcsclite-dev libusb-1.0-0-dev libkeyutils-dev libreadline-dev
-    qt6-base-dev qt6-base-dev-tools qt6-svg-dev qt6-svg-plugins qt6-tools-dev qt6-l10n-tools xvfb xauth
-    qt6-base-private-dev qt6-pdf-dev libwayland-dev libwayland-bin pkg-config
-
 jobs:
   check:
     name: Code check
@@ -58,9 +51,7 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $BUILD_PACKAGES xclip xdotool dbus-x11 openssh-client
+        run: ./scripts/dev/install-packages.sh
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -94,11 +85,7 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends $BUILD_PACKAGES \
-            qt6-wayland libqt6wlshellintegration6 qt6-xdgdesktopportal-platformtheme \
-            qt6-image-formats-plugins patchelf squashfs-tools desktop-file-utils
+        run: ./scripts/dev/install-packages.sh package
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

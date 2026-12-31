@@ -7,6 +7,7 @@ BUILD_DIR="$REPO_ROOT/build"
 OUTPUT=""
 CACHE_DIR="/tmp/kpxc-appimage-cache"
 SKIP_GUI_SMOKE=0
+UNPACKED=""
 
 APPIMAGETOOL_URL="https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage"
 APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0"
@@ -27,17 +28,22 @@ while [[ $# -gt 0 ]]; do
         CACHE_DIR="$2"
         shift 2
         ;;
+    --unpacked)
+        UNPACKED="$2"
+        shift 2
+        ;;
     --skip-gui-smoke)
         SKIP_GUI_SMOKE=1
         shift
         ;;
     -h | --help)
         cat <<'EOF'
-Usage: ./scripts/dev/build-appimage.sh [--build-dir <dir>] [--output <path>] [--cache-dir <dir>] [--skip-gui-smoke]
+Usage: ./scripts/dev/build-appimage.sh [--build-dir <dir>] [--output <path>] [--cache-dir <dir>] [--skip-gui-smoke] [--unpacked <dir>]
 
 Packages a built KeeWarden tree into a self-contained single-file x86_64
 Type-2 AppImage with isolated io.github.shatyrko.KeeWarden desktop metadata,
 Qt6 Wayland + XCB plugins, and pinned SHA-256-verified appimagetool/runtime.
+With --unpacked the same files are only put into this new folder, to try them: start AppRun in it.
 EOF
         exit 0
         ;;
@@ -78,12 +84,18 @@ download_verified() {
     mv -f "$tmp" "$dest"
 }
 
-mkdir -p "$CACHE_DIR"
-APPIMAGETOOL="$CACHE_DIR/appimagetool-1.9.1-x86_64.AppImage"
-RUNTIME="$CACHE_DIR/runtime-20251108-x86_64"
-download_verified "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256" "$APPIMAGETOOL"
-download_verified "$RUNTIME_URL" "$RUNTIME_SHA256" "$RUNTIME"
-chmod 0755 "$APPIMAGETOOL"
+if [[ -n "$UNPACKED" && -e "$UNPACKED" ]]; then
+    echo "ERROR: '$UNPACKED' is already there." >&2
+    exit 1
+fi
+if [[ -z "$UNPACKED" ]]; then
+    mkdir -p "$CACHE_DIR"
+    APPIMAGETOOL="$CACHE_DIR/appimagetool-1.9.1-x86_64.AppImage"
+    RUNTIME="$CACHE_DIR/runtime-20251108-x86_64"
+    download_verified "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256" "$APPIMAGETOOL"
+    download_verified "$RUNTIME_URL" "$RUNTIME_SHA256" "$RUNTIME"
+    chmod 0755 "$APPIMAGETOOL"
+fi
 
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
@@ -419,6 +431,13 @@ if [[ "$(cat "$STUB_DIR/both/config/keewarden/keepassxc.ini")" != "newer" ]]; th
     exit 1
 fi
 echo "OK [launcher]: settings and paired devices from before the rename are copied once."
+
+if [[ -n "$UNPACKED" ]]; then
+    mkdir -p "$(dirname "$UNPACKED")"
+    cp -a "$APPDIR" "$UNPACKED"
+    echo "Unpacked package: $UNPACKED/AppRun"
+    exit 0
+fi
 
 mkdir -p "$(dirname "$OUTPUT")"
 rm -f "$OUTPUT"
