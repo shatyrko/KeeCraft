@@ -455,6 +455,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/ModernWindow.cpp
         gui2/PasswordGeneratorPanel.cpp
         gui2/Popups.cpp
+        gui2/ScrollVeil.cpp
         gui2/SettingsView.cpp
         gui2/ScrollBars.cpp
         gui2/Sheet.cpp

@@ -30,6 +30,7 @@
 #include "FlowLayout.h"
 #include "ModernTheme.h"
 #include "PasswordGeneratorPanel.h"
+#include "ScrollVeil.h"
 #include "autotype/AutoType.h"
 #include "core/Clock.h"
 #include "core/EntryAttributes.h"
@@ -1137,6 +1138,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
 
     m_scroll->setWidget(panel);
     root->addWidget(m_scroll, 1);
+    new ScrollVeil(headerPanel, m_scroll);
 
     connect(m_addAttachmentButton, &QPushButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(this, tr("Attach file"));

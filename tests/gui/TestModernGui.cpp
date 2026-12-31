@@ -77,6 +77,7 @@
 #include "gui2/Popups.h"
 #include "gui2/QuickUnlockDialog.h"
 #include "gui2/RemoteSyncState.h"
+#include "gui2/ScrollVeil.h"
 #include "gui2/SettingsView.h"
 #include "gui2/Sheet.h"
 #include "gui2/SidebarDrag.h"
@@ -10378,6 +10379,51 @@ void TestModernGui::testCopyPasswordAndTotpNeedsOneTimeCode()
     }
     m_window->openDatabase(path, QStringLiteral("disposable"));
     QTRY_COMPARE(offered(), 0);
+}
+
+// The strip above the form shows in Glass what scrolled out, and nothing at the top or in Simple
+void TestModernGui::testFormShinesThroughItsHeader()
+{
+    const auto drawn = [](QWidget* veil) {
+        QImage picture(veil->size(), QImage::Format_ARGB32_Premultiplied);
+        picture.fill(Qt::transparent);
+        veil->render(&picture, {}, {}, QWidget::RenderFlags());
+        for (int y = 0; y < picture.height(); ++y) {
+            for (int x = 0; x < picture.width(); ++x) {
+                if (qAlpha(picture.pixel(x, y)) > 8) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    for (const bool glass : {true, false}) {
+        Glass::setWanted(glass);
+        if (Glass::on() != glass) {
+            continue; // No blur on this desktop
+        }
+        QWidget host;
+        auto* layout = new QVBoxLayout(&host);
+        auto* bar = new QWidget(&host);
+        bar->setFixedHeight(60);
+        auto* area = new QScrollArea(&host);
+        auto* content = new QLabel(QString(60, QLatin1Char('M')) + QString(80, QLatin1Char('\n')), area);
+        content->setAlignment(Qt::AlignTop);
+        area->setWidget(content);
+        layout->addWidget(bar);
+        layout->addWidget(area);
+        auto* veil = new ScrollVeil(bar, area);
+        host.resize(400, 400);
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        QVERIFY(!drawn(veil));
+        area->verticalScrollBar()->setValue(30);
+        QCOMPARE(drawn(veil), glass);
+        QVERIFY(veil->testAttribute(Qt::WA_TransparentForMouseEvents));
+        area->verticalScrollBar()->setValue(0);
+        QVERIFY(!drawn(veil));
+    }
+    Glass::setWanted(false);
 }
 
 void TestModernGui::testCustomFieldsWithoutFields()
