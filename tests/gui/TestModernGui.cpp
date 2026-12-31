@@ -68,6 +68,7 @@
 #include "gui2/InstalledApps.h"
 #include "gui2/LargeTypeView.h"
 #include "gui2/LockButton.h"
+#include "gui2/MessageBoxes.h"
 #include "gui2/ModernTheme.h"
 #include "gui2/ModernWindow.h"
 #include "gui2/NoteEdit.h"
@@ -460,6 +461,7 @@ private slots:
     void testAboutWindow();
     void testSyncWithDevices();
     void testEntryTopAndGrowingNotes();
+    void testQuestionLinesUp();
     void testNotePage();
     void testNoteTyping();
     void testNoteProtected();
@@ -7898,6 +7900,45 @@ namespace
         }
     }
 } // namespace
+
+void TestModernGui::testQuestionLinesUp()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("question.kdbx")), QStringLiteral("disposable"));
+    for (const auto& text :
+         {QStringLiteral("Save changes to this entry?"),
+          QStringLiteral("Permanently delete 3 entries? ") + QStringLiteral("There is no way back. ").repeated(12)}) {
+        const bool longText = text.size() > 60;
+        handleNextMessageBox([&](QMessageBox* box) {
+            QTest::qWait(300);
+            const auto* sign = box->findChild<QLabel*>(QStringLiteral("qt_msgboxex_icon_label"));
+            const auto* label = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_label"));
+            const auto* title = box->findChild<QLabel*>(QStringLiteral("titleBarText"));
+            QVERIFY(sign && label && title);
+            const int left = sign->mapTo(box, QPoint(0, 0)).x();
+            QVERIFY(std::abs(left - title->mapTo(box, QPoint(title->contentsMargins().left(), 0)).x()) <= 2);
+            const int middle = sign->mapTo(box, QPoint(0, 0)).y() + sign->pixmap().deviceIndependentSize().height() / 2;
+            const int line =
+                label->mapTo(box, QPoint(0, label->contentsRect().top())).y() + label->fontMetrics().height() / 2;
+            QVERIFY2(std::abs(middle - line) <= 1, qPrintable(QStringLiteral("%1 %2").arg(middle).arg(line)));
+            QVERIFY(label->width() >= 290);
+            QVERIFY(label->height() >= label->heightForWidth(label->width()));
+            QCOMPARE(label->wordWrap(), longText);
+            // Return means the answer that was asked to be the default, and only that one looks like it
+            const auto* cancel = qobject_cast<QPushButton*>(box->button(QMessageBox::Cancel));
+            const auto* yes = qobject_cast<QPushButton*>(box->button(QMessageBox::Yes));
+            QVERIFY(cancel->isDefault() && !yes->isDefault());
+            QVERIFY(m_window->focusWidget() == cancel);
+            shoot(m_window.get(), longText ? QStringLiteral("question-long") : QStringLiteral("question"));
+            box->button(QMessageBox::Cancel)->click();
+        });
+        QCOMPARE(MessageBoxes::warning(m_window.get(),
+                                       QStringLiteral("Unsaved entry draft"),
+                                       text,
+                                       QMessageBox::Yes | QMessageBox::Cancel,
+                                       QMessageBox::Cancel),
+                 QMessageBox::Cancel);
+    }
+}
 
 void TestModernGui::testEntryTopAndGrowingNotes()
 {

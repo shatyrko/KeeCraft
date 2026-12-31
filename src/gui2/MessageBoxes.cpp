@@ -22,12 +22,17 @@
 #include "gui/Icons.h"
 
 #include <QApplication>
+#include <QGridLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QPushButton>
 
+#include <algorithm>
+
 namespace
 {
+    constexpr int SignSize = 26;
+
     void applyLook(QMessageBox* box)
     {
         const auto c = ModernTheme::colors(QApplication::palette());
@@ -55,10 +60,20 @@ namespace
             break;
         }
         if (!name.isEmpty()) {
-            box->setIconPixmap(icons()->icon(name, true, color).pixmap(QSize(28, 28), box->devicePixelRatioF()));
+            const auto sign = icons()->icon(name, true, color).pixmap(QSize(64, 64), box->devicePixelRatioF());
+            box->setIconPixmap(ModernTheme::fitIcon(sign, SignSize, box->devicePixelRatioF()));
+            if (auto* picture = box->findChild<QLabel*>(QStringLiteral("qt_msgboxex_icon_label"))) {
+                picture->setContentsMargins(0, 0, 0, 0);
+                picture->setIndent(0);
+            }
             if (auto* text = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_label"))) {
-                text->setAlignment(Qt::AlignLeft | Qt::AlignVCenter); // In line with the sign
-                text->setMinimumHeight(38);
+                // The first line is level with the middle of the sign, more lines follow below
+                text->ensurePolished();
+                const int above = std::max(0, (SignSize - text->fontMetrics().height()) / 2);
+                text->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+                text->setIndent(0);
+                text->setContentsMargins(0, above, 0, 6);
+                text->setMinimumHeight(SignSize + 6);
             }
         }
         for (auto* button : box->buttons()) {
@@ -68,7 +83,13 @@ namespace
             }
         }
         if (auto* layout = box->layout()) {
+            // The sign starts where the title starts
             layout->setContentsMargins(20, 10, 20, 16);
+            if (auto* grid = qobject_cast<QGridLayout*>(layout)) {
+                grid->setHorizontalSpacing(3);
+                // Not a minimum of the text itself: then the box would think that long texts fit and cut them off
+                grid->setColumnMinimumWidth(grid->columnCount() - 1, 300);
+            }
         }
     }
 } // namespace

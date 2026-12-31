@@ -30,9 +30,11 @@
 #include <QKeyEvent>
 #include <QLayout>
 #include <QMainWindow>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QShortcut>
 #include <QTimer>
 #include <QVariantAnimation>
@@ -518,8 +520,21 @@ void Sheet::open()
     if (!m_executing) {
         m_dialog->show();
     }
+    // A question starts on its own default button, often the one that changes nothing. Return must not press another.
+    QPointer<QPushButton> answer;
+    if (qobject_cast<QMessageBox*>(m_dialog)) {
+        const auto buttons = m_dialog->findChildren<QPushButton*>();
+        const auto found = std::find_if(
+            buttons.cbegin(), buttons.cend(), [](const QPushButton* button) { return button->isDefault(); });
+        if (found != buttons.cend()) {
+            answer = *found;
+        }
+    }
     // The dialog may already have chosen where to start
-    QTimer::singleShot(0, this, [this] {
+    QTimer::singleShot(0, this, [this, answer] {
+        if (answer && active() == m_dialog) {
+            answer->setFocus(Qt::OtherFocusReason);
+        }
         if (m_dialog && active() == m_dialog && !m_dialog->isAncestorOf(window()->focusWidget())) {
             focusEdge(false);
         }

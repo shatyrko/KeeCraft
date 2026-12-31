@@ -17,6 +17,7 @@
 - Icons of entries without an empty border, thinner scroll bars, and a round button for new entries.
 - The modern interface is always the default. Classic is only used when it was chosen in the settings.
 - Fixed: cut off letters on some buttons, and lines left behind by a dialog that was moved.
+- Fixed: Return now presses the preselected answer of a question. In some, such as deleting for good, that is "Cancel", but it pressed "Yes".
 - Fixed: ticking a box in a secure note removed the custom fields of that note.
 - Fixed: changed tags, "Clone with options" and moving an entry up or down were not saved automatically.
 - Fixed: after answering "Save changes?", the space key could lock the vault.
