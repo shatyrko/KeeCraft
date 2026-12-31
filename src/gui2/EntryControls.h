@@ -24,6 +24,7 @@
 #include <QMenu>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QTimer>
 
 // To be called after something was shown or hidden. A form in a form takes several rounds to find its size, and
 // each of them would be painted: things flash at the wrong place for a moment.
@@ -56,6 +57,50 @@ protected:
 
 private:
     int edge() const;
+};
+
+// A number with a minus and a plus beside it, no higher than a button. The number can also be typed.
+class NumberStepper final : public QPushButton
+{
+    Q_OBJECT
+
+public:
+    // "text" is what stands there, with %1 for the number. A click goes to the next multiple of "step".
+    NumberStepper(const QString& name, const QString& text, const QString& tip, QWidget* parent);
+    void setRange(int lowest, int highest, int step = 1);
+    void setValue(int value);
+    int value() const;
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+signals:
+    void valueChanged(int value);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
+
+private:
+    int sideAt(const QPoint& pos) const;
+    void go(int direction);
+    void finishTyping();
+
+    QString m_text;
+    QString m_tip;
+    QString m_typed; // While somebody types, empty otherwise
+    QTimer m_repeat;
+    int m_lowest = 0;
+    int m_highest = 99;
+    int m_step = 1;
+    int m_value = 0;
+    int m_hover = 0; // -1 is the minus, 1 is the plus
+    int m_pressed = 0;
 };
 
 // Stays open while lines are ticked, until something else is clicked

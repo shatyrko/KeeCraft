@@ -15,6 +15,8 @@
 - Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone.
 - What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
 - Glass: while you scroll the form of an entry, its name and buttons lie on a pane of glass that bends what passes below its edge.
+- Glass: in the sidebar and the lists, what scrolls out at the top goes on behind the controls there, more and more blurred, until it is gone.
+- One-time passwords: everything of the format fits in one line, with small minus and plus buttons for the numbers.
 - The scroll bar of the entries lies beside the list, no longer on the selected entry.
 - The looks Simple and Glass have icons that fit.
 - Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.

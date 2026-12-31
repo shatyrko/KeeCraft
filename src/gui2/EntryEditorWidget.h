@@ -34,6 +34,7 @@
 #include <functional>
 
 class ChoiceButton;
+class NumberStepper;
 class ChoiceMenu;
 class CustomFieldsEditor;
 class FoldButton;
@@ -292,6 +293,7 @@ private:
     QPushButton* m_sshGenConfirm = nullptr;
     QPushButton* m_sshPasteConfirm = nullptr;
     ChoiceButton* m_totpChoice = nullptr;
+    ChoiceButton* m_totpAlgorithmChoice = nullptr;
     QPushButton* m_iconButton = nullptr;
     QComboBox* m_groupCombo = nullptr;
     QComboBox* m_templateCombo = nullptr;
@@ -324,9 +326,8 @@ private:
     QPushButton* m_showTotpSecret = nullptr;
     QPushButton* m_pasteTotpUri = nullptr;
     QComboBox* m_totpType = nullptr;
-    QWidget* m_totpCustomGroup = nullptr;
-    QSpinBox* m_totpDigits = nullptr;
-    QSpinBox* m_totpStep = nullptr;
+    NumberStepper* m_totpDigits = nullptr;
+    NumberStepper* m_totpStep = nullptr;
     QComboBox* m_totpAlgorithm = nullptr;
     QLabel* m_totpUriHint = nullptr;
 

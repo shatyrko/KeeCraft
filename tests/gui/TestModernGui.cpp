@@ -61,6 +61,7 @@
 #include "gui2/BarService.h"
 #include "gui2/ClassicBridge.h"
 #include "gui2/CustomFieldsEditor.h"
+#include "gui2/EntryControls.h"
 #include "gui2/EntryEditorWidget.h"
 #include "gui2/Glass.h"
 #include "gui2/IconLibrary.h"
@@ -511,6 +512,8 @@ private slots:
     void testFormShinesThroughItsHeader();
     void testErrorsStandBesideTheirField();
     void testMenusOpenInTheMiddle();
+    void testNumberStepper();
+    void testListFadesBehindItsHeader();
     void testDragEntriesToFoldersAndTags();
     void testWindowWithoutTitleBar();
     void testSidebarSymmetryAndPaneMargins();
@@ -10511,6 +10514,78 @@ void TestModernGui::testMenusOpenInTheMiddle()
     QVERIFY(days->y() > expiry->y() + expiry->height() / 2);
     days->close();
     expiry->close();
+}
+
+void TestModernGui::testNumberStepper()
+{
+    QWidget host;
+    auto* row = new QHBoxLayout(&host);
+    auto* button = new QPushButton(QStringLiteral("Show"), &host);
+    button->setProperty("role", QStringLiteral("subtleAction"));
+    auto* number =
+        new NumberStepper(QStringLiteral("number"), QStringLiteral("%1 s"), QStringLiteral("Seconds"), &host);
+    row->addWidget(button);
+    row->addWidget(number);
+    number->setRange(1, 86400, 15);
+    number->setValue(30);
+    host.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&host));
+    QCOMPARE(number->sizeHint().height(), button->sizeHint().height());
+
+    const QPoint minus(10, number->height() / 2);
+    const QPoint plus(number->width() - 10, number->height() / 2);
+    QSignalSpy changed(number, &NumberStepper::valueChanged);
+    QTest::mouseClick(number, Qt::LeftButton, {}, plus);
+    QCOMPARE(number->value(), 45);
+    QTest::mouseClick(number, Qt::LeftButton, {}, minus);
+    QTest::mouseClick(number, Qt::LeftButton, {}, minus);
+    QTest::mouseClick(number, Qt::LeftButton, {}, minus);
+    QCOMPARE(number->value(), 1);
+    QTest::mouseClick(number, Qt::LeftButton, {}, minus);
+    QCOMPARE(number->value(), 1);
+    QCOMPARE(changed.count(), 4);
+    QTest::mouseClick(number, Qt::LeftButton, {}, number->rect().center());
+    QCOMPARE(number->value(), 1);
+
+    QTest::keyClicks(number, QStringLiteral("90"));
+    QCOMPARE(number->value(), 90);
+    QTest::keyClick(number, Qt::Key_Backspace);
+    QCOMPARE(number->value(), 9);
+    QTest::keyClick(number, Qt::Key_Up);
+    QCOMPARE(number->value(), 15);
+    // Typing starts again after a step
+    QTest::keyClicks(number, QStringLiteral("7"));
+    QCOMPARE(number->value(), 7);
+}
+
+void TestModernGui::testListFadesBehindItsHeader()
+{
+    // Sidebar, entries and system keyring. How it looks can only be seen on a desktop with blur.
+    const auto fades = m_window->findChildren<QWidget*>(QStringLiteral("scrollFade"));
+    QCOMPARE(fades.size(), 3);
+    for (const auto* fade : fades) {
+        QVERIFY(fade->testAttribute(Qt::WA_TransparentForMouseEvents));
+        QCOMPARE(fade->focusPolicy(), Qt::NoFocus);
+    }
+    // The rows that are out of sight above, painted as they were in sight
+    QListWidget view;
+    for (int i = 0; i < 40; ++i) {
+        view.addItem(QString::number(i));
+    }
+    view.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    view.resize(200, 200);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    QStringList painted;
+    GlassDrop drop(&view, 10, [&](QPainter*, const QModelIndex& index) { painted << index.data().toString(); });
+    QImage image(200, 60, QImage::Format_ARGB32_Premultiplied);
+    QPainter painter(&image);
+    drop.paintAbove(painter, 60);
+    QVERIFY(painted.isEmpty());
+    const int row = view.visualItemRect(view.item(0)).height();
+    view.verticalScrollBar()->setValue(row * 5);
+    drop.paintAbove(painter, row * 2);
+    QCOMPARE(painted, QStringList({QStringLiteral("4"), QStringLiteral("3")}));
 }
 
 void TestModernGui::testDragEntriesToFoldersAndTags()

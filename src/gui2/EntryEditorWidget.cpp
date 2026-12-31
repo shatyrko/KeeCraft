@@ -518,7 +518,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
     totpForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
     totpForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
-    auto* secretRow = new QHBoxLayout;
     m_totpSecret = new QLineEdit(m_totpDrawer);
     m_totpSecret->setObjectName(QStringLiteral("editorTotpSecret"));
     m_totpSecret->setEchoMode(QLineEdit::Password);
@@ -532,11 +531,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_pasteTotpUri = new QPushButton(tr("Paste URI"), m_totpDrawer);
     m_pasteTotpUri->setObjectName(QStringLiteral("editorTotpPasteUri"));
     m_pasteTotpUri->setProperty("role", QStringLiteral("subtleAction"));
-    secretRow->addWidget(m_showTotpSecret);
-    secretRow->addWidget(m_pasteTotpUri);
-    secretRow->addStretch();
     totpForm->addRow(makeLabel(tr("Secret / URI"), m_totpDrawer, QStringLiteral("fieldLabel")), m_totpSecret);
-    totpForm->addRow(secretRow);
 
     m_totpType = new QComboBox(m_totpDrawer);
     m_totpType->setObjectName(QStringLiteral("editorTotpType"));
@@ -548,33 +543,31 @@ void EntryEditorWidget::initUi(const QString& nameless,
     connect(formatMenu, &QMenu::aboutToShow, this, [this, formatMenu] { fillChoices(formatMenu, m_totpType); });
     m_totpChoice = new ChoiceButton(QStringLiteral("editorTotpChoice"), formatMenu, m_totpDrawer);
 
-    m_totpCustomGroup = new QWidget(m_totpDrawer);
-    auto* customRow = new QHBoxLayout(m_totpCustomGroup);
-    customRow->setContentsMargins(0, 0, 0, 0);
-    m_totpDigits = new QSpinBox(m_totpCustomGroup);
-    m_totpDigits->setObjectName(QStringLiteral("editorTotpDigits"));
+    m_totpDigits =
+        new NumberStepper(QStringLiteral("editorTotpDigits"), tr("%1 digits"), tr("Length of the code"), m_totpDrawer);
     m_totpDigits->setRange(1, 10);
     m_totpDigits->setValue(totp.configured ? static_cast<int>(totp.digits) : 6);
-    m_totpStep = new QSpinBox(m_totpCustomGroup);
-    m_totpStep->setObjectName(QStringLiteral("editorTotpStep"));
-    m_totpStep->setRange(1, 86400);
+    m_totpStep = new NumberStepper(
+        QStringLiteral("editorTotpStep"), tr("%1 s"), tr("Seconds until there is a new code"), m_totpDrawer);
+    m_totpStep->setRange(1, 86400, 15);
     m_totpStep->setValue(totp.configured ? static_cast<int>(totp.step) : 30);
-    m_totpStep->setSuffix(tr(" s"));
-    m_totpAlgorithm = new QComboBox(m_totpCustomGroup);
+    m_totpAlgorithm = new QComboBox(m_totpDrawer);
     m_totpAlgorithm->setObjectName(QStringLiteral("editorTotpAlgorithm"));
     m_totpAlgorithm->addItem(QStringLiteral("SHA-1"), 0);
     m_totpAlgorithm->addItem(QStringLiteral("SHA-256"), 1);
     m_totpAlgorithm->addItem(QStringLiteral("SHA-512"), 2);
-    customRow->addWidget(new QLabel(tr("Digits"), m_totpCustomGroup));
-    customRow->addWidget(m_totpDigits);
-    customRow->addWidget(new QLabel(tr("Period"), m_totpCustomGroup));
-    customRow->addWidget(m_totpStep);
-    customRow->addWidget(m_totpAlgorithm);
-    customRow->addStretch();
-    auto* formatRow = new FlowLayout(8, 8);
+    m_totpAlgorithm->hide();
+    auto* algorithmMenu = new ChoiceMenu(this);
+    connect(algorithmMenu, &QMenu::aboutToShow, this, [this, algorithmMenu] {
+        fillChoices(algorithmMenu, m_totpAlgorithm);
+    });
+    m_totpAlgorithmChoice = new ChoiceButton(QStringLiteral("editorTotpAlgorithmChoice"), algorithmMenu, m_totpDrawer);
+    auto* formatRow = new FlowLayout(6, 8);
     formatRow->setContentsMargins(0, 2, 0, 0);
-    formatRow->addWidget(m_totpChoice);
-    formatRow->addWidget(m_totpCustomGroup);
+    for (auto* button : std::initializer_list<QWidget*>{
+             m_showTotpSecret, m_pasteTotpUri, m_totpChoice, m_totpDigits, m_totpStep, m_totpAlgorithmChoice}) {
+        formatRow->addWidget(button);
+    }
     totpForm->addRow(formatRow);
 
     m_totpUriHint =
@@ -1271,9 +1264,12 @@ void EntryEditorWidget::initUi(const QString& nameless,
         markDirty();
         updateTotpState();
     });
-    connect(m_totpDigits, &QSpinBox::valueChanged, this, &EntryEditorWidget::markDirty);
-    connect(m_totpStep, &QSpinBox::valueChanged, this, &EntryEditorWidget::markDirty);
-    connect(m_totpAlgorithm, &QComboBox::currentIndexChanged, this, &EntryEditorWidget::markDirty);
+    connect(m_totpDigits, &NumberStepper::valueChanged, this, &EntryEditorWidget::markDirty);
+    connect(m_totpStep, &NumberStepper::valueChanged, this, &EntryEditorWidget::markDirty);
+    connect(m_totpAlgorithm, &QComboBox::currentIndexChanged, this, [this] {
+        markDirty();
+        updateTotpState();
+    });
 
     connect(m_customFields, &CustomFieldsEditor::modified, this, &EntryEditorWidget::markDirty);
 
@@ -1292,7 +1288,7 @@ void EntryEditorWidget::fillChoices(ChoiceMenu* menu, QComboBox* list)
         const auto shortName = list->itemData(i, ShortNameRole).toString();
         auto* action = menu->addChoice(list == m_groupCombo      ? folderIcon(i)
                                        : list == m_templateCombo ? typeIcon(i)
-                                                                 : icons()->icon(QStringLiteral("totp")),
+                                                                 : QIcon(),
                                        shortName.isEmpty() ? list->itemText(i) : shortName,
                                        list->itemData(i, DepthRole).toInt(),
                                        i == list->currentIndex());
@@ -2544,11 +2540,12 @@ void EntryEditorWidget::updateTotpState()
     m_totpUriHint->setVisible(isUri);
     m_totpType->setEnabled(!isUri);
     m_totpChoice->setVisible(!isUri); // An address says it itself
-    m_totpChoice->showChoice(
-        icons()->icon(QStringLiteral("totp")), m_totpType->currentText(), tr("How the codes are made"));
+    m_totpChoice->showChoice({}, m_totpType->currentText(), tr("How the codes are made"));
     const bool isCustom = !isUri && m_totpType->currentData().toInt() == 2;
-    m_totpCustomGroup->setVisible(isCustom);
-    m_totpCustomGroup->setEnabled(isCustom);
+    m_totpDigits->setVisible(isCustom);
+    m_totpStep->setVisible(isCustom);
+    m_totpAlgorithmChoice->setVisible(isCustom);
+    m_totpAlgorithmChoice->showChoice({}, m_totpAlgorithm->currentText(), tr("Algorithm of the codes"));
     if (isVisible()) {
         settleLayouts();
     }

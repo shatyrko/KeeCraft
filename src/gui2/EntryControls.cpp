@@ -31,6 +31,7 @@
 #include <QStylePainter>
 #include <QTextCharFormat>
 #include <QToolButton>
+#include <QWheelEvent>
 
 #include <algorithm>
 
@@ -95,7 +96,7 @@ int ChoiceButton::edge() const
 QSize ChoiceButton::sizeHint() const
 {
     const int text = fontMetrics().size(Qt::TextShowMnemonic, this->text()).width();
-    return {edge() + iconSize().width() + 7 + text + 28, QPushButton::sizeHint().height()};
+    return {edge() + (icon().isNull() ? 0 : iconSize().width() + 7) + text + 28, QPushButton::sizeHint().height()};
 }
 
 QSize ChoiceButton::minimumSizeHint() const
@@ -116,9 +117,219 @@ void ChoiceButton::paintEvent(QPaintEvent*)
     const QRect picture(edge(), (height() - iconSize().height()) / 2, iconSize().width(), iconSize().height());
     icon().paint(&painter, picture, Qt::AlignCenter, isEnabled() ? QIcon::Normal : QIcon::Disabled);
     painter.setPen(isEnabled() ? c.primaryText : c.infoText);
-    painter.drawText(rect().adjusted(picture.right() + 8, 0, -20, 0),
+    painter.drawText(rect().adjusted(icon().isNull() ? edge() : picture.right() + 8, 0, -20, 0),
                      Qt::AlignLeft | Qt::AlignVCenter | Qt::TextShowMnemonic,
                      text());
+}
+
+namespace
+{
+    constexpr int SideWidth = 24; // Of the minus and the plus
+}
+
+NumberStepper::NumberStepper(const QString& name, const QString& text, const QString& tip, QWidget* parent)
+    : QPushButton(parent)
+    , m_text(text)
+    , m_tip(tip)
+{
+    setObjectName(name);
+    setProperty("role", QStringLiteral("subtleAction"));
+    setToolTip(ModernTheme::plainToolTip(tip));
+    setAutoDefault(false);
+    setMouseTracking(true);
+    connect(&m_repeat, &QTimer::timeout, this, [this] {
+        m_repeat.setInterval(70);
+        go(m_pressed);
+    });
+}
+
+void NumberStepper::setRange(int lowest, int highest, int step)
+{
+    m_lowest = lowest;
+    m_highest = highest;
+    m_step = step;
+    setValue(m_value);
+}
+
+void NumberStepper::setValue(int value)
+{
+    value = std::clamp(value, m_lowest, m_highest);
+    setAccessibleName(QStringLiteral("%1: %2").arg(m_tip, m_text.arg(value)));
+    if (value != m_value) {
+        m_value = value;
+        updateGeometry();
+        emit valueChanged(value);
+    }
+    update();
+}
+
+int NumberStepper::value() const
+{
+    return m_value;
+}
+
+void NumberStepper::go(int direction)
+{
+    m_typed.clear();
+    if (direction > 0) {
+        setValue((m_value / m_step + 1) * m_step);
+    } else if (direction < 0) {
+        setValue((m_value - 1) / m_step * m_step);
+    }
+}
+
+void NumberStepper::finishTyping()
+{
+    if (!m_typed.isEmpty()) {
+        m_typed.clear();
+        update();
+    }
+}
+
+int NumberStepper::sideAt(const QPoint& pos) const
+{
+    return !rect().contains(pos) ? 0 : pos.x() < SideWidth ? -1 : pos.x() >= width() - SideWidth ? 1 : 0;
+}
+
+QSize NumberStepper::sizeHint() const
+{
+    const auto metrics = fontMetrics();
+    // The same width for every number of two digits
+    const int text =
+        std::max(metrics.horizontalAdvance(m_text.arg(m_value)), metrics.horizontalAdvance(m_text.arg(88)));
+    // An empty button is lower than one with a text
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    option.text = m_text.arg(m_value);
+    const int height =
+        style()->sizeFromContents(QStyle::CT_PushButton, &option, {text, metrics.height()}, this).height();
+    return {text + 2 * SideWidth + 2, height};
+}
+
+QSize NumberStepper::minimumSizeHint() const
+{
+    return sizeHint();
+}
+
+void NumberStepper::paintEvent(QPaintEvent*)
+{
+    QStylePainter painter(this);
+    QStyleOptionButton option;
+    initStyleOption(&option);
+    option.text.clear();
+    // Only the part below the pointer reacts
+    option.state.setFlag(QStyle::State_MouseOver, false);
+    option.state.setFlag(QStyle::State_Sunken, false);
+    option.state.setFlag(QStyle::State_Raised, true);
+    painter.drawControl(QStyle::CE_PushButton, option);
+
+    const auto c = ModernTheme::colors(QApplication::palette());
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (const int side : {-1, 1}) {
+        const QPointF center(side < 0 ? SideWidth / 2.0 : width() - SideWidth / 2.0, height() / 2.0);
+        const bool possible = isEnabled() && (side < 0 ? m_value > m_lowest : m_value < m_highest);
+        if (possible && (m_hover == side || m_pressed == side)) {
+            auto shade = c.primaryText;
+            shade.setAlphaF(m_pressed == side ? 0.22f : 0.12f);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(shade);
+            painter.drawEllipse(center, 9, 9);
+        }
+        auto sign = possible ? c.primaryText : c.infoText;
+        sign.setAlphaF(possible ? 1.0f : 0.5f);
+        painter.setPen(QPen(sign, 1.4, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(center - QPointF(3.5, 0), center + QPointF(3.5, 0));
+        if (side > 0) {
+            painter.drawLine(center - QPointF(0, 3.5), center + QPointF(0, 3.5));
+        }
+    }
+    painter.setPen(!isEnabled() ? c.infoText : m_typed.isEmpty() ? c.primaryText : c.accent);
+    painter.drawText(rect(), Qt::AlignCenter, m_text.arg(m_value));
+}
+
+void NumberStepper::mousePressEvent(QMouseEvent* event)
+{
+    if (event->button() != Qt::LeftButton) {
+        event->ignore();
+        return;
+    }
+    m_pressed = sideAt(event->position().toPoint());
+    go(m_pressed);
+    if (m_pressed) {
+        m_repeat.start(400);
+    }
+    update();
+}
+
+void NumberStepper::mouseReleaseEvent(QMouseEvent*)
+{
+    m_repeat.stop();
+    m_pressed = 0;
+    update();
+}
+
+void NumberStepper::mouseMoveEvent(QMouseEvent* event)
+{
+    const int side = sideAt(event->position().toPoint());
+    if (side != m_hover) {
+        m_hover = side;
+        update();
+    }
+}
+
+void NumberStepper::leaveEvent(QEvent* event)
+{
+    m_hover = 0;
+    QPushButton::leaveEvent(event);
+}
+
+// Only when it is the chosen one, or it would change while the page is scrolled
+void NumberStepper::wheelEvent(QWheelEvent* event)
+{
+    if (!hasFocus() || !event->angleDelta().y()) {
+        event->ignore();
+        return;
+    }
+    go(event->angleDelta().y() > 0 ? 1 : -1);
+    event->accept();
+}
+
+void NumberStepper::keyPressEvent(QKeyEvent* event)
+{
+    const auto text = event->text();
+    if (event->key() == Qt::Key_Up || event->key() == Qt::Key_Plus) {
+        go(1);
+    } else if (event->key() == Qt::Key_Down || event->key() == Qt::Key_Minus) {
+        go(-1);
+    } else if (text.size() == 1 && text.at(0) >= QLatin1Char('0') && text.at(0) <= QLatin1Char('9')) {
+        auto typed = m_typed + text;
+        // Too much: a new number starts
+        if (typed.toLongLong() > m_highest) {
+            typed = text;
+        }
+        if (typed.toInt() > 0) {
+            setValue(typed.toInt());
+            m_typed = typed;
+        }
+        update();
+    } else if (event->key() == Qt::Key_Backspace) {
+        auto typed = m_typed.isEmpty() ? QString::number(m_value) : m_typed;
+        typed.chop(1);
+        setValue(typed.toInt());
+        m_typed = typed;
+        update();
+    } else if (event->key() == Qt::Key_Space) {
+        event->accept();
+    } else {
+        finishTyping();
+        QPushButton::keyPressEvent(event);
+    }
+}
+
+void NumberStepper::focusOutEvent(QFocusEvent* event)
+{
+    finishTyping();
+    QPushButton::focusOutEvent(event);
 }
 
 void TickMenu::mouseReleaseEvent(QMouseEvent* event)
@@ -175,7 +386,7 @@ QAction* ChoiceMenu::addChoice(const QIcon& icon, const QString& name, int depth
     auto look = font();
     look.setWeight(chosen ? QFont::Bold : look.weight());
     const qreal space = std::max(1.0, QFontMetricsF(look).horizontalAdvance(QLatin1Char(' ')));
-    const int spaces = int(std::ceil((depth * ChoiceIndent + ChoiceIcon + 8) / space));
+    const int spaces = int(std::ceil((depth * ChoiceIndent + (icon.isNull() ? 0 : ChoiceIcon + 8)) / space));
     auto* action = addAction(QString(spaces, QLatin1Char(' ')) + ModernTheme::plainActionText(name));
     action->setProperty(PictureKey, icon);
     action->setProperty(DepthKey, depth);
