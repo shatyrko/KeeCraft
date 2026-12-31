@@ -103,6 +103,7 @@ namespace
     };
 
     bool s_compactView = false;
+    bool s_stripedRows = true;
 
     // Changes numbers for the compact view and remembers the original ones. Numbers that somebody else set in the
     // meantime count as the new original.
@@ -462,7 +463,7 @@ namespace
                         auto edge = QApplication::palette().color(QPalette::Highlight);
                         edge.setAlpha(dark ? 190 : 230);
                         Glass::pane(widget,
-                                    std::min(widget->width(), widget->height()) / 2.0,
+                                    std::min({20.0, widget->width() / 2.0, widget->height() / 2.0}),
                                     0,
                                     dark ? QColor(0, 0, 0, active ? 96 : 72)
                                          : QColor(255, 255, 255, active ? 190 : 140),
@@ -799,6 +800,18 @@ namespace ModernTheme
         for (auto* widget : QApplication::allWidgets()) {
             respaceWidget(widget);
         }
+    }
+
+    void setStripedRows(bool striped)
+    {
+        s_stripedRows = striped;
+    }
+
+    void paintNarrowLine(QPainter* painter, const QRect& row)
+    {
+        const auto c = colors(QApplication::palette());
+        painter->fillRect(QRectF(row.left() + 8, row.top() + ModernTheme::NarrowTitleHeight / 2, 18, 1),
+                          c.dark || Glass::on() ? c.cardBorder : c.cardBorder.darker(104));
     }
 
     // Without the empty border. Pictures have borders of different widths, not even the same on all sides, and would
@@ -2333,7 +2346,6 @@ namespace
                && !index.data(Qt::DecorationRole).value<QIcon>().isNull();
     }
 
-    constexpr int NarrowTitleHeight = 11;
 } // namespace
 
 SidebarDelegate::SidebarDelegate(QObject* parent)
@@ -2372,8 +2384,7 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
 
     const bool narrow = isNarrow(option.widget);
     if (narrow && kind == ModernTheme::SidebarKind::SectionHeader) {
-        painter->fillRect(QRectF(option.rect.left() + 8, option.rect.top() + NarrowTitleHeight / 2, 18, 1),
-                          c.dark || Glass::on() ? c.cardBorder : c.cardBorder.darker(104));
+        ModernTheme::paintNarrowLine(painter, option.rect);
         if (isTagsTitle(index)) {
             const auto place = ModernTheme::narrowTitleIcon(option.rect);
             if (hovered) {
@@ -2497,7 +2508,8 @@ QSize SidebarDelegate::sizeHint(const QStyleOptionViewItem& option, const QModel
     const auto kind = static_cast<ModernTheme::SidebarKind>(index.data(ModernTheme::KindRole).toInt());
     const bool header = kind == ModernTheme::SidebarKind::SectionHeader;
     if (header && isNarrow(option.widget)) {
-        return {option.rect.width(), NarrowTitleHeight + (isTagsTitle(index) ? (s_compactView ? 25 : 32) : 0)};
+        return {option.rect.width(),
+                ModernTheme::NarrowTitleHeight + (isTagsTitle(index) ? (s_compactView ? 25 : 32) : 0)};
     }
     const int height = s_compactView ? (header ? 28 : 25) : (header ? 36 : 32);
     return QSize(option.rect.width(), height);
@@ -2505,7 +2517,7 @@ QSize SidebarDelegate::sizeHint(const QStyleOptionViewItem& option, const QModel
 
 QRect ModernTheme::narrowTitleIcon(const QRect& row)
 {
-    return row.adjusted(0, NarrowTitleHeight + 1, 0, -1);
+    return row.adjusted(0, ModernTheme::NarrowTitleHeight + 1, 0, -1);
 }
 
 EntryListDelegate::EntryListDelegate(QObject* parent)
@@ -2540,7 +2552,7 @@ void EntryListDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
         painter->setPen(Qt::NoPen);
         painter->setBrush(selected ? c.selectionBg : c.hoverBg);
         painter->drawRoundedRect(option.rect.adjusted(0, 1, 0, -1), 8, 8);
-    } else if (!Glass::on() && index.row() % 2) {
+    } else if (s_stripedRows && !Glass::on() && index.row() % 2) {
         // Every other row is a little darker, so that the eye stays in its line
         painter->setPen(Qt::NoPen);
         painter->setBrush(c.dark ? QColor(255, 255, 255, 9) : QColor(QStringLiteral("#f7f7fa")));

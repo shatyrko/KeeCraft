@@ -11096,15 +11096,21 @@ void TestModernGui::testNarrowSidebar()
     QVERIFY(letter->isHidden());
     click(QStringLiteral("Folders")); // Closed here, open there
     QVERIFY(!shown(QStringLiteral("First")));
-    const int iconMiddle = button->mapTo(pane, button->rect().center()).x();
+    QVERIFY(!button->isVisible());
 
-    QTest::mouseClick(button, Qt::LeftButton);
-    QTRY_COMPARE(pane->width(), 54);
+    const auto arrived = [&](int width) { return pane->width() == width && !letter->graphicsEffect(); };
+    QTest::keyClick(m_window.get(), Qt::Key_F9);
+    QTRY_VERIFY(arrived(54));
+    QVERIFY(button->isVisible());
     QCOMPARE(tree->viewport()->width(), 34);
     QCOMPARE(tree->visualItemRect(tree->topLevelItem(0)).width(), 34);
     QCOMPARE(list->parentWidget()->width(), listWidth);
-    QCOMPARE(button->mapTo(pane, button->rect().center()).x(), iconMiddle);
     QVERIFY(bar->height() > bar->width());
+    for (const auto* part : bar->findChildren<QWidget*>()) {
+        if (part->isVisible() && part != letter->parentWidget()) {
+            QCOMPARE(part->mapTo(bar, part->rect().center()).x(), bar->rect().center().x());
+        }
+    }
     QCOMPARE(letter->text(), QStringLiteral("N"));
     QVERIFY(config()->get(Config::GUI_ModernNarrowSidebar).toBool());
     for (const auto& name : {QStringLiteral("First"), QStringLiteral("Second"), QStringLiteral("Third")}) {
@@ -11155,9 +11161,51 @@ void TestModernGui::testNarrowSidebar()
     QTRY_COMPARE(line(QStringLiteral("red"))->data(0, ModernTheme::CountRole).toInt(),
                  list->item(0)->text().startsWith(QStringLiteral("red")) ? 1 : 2);
 
+    // The wheel moves what is between the two lines, All Items and Favorites stay
+    const auto placeOf = [&](const QString& name) { return tree->visualItemRect(line(name)); };
+    tree->verticalScrollBar()->setValue(0);
+    const auto pinned = placeOf(QStringLiteral("Favorites"));
+    const auto moving = placeOf(QStringLiteral("Logins"));
+    const auto size = m_window->size();
+    m_window->resize(size.width(), 440);
+    QTRY_VERIFY(tree->verticalScrollBar()->maximum() > moving.height());
+    const QPointF middle(17, tree->viewport()->height() / 2.0);
+    QWheelEvent wheel(middle,
+                      tree->viewport()->mapToGlobal(middle),
+                      {},
+                      QPoint(0, -120),
+                      Qt::NoButton,
+                      Qt::NoModifier,
+                      Qt::NoScrollPhase,
+                      false);
+    QApplication::sendEvent(tree->viewport(), &wheel);
+    QTRY_VERIFY(tree->verticalScrollBar()->value() > 0);
+    QCOMPARE(placeOf(QStringLiteral("Favorites")), pinned);
+    QCOMPARE(placeOf(QStringLiteral("Logins")).top(), moving.top() - tree->verticalScrollBar()->value());
+    tree->verticalScrollBar()->setValue(tree->verticalScrollBar()->maximum());
+    QCOMPARE(tree->itemAt(pinned.center()), line(QStringLiteral("Favorites")));
+    QVERIFY(!tree->itemAt(QPoint(17, pinned.bottom() + 5)));
+    // One that is chosen comes out from below the line
+    tree->setCurrentItem(line(QStringLiteral("Logins")));
+    QVERIFY(placeOf(QStringLiteral("Logins")).top() > pinned.bottom());
+    QCOMPARE(tree->itemAt(placeOf(QStringLiteral("Logins")).center()), line(QStringLiteral("Logins")));
+
+    m_window->resize(size);
+
+    // Turned around on the way
+    for (int i = 0; i < 8; ++i) {
+        QTest::keyClick(m_window.get(), Qt::Key_F9);
+        QCOMPARE(config()->get(Config::GUI_ModernNarrowSidebar).toBool(), i % 2 == 1);
+        QTest::qWait(15 * i);
+    }
+    QTRY_VERIFY(arrived(54));
+    QVERIFY(config()->get(Config::GUI_ModernNarrowSidebar).toBool());
+    QVERIFY(bar->height() > bar->width());
+
     // Wide again, as it was
-    QTest::keyClick(m_window.get(), Qt::Key_F9);
-    QTRY_COMPARE(pane->width(), wide);
+    QTest::mouseClick(button, Qt::LeftButton);
+    QTRY_VERIFY(arrived(wide));
+    QVERIFY(!button->isVisible());
     QVERIFY(!config()->get(Config::GUI_ModernNarrowSidebar).toBool());
     QVERIFY(!shown(QStringLiteral("First")));
     QVERIFY(shown(QStringLiteral("blue")));
@@ -11179,6 +11227,27 @@ void TestModernGui::testNarrowSidebar()
     pull(260);
     QTRY_VERIFY(pane->width() >= 190);
     QVERIFY(letter->isHidden());
+
+    // Stripes in the list can be switched off
+    const auto colorOf = [list](int row) {
+        const auto picture = list->viewport()->grab().toImage();
+        const auto place = list->visualItemRect(list->item(row));
+        const qreal ratio = picture.devicePixelRatio();
+        return picture.pixelColor(int(place.center().x() * ratio), int((place.top() + 4) * ratio))
+            .name(QColor::HexArgb);
+    };
+    auto* striped = m_window->findChild<QAction*>(QStringLiteral("actionStripedRows"));
+    QVERIFY(striped);
+    list->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
+    QCOMPARE(list->count(), 3);
+    const auto on = qScopeGuard([striped] { striped->setChecked(true); });
+    striped->setChecked(true);
+    const auto first = colorOf(1);
+    const auto second = colorOf(2);
+    striped->setChecked(false);
+    QVERIFY(!config()->get(Config::GUI_ModernStripedRows).toBool());
+    QVERIFY(colorOf(1) != first);
+    QCOMPARE(colorOf(2), second);
 }
 
 void TestModernGui::testDragEntriesToFoldersAndTags()

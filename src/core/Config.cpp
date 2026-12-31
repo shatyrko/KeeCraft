@@ -150,6 +150,7 @@ static const QHash<Config::ConfigKey, ConfigDirective> configStrings = {
     {Config::GUI_ModernSplitterState, {QS("GUI/ModernSplitterState"), Local, {}}},
     {Config::GUI_ModernNarrowSidebar, {QS("GUI/ModernNarrowSidebar"), Local, false}},
     {Config::GUI_ModernSidebarWidth, {QS("GUI/ModernSidebarWidth"), Local, 220}},
+    {Config::GUI_ModernStripedRows, {QS("GUI/ModernStripedRows"), Roaming, true}},
     {Config::GUI_ModernCollapsedSections, {QS("GUI/ModernCollapsedSections"), Local, {}}},
     {Config::GUI_ModernEntrySortOrder, {QS("GUI/ModernEntrySortOrder"), Roaming, QS("TitleAsc")}},
     {Config::GUI_RemoteSyncState, {QS("GUI/RemoteSyncState"), Local, {}}},

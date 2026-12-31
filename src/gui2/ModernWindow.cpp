@@ -48,6 +48,7 @@
 #include "ScrollFade.h"
 #include "Sheet.h"
 #include "SidebarDrag.h"
+#include "SidebarSlide.h"
 #include "SystemKeyring.h"
 #include "SystemKeyringView.h"
 #include "TagManagerDialog.h"
@@ -844,6 +845,28 @@ namespace
         Tag
     };
 
+    // The button at the lower end of the narrow sidebar, with a line above it as between the sections
+    class NarrowFooter final : public QWidget
+    {
+    public:
+        explicit NarrowFooter(QWidget* parent)
+            : QWidget(parent)
+        {
+            setFixedWidth(34); // Over the column of the icons
+            auto* column = new QVBoxLayout(this);
+            column->setContentsMargins(0, 12, 0, 0);
+            column->setSpacing(0);
+            column->setAlignment(Qt::AlignTop | Qt::AlignHCenter);
+        }
+
+    protected:
+        void paintEvent(QPaintEvent*) override
+        {
+            QPainter painter(this);
+            ModernTheme::paintNarrowLine(&painter, rect());
+        }
+    };
+
     class GroupDropTreeWidget final : public QTreeWidget
     {
     public:
@@ -930,6 +953,60 @@ namespace
             viewport()->update();
         }
 
+        // In the narrow sidebar the lines above the first section stay in place, and the others scroll below them. This
+        // is the line between them, null if there is none.
+        QRect pinnedLine() const
+        {
+            if (!isNarrow()) {
+                return {};
+            }
+            int bottom = -1;
+            for (int i = 0; i < topLevelItemCount(); ++i) {
+                const auto index = model()->index(i, 0);
+                if (!isPinned(index)) {
+                    break;
+                }
+                bottom = std::max(bottom, visualRect(index).bottom());
+            }
+            return bottom < 0 ? QRect() : QRect(0, bottom + 1, viewport()->width(), ModernTheme::NarrowTitleHeight);
+        }
+
+        QModelIndex indexAt(const QPoint& point) const override
+        {
+            const auto line = pinnedLine();
+            if (line.isNull() || point.y() < 0 || point.y() > line.bottom()) {
+                return QTreeWidget::indexAt(point);
+            }
+            for (int i = 0; i < topLevelItemCount(); ++i) {
+                const auto index = model()->index(i, 0);
+                if (!isPinned(index)) {
+                    break;
+                }
+                if (visualRect(index).contains(point)) {
+                    return index;
+                }
+            }
+            return {};
+        }
+
+        QRect visualRect(const QModelIndex& index) const override
+        {
+            const auto rect = QTreeWidget::visualRect(index);
+            return isPinned(index) && !rect.isEmpty() ? rect.translated(0, verticalOffset()) : rect;
+        }
+
+        void scrollTo(const QModelIndex& index, ScrollHint hint = EnsureVisible) override
+        {
+            if (isPinned(index)) {
+                return;
+            }
+            QTreeWidget::scrollTo(index, hint);
+            const int hidden = index.isValid() ? pinnedLine().bottom() + 1 - visualRect(index).top() : 0;
+            if (hidden > 0 && isNarrow()) {
+                verticalScrollBar()->setValue(verticalScrollBar()->value() - hidden);
+            }
+        }
+
     protected:
         void mousePressEvent(QMouseEvent* event) override
         {
@@ -982,6 +1059,9 @@ namespace
                 stopFold();
             }
             QTreeWidget::scrollContentsBy(dx, dy);
+            if (isNarrow()) {
+                viewport()->update(); // Not all of it moves
+            }
         }
 
         void resizeEvent(QResizeEvent* event) override
@@ -1000,7 +1080,18 @@ namespace
                 }
                 m_paintedScroll = verticalScrollBar()->value();
             }
-            QTreeWidget::paintEvent(event);
+            const auto line = pinnedLine();
+            const QRect scrolling(0, line.bottom() + 1, viewport()->width(), viewport()->height() - line.bottom() - 1);
+            if (line.isNull()) {
+                QTreeWidget::paintEvent(event);
+            } else {
+                QPainter painter(viewport());
+                painter.setClipRect(scrolling);
+                drawTree(&painter, event->region());
+                painter.setClipping(false);
+                paintPinned(painter);
+                ModernTheme::paintNarrowLine(&painter, line);
+            }
             const auto target = qScopeGuard([this] { paintTarget(); });
             if (!Glass::on()) {
                 return;
@@ -1019,7 +1110,7 @@ namespace
                 viewport()->update();
                 return;
             }
-            m_drop->paint();
+            m_drop->paint(!line.isNull() && m_drop->rests() && !isPinned(currentIndex()) ? scrolling : QRect());
         }
 
         void drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const override
@@ -1062,7 +1153,8 @@ namespace
             auto* target = itemAt(event->position().toPoint());
             m_dragPos = event->position().toPoint();
             constexpr int Edge = 28;
-            if (m_dragPos.y() < Edge || m_dragPos.y() > viewport()->height() - Edge) {
+            const int top = pinnedLine().bottom() + 1;
+            if ((m_dragPos.y() >= top && m_dragPos.y() < top + Edge) || m_dragPos.y() > viewport()->height() - Edge) {
                 m_edgeTimer.start();
             } else {
                 m_edgeTimer.stop();
@@ -1251,6 +1343,38 @@ namespace
             return property(ModernTheme::NarrowProperty).toBool();
         }
 
+        // All Items and Favorites, up to the first section
+        bool isPinned(const QModelIndex& index) const
+        {
+            if (!isNarrow() || !index.isValid() || index.parent().isValid()) {
+                return false;
+            }
+            for (int i = 0; i <= index.row(); ++i) {
+                if (!topLevelItem(i)->data(0, ModernTheme::SectionRole).toString().isEmpty()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void paintPinned(QPainter& painter) const
+        {
+            const auto pointed =
+                viewport()->underMouse() ? indexAt(viewport()->mapFromGlobal(QCursor::pos())) : QModelIndex();
+            for (int i = 0; i < topLevelItemCount(); ++i) {
+                const auto index = model()->index(i, 0);
+                if (!isPinned(index)) {
+                    break;
+                }
+                QStyleOptionViewItem option;
+                initViewItemOption(&option);
+                option.rect = visualRect(index);
+                option.state.setFlag(QStyle::State_Selected, selectionModel()->isSelected(index));
+                option.state.setFlag(QStyle::State_MouseOver, index == pointed);
+                itemDelegateForIndex(index)->paint(&painter, option, index);
+            }
+        }
+
         // In the narrow sidebar one icon stands for all tags
         bool isTagsTitle(const QTreeWidgetItem* item) const
         {
@@ -1392,6 +1516,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     m_vaultMenuButton->setProperty("role", QStringLiteral("subtleAction"));
     m_vaultMenuButton->setProperty("hasMenu", true);
     ModernTheme::setCompactView(config()->get(Config::GUI_ModernCompactView).toBool());
+    ModernTheme::setStripedRows(config()->get(Config::GUI_ModernStripedRows).toBool());
     ModernTheme::installMenuPolish();
     ToolTips::install();
     ScrollBars::install();
@@ -2338,6 +2463,12 @@ void ModernWindow::buildThemeMenu()
     m_compactViewAction->setChecked(ModernTheme::compactView());
     setIconName(m_compactViewAction, QStringLiteral("ui-compact"));
     connect(m_compactViewAction, &QAction::toggled, this, &ModernWindow::setCompactView);
+
+    m_stripedRowsAction = m_themeMenu->addAction(tr("Striped Rows"));
+    m_stripedRowsAction->setObjectName(QStringLiteral("actionStripedRows"));
+    m_stripedRowsAction->setCheckable(true);
+    setIconName(m_stripedRowsAction, QStringLiteral("ui-stripes"));
+    connect(m_stripedRowsAction, &QAction::toggled, this, &ModernWindow::setStripedRows);
 
     m_compactModeAction = m_themeMenu->addAction(tr("One-Line Entries"));
     m_compactModeAction->setObjectName(QStringLiteral("actionCompactMode"));
@@ -3495,6 +3626,11 @@ void ModernWindow::updateThemeMenu()
         const QSignalBlocker blocker(m_compactModeAction);
         m_compactModeAction->setChecked(config()->get(Config::GUI_CompactMode).toBool());
     }
+    if (m_stripedRowsAction) {
+        const QSignalBlocker blocker(m_stripedRowsAction);
+        m_stripedRowsAction->setChecked(config()->get(Config::GUI_ModernStripedRows).toBool());
+        m_stripedRowsAction->setVisible(!Glass::on()); // There are none on glass
+    }
 }
 
 void ModernWindow::updateActionIcons()
@@ -3840,6 +3976,7 @@ QWidget* ModernWindow::createVaultPage()
     auto* barLayout = new QHBoxLayout(m_vaultBar);
     barLayout->setContentsMargins(5, 0, 5, 0);
     m_vaultBar->setFixedHeight(EntryBar::Height);
+    m_vaultBar->setMinimumWidth(1); // Its layout asks for more while it changes
     barLayout->setSpacing(2);
     barLayout->addWidget(createMainMenuButton(m_vaultBar));
     m_vaultSwitch = new QFrame(m_vaultBar);
@@ -3922,23 +4059,24 @@ QWidget* ModernWindow::createVaultPage()
                 break;
             }
         });
-    navLayout->addWidget(m_groups, 1);
+    auto* treeLayout = new QVBoxLayout;
+    treeLayout->setSpacing(0);
+    treeLayout->addWidget(m_groups, 1);
+    navLayout->addLayout(treeLayout, 1);
     new ScrollFade(m_groups);
 
-    // In the column of the icons, so it stays where it is when the sidebar gets narrow
-    auto* footer = new QHBoxLayout;
-    footer->setContentsMargins(0, 0, 0, 0);
-    auto* place = new QWidget(navigation);
-    place->setFixedWidth(SidebarNarrow - 20);
-    auto* middle = new QHBoxLayout(place);
-    middle->setContentsMargins(0, 0, 0, 0);
-    m_narrowButton = iconButton({}, place);
+    // The way back from the narrow sidebar, in the column of the icons
+    m_narrowFooter = new NarrowFooter(navigation);
+    m_narrowButton = iconButton({}, m_narrowFooter);
     m_narrowButton->setObjectName(QStringLiteral("narrowSidebarButton"));
-    connect(m_narrowButton, &QPushButton::clicked, m_narrowAction, &QAction::toggle);
-    middle->addWidget(m_narrowButton, 0, Qt::AlignCenter);
-    footer->addWidget(place);
-    footer->addStretch(1);
-    navLayout->addLayout(footer);
+    m_narrowButton->setProperty(ModernTheme::NarrowProperty, true); // Its tooltip is at the right
+    m_narrowButton->setIcon(icons()->icon(QStringLiteral("ui-sidebar-open")));
+    m_narrowButton->setToolTip(tr("%1 (F9)").arg(tr("Wide sidebar")));
+    m_narrowButton->setAccessibleName(tr("Wide sidebar"));
+    connect(m_narrowButton, &QPushButton::clicked, this, [this] { setSidebarNarrow(false); });
+    m_narrowFooter->layout()->addWidget(m_narrowButton);
+    m_narrowFooter->hide();
+    treeLayout->addWidget(m_narrowFooter, 0, Qt::AlignLeft);
 
     m_sidebarDrag = new SidebarDrag(m_groups);
     connect(m_sidebarDrag, &SidebarDrag::lineMoved, this, &ModernWindow::moveSidebarLine, Qt::QueuedConnection);
@@ -4120,12 +4258,23 @@ QWidget* ModernWindow::createVaultPage()
     if (!savedSplitter.isEmpty()) {
         m_splitter->restoreState(savedSplitter);
     }
-    m_sidebarSlide.setDuration(180);
-    m_sidebarSlide.setEasingCurve(QEasingCurve::OutCubic);
-    connect(&m_sidebarSlide, &QVariantAnimation::valueChanged, this, [this](const QVariant& width) {
-        setSidebarWidth(width.toInt());
-    });
-    connect(&m_sidebarSlide, &QVariantAnimation::finished, this, &ModernWindow::arrangeSidebar);
+    m_sidebarSlide = new SidebarSlide(
+        {m_sidebar,
+         m_groups,
+         m_vaultBar,
+         m_vaultText,
+         m_vaultInitial,
+         m_narrowFooter,
+         m_narrowButton,
+         [dropGroups = static_cast<GroupDropTreeWidget*>(m_groups)] { return dropGroups->pinnedLine(); }},
+        [this](int width) { setSidebarWidth(width); },
+        [this] {
+            m_groups->setProperty(ModernTheme::NarrowProperty, {}); // All of it again, the slide changed sizes
+            arrangeSidebar();
+            setSidebarWidth(sidebarWidth());
+            arrangeSidebar();
+        },
+        this);
     m_sidebarNarrow = config()->get(Config::GUI_ModernNarrowSidebar).toBool();
     arrangeSidebar();
 
@@ -6819,28 +6968,43 @@ void ModernWindow::setSidebarNarrow(bool narrow, bool animated)
     if (narrow == m_sidebarNarrow || !m_sidebar) {
         return;
     }
-    m_sidebarSlide.stop();
-    const int from = m_sidebar->width();
-    if (narrow && from >= SidebarMinimum) {
-        config()->set(Config::GUI_ModernSidebarWidth, from);
+    if (!animated) {
+        m_sidebarSlide->stop();
     }
-    m_sidebarListWidth = m_splitter->sizes().value(1);
+    animated = animated && m_sidebar->isVisible() && style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this);
+    const bool again = m_sidebarSlide->isActive(); // Both ends are known
+    if (!again) {
+        if (narrow && m_sidebar->width() >= SidebarMinimum) {
+            config()->set(Config::GUI_ModernSidebarWidth, m_sidebar->width());
+        }
+        m_sidebarListWidth = m_splitter->sizes().value(1);
+        if (animated) {
+            m_sidebarSlide->keep(!narrow);
+        }
+    }
     m_sidebarNarrow = narrow;
     config()->set(Config::GUI_ModernNarrowSidebar, narrow);
     arrangeSidebar();
     if (m_session->isUnlocked()) {
         refreshGroups();
     }
-    const int to =
-        narrow ? SidebarNarrow : std::max(SidebarMinimum, config()->get(Config::GUI_ModernSidebarWidth).toInt());
-    if (animated && m_sidebar->isVisible() && style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)) {
-        m_sidebarSlide.setStartValue(from);
-        m_sidebarSlide.setEndValue(to);
-        m_sidebarSlide.start();
-    } else {
-        setSidebarWidth(to);
+    if (!again) {
+        setSidebarWidth(sidebarWidth());
         arrangeSidebar();
     }
+    if (animated) {
+        if (!again) {
+            m_sidebar->layout()->activate();
+            m_sidebarSlide->keep(narrow);
+        }
+        m_sidebarSlide->run(narrow);
+    }
+}
+
+int ModernWindow::sidebarWidth() const
+{
+    return m_sidebarNarrow ? SidebarNarrow
+                           : std::max(SidebarMinimum, config()->get(Config::GUI_ModernSidebarWidth).toInt());
 }
 
 // The list keeps its width, the entry gets what becomes free
@@ -6859,7 +7023,7 @@ void ModernWindow::setSidebarWidth(int width)
 void ModernWindow::arrangeSidebar()
 {
     const bool narrow = m_sidebarNarrow;
-    if (m_sidebarSlide.state() != QAbstractAnimation::Running) {
+    if (!m_sidebarSlide->isActive()) {
         m_sidebar->setMinimumWidth(narrow ? SidebarNarrow : SidebarMinimum);
         m_sidebar->setMaximumWidth(narrow ? SidebarNarrow : QWIDGETSIZE_MAX);
     }
@@ -6891,12 +7055,7 @@ void ModernWindow::arrangeSidebar()
     m_groups->setItemsExpandable(!narrow);
     m_groups->setExpandsOnDoubleClick(!narrow);
 
-    const auto text = narrow ? tr("Wide sidebar") : tr("Narrow sidebar");
-    m_narrowButton->setProperty(ModernTheme::NarrowProperty, narrow);
-    m_narrowButton->setIcon(
-        icons()->icon(narrow ? QStringLiteral("ui-sidebar-open") : QStringLiteral("ui-sidebar-close")));
-    m_narrowButton->setToolTip(tr("%1 (F9)").arg(text));
-    m_narrowButton->setAccessibleName(text);
+    m_narrowFooter->setVisible(narrow);
     const QSignalBlocker blocker(m_narrowAction);
     m_narrowAction->setChecked(narrow);
 }
@@ -7276,7 +7435,7 @@ void ModernWindow::onGroupChanged(QTreeWidgetItem* current, QTreeWidgetItem* pre
     }
     if (m_sidebarNarrow) {
         showSidebarLines();
-        m_groups->scrollToItem(m_groups->currentItem());
+        m_groups->scrollTo(m_groups->currentIndex());
     }
     m_quickFilter = QuickFilterKind::All;
     m_quickFilterTemplateId.clear();
@@ -13581,6 +13740,18 @@ void ModernWindow::setCompactView(bool compact)
     m_groups->doItemsLayout();
     // Lays out the entries again
     setCompactMode(config()->get(Config::GUI_CompactMode).toBool());
+}
+
+void ModernWindow::setStripedRows(bool striped)
+{
+    if (config()->get(Config::GUI_ModernStripedRows).toBool() != striped) {
+        config()->set(Config::GUI_ModernStripedRows, striped);
+        config()->sync();
+    }
+    ModernTheme::setStripedRows(striped);
+    for (auto* list : findChildren<QListWidget*>()) {
+        list->viewport()->update();
+    }
 }
 
 void ModernWindow::setCompactMode(bool compact)

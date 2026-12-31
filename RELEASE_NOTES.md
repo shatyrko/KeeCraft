@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **The sidebar can be a narrow column of icons**: with the button at its lower end, with F9, or by pulling its edge to the left. The menu, the vault and the lock are one below the other then. Folders without an icon of their own show their first letter, all tags are behind one icon with a menu, and the name stands beside the pointer.
-- Simple look: every other entry in the list has a slightly different background.
+- **The sidebar can be a narrow column of icons**: with F9, with Appearance > Narrow Sidebar, or by pulling its edge to the left. A button at its lower end leads back. The menu, the vault and the lock are one below the other then. Folders without an icon of their own show their first letter, all tags are behind one icon with a menu, and the name stands beside the pointer. All Items and Favorites stay in place while the other icons scroll.
+- Simple look: every other entry in the list has a slightly different background. Appearance > Striped Rows switches it off.
 
 ## 2.10.0
 

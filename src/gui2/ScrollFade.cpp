@@ -18,6 +18,7 @@
 #include "ScrollFade.h"
 
 #include "Glass.h"
+#include "ModernTheme.h"
 
 #include <QAbstractItemView>
 #include <QEvent>
@@ -153,6 +154,10 @@ bool ScrollFade::eventFilter(QObject* object, QEvent* event)
 
 bool ScrollFade::possible() const
 {
+    // The upper lines of the narrow sidebar stay where they are, nothing gets above them
+    if (m_view->property(ModernTheme::NarrowProperty).toBool()) {
+        return false;
+    }
     return height() > 0 && (m_list ? GlassDrop::of(m_list) != nullptr : Glass::on() && m_page->widget());
 }
 

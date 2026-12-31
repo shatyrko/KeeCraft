@@ -130,6 +130,11 @@ namespace ModernTheme
     // The compact view: the same content closer together. It covers all windows of this app, open ones included.
     bool compactView();
     void setCompactView(bool compact);
+    // Every other row of the lists is a little darker, in the simple look
+    void setStripedRows(bool striped);
+    // Between the parts of the narrow sidebar. "row" is as wide as the sidebar inside.
+    inline constexpr int NarrowTitleHeight = 11;
+    void paintNarrowLine(QPainter* painter, const QRect& row);
     // Fits an icon into a square of size x size on screens with any scale. QPixmap::scaled() counts physical pixels, so
     // on its own it makes icons too small there.
     QPixmap fitIcon(const QPixmap& whole, int size, qreal devicePixelRatio);

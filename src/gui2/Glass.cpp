@@ -593,46 +593,10 @@ namespace Glass
     constexpr qreal DenseDark = 0.62;
     constexpr qreal DenseLight = 0.62;
 
-    void paintBody(QWidget* body, QWidget* sheetFrom, QWidget* sheetTo)
+    // All of the main window, without the sheet
+    static void paintWindow(QPainter& painter, const QRectF& all, bool dark, bool whole)
     {
-        const bool dark = isDark();
-        const QRectF all(body->rect());
-        QRectF sheet = all.adjusted(10, 10, -10, -10);
-        if (sheetFrom && sheetFrom->isVisible()) {
-            sheet.setLeft(sheetFrom->mapTo(body, QPoint(0, 0)).x());
-            sheet.setRight(sheetTo->mapTo(body, QPoint(sheetTo->width(), 0)).x());
-        }
-        const qreal split = sheetTo && sheetTo->isVisible() ? sheetTo->mapTo(body, QPoint(0, 0)).x() : 0;
-        // Drawn once, then only copied until something about it changes
-        static QPixmap ready;
-        static QRectF readySheet;
-        static qreal readySplit = 0;
-        static bool readyDark = false;
-        static bool readyWhole = false;
-        // On the whole screen the desktop does not cut the corners
-        const bool whole = body->window()->isFullScreen() || body->window()->isMaximized();
-        const qreal ratio = body->devicePixelRatioF();
-        const QSize device = (all.size() * ratio).toSize();
-        const auto show = [&] {
-            QPainter onto(body);
-            onto.setCompositionMode(QPainter::CompositionMode_Source);
-            onto.drawPixmap(0, 0, ready);
-        };
-        if (ready.size() == device && ready.devicePixelRatio() == ratio && readySheet == sheet && readyDark == dark
-            && readySplit == split && readyWhole == whole) {
-            show();
-            return;
-        }
-        ready = QPixmap(device);
-        ready.setDevicePixelRatio(ratio);
-        ready.fill(Qt::transparent);
-        readySheet = sheet;
-        readySplit = split;
-        readyDark = dark;
-        readyWhole = whole;
-        QPainter painter(&ready);
-        painter.setRenderHint(QPainter::Antialiasing);
-        // The clear pane, all of the window
+        // The clear pane
         painter.fillRect(all, dark ? QColor(12, 12, 18, 104) : QColor(255, 255, 255, 118));
 
         // The desktop cuts the corners of the window, and does not know about the scale of the app
@@ -652,6 +616,88 @@ namespace Glass
             painter.drawRoundedRect(all.adjusted(in, in, -in, -in), round, round);
         }
 
+        if (whole) {
+            QPainterPath corners;
+            corners.addRect(all);
+            corners.addRoundedRect(all, corner, corner);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(Qt::black);
+            painter.drawPath(corners); // What is in both of them stays free
+        }
+        rim(painter, all, corner, dark ? 0.55 : 0.9);
+    }
+
+    void paintBody(QWidget* body, QWidget* sheetFrom, QWidget* sheetTo)
+    {
+        const bool dark = isDark();
+        const QRectF all(body->rect());
+        QRectF sheet = all.adjusted(10, 10, -10, -10);
+        if (sheetFrom && sheetFrom->isVisible()) {
+            sheet.setLeft(sheetFrom->mapTo(body, QPoint(0, 0)).x());
+            sheet.setRight(sheetTo->mapTo(body, QPoint(sheetTo->width(), 0)).x());
+        }
+        const qreal split = sheetTo && sheetTo->isVisible() ? sheetTo->mapTo(body, QPoint(0, 0)).x() : 0;
+        // Drawn once, then only copied until something about it changes. The pane alone is kept, too: while the left
+        // panel changes its width, only what moves is drawn again.
+        static QPixmap window;
+        static QPixmap ready;
+        static QRectF readySheet;
+        static qreal readySplit = 0;
+        static bool readyDark = false;
+        static bool readyWhole = false;
+        // On the whole screen the desktop does not cut the corners
+        const bool whole = body->window()->isFullScreen() || body->window()->isMaximized();
+        const qreal ratio = body->devicePixelRatioF();
+        const QSize device = (all.size() * ratio).toSize();
+        const auto show = [&] {
+            QPainter onto(body);
+            onto.setCompositionMode(QPainter::CompositionMode_Source);
+            onto.drawPixmap(0, 0, ready);
+        };
+        if (ready.size() == device && ready.devicePixelRatio() == ratio && readySheet == sheet && readyDark == dark
+            && readySplit == split && readyWhole == whole) {
+            show();
+            return;
+        }
+        const bool sameWindow =
+            window.size() == device && window.devicePixelRatio() == ratio && readyDark == dark && readyWhole == whole;
+        QRegion moved = body->rect();
+        if (sameWindow && readySheet.top() == sheet.top() && readySheet.right() == sheet.right()
+            && readySheet.bottom() == sheet.bottom()) {
+            const QRect to = sheet.toRect();
+            const int from = int(std::min(readySheet.left(), sheet.left()));
+            const int until = int(std::max(readySheet.left(), sheet.left()));
+            moved = QRegion(from - 10, 0, until - from + 104, body->height()); // The edge, until its light is even
+            moved += QRect(from, to.top() - 10, to.right() - from + 10, 20);
+            moved += QRect(from, to.bottom() - 10, to.right() - from + 10, 22);
+            moved += QRect(to.right() - 10, 0, 20, body->height());
+            for (const qreal x : {readySplit, split}) {
+                moved += QRect(int(x) - 3, 0, 6, body->height());
+            }
+        }
+        readySheet = sheet;
+        readySplit = split;
+        readyDark = dark;
+        readyWhole = whole;
+        if (!sameWindow) {
+            window = QPixmap(device);
+            window.setDevicePixelRatio(ratio);
+            window.fill(Qt::transparent);
+            QPainter painter(&window);
+            painter.setRenderHint(QPainter::Antialiasing);
+            paintWindow(painter, all, dark, whole);
+            painter.end();
+            ready = window;
+        }
+        QPainter painter(&ready);
+        painter.setClipRegion(moved);
+        if (sameWindow) {
+            painter.setCompositionMode(QPainter::CompositionMode_Source);
+            painter.drawPixmap(0, 0, window);
+            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        }
+        painter.setRenderHint(QPainter::Antialiasing);
+
         // The dense sheet the text is on
         constexpr qreal Radius = 16;
         for (int i = 7; i >= 1; --i) {
@@ -667,18 +713,27 @@ namespace Glass
         painter.drawRoundedRect(sheet, Radius, Radius);
         {
             // No line between the left panel and the sheet: the light on the edge comes up slowly
-            QPixmap edge(device);
+            constexpr int Slow = 90;
+            const int top = int(sheet.top());
+            const int left = int(sheet.left());
+            const QRect slow(left, top, Slow, body->height() - top);
+            QPixmap edge((QSizeF(slow.size()) * ratio).toSize());
             edge.setDevicePixelRatio(ratio);
             edge.fill(Qt::transparent);
             QPainter onto(&edge);
+            onto.translate(-slow.topLeft());
             rim(onto, sheet, Radius, dark ? 0.55 : 1.0);
-            QLinearGradient fade(sheet.left() + 6, 0, sheet.left() + 90, 0);
+            QLinearGradient fade(sheet.left() + 6, 0, sheet.left() + Slow, 0);
             fade.setColorAt(0, Qt::transparent);
             fade.setColorAt(1, Qt::black);
             onto.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            onto.fillRect(all, fade);
+            onto.fillRect(slow, fade);
             onto.end();
-            painter.drawPixmap(0, 0, edge);
+            painter.drawPixmap(slow.topLeft(), edge);
+            painter.save();
+            painter.setClipRect(QRect(left + Slow, 0, body->width(), body->height()), Qt::IntersectClip);
+            rim(painter, sheet, Radius, dark ? 0.55 : 1.0);
+            painter.restore();
         }
         if (split > sheet.left() + 40) {
             // A groove between the list and the entry, cut into the sheet: a dark side and a lit side
@@ -697,15 +752,6 @@ namespace Glass
             side(x - thin, dark ? QColor(0, 0, 0, 150) : QColor(0, 0, 0, 40));
             side(x, dark ? QColor(255, 255, 255, 34) : QColor(255, 255, 255, 230));
         }
-        if (whole) {
-            QPainterPath corners;
-            corners.addRect(all);
-            corners.addRoundedRect(all, corner, corner);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(Qt::black);
-            painter.drawPath(corners); // What is in both of them stays free
-        }
-        rim(painter, all, corner, dark ? 0.55 : 0.9);
         painter.end();
         show();
     }
@@ -1223,7 +1269,12 @@ void GlassDrop::tick()
     m_view->viewport()->update(m_last.united(now).toAlignedRect().adjusted(-8, -8, 8, 8));
 }
 
-void GlassDrop::paint()
+bool GlassDrop::rests() const
+{
+    return !m_timer.isActive();
+}
+
+void GlassDrop::paint(const QRect& clip)
 {
     const auto drop = place();
     m_last = drop;
@@ -1233,6 +1284,9 @@ void GlassDrop::paint()
     }
 
     QPainter painter(viewport);
+    if (!clip.isNull()) {
+        painter.setClipRect(clip);
+    }
     paintDrop(painter, drop);
 }
 
@@ -1318,7 +1372,7 @@ void GlassDrop::paintRows(QPainter& painter, const QRectF& drop)
     m_inside = true;
     QPainterPath inside;
     inside.addRoundedRect(drop, m_radius, m_radius);
-    painter.setClipPath(inside);
+    painter.setClipPath(inside, painter.hasClipping() ? Qt::IntersectClip : Qt::ReplaceClip);
     QModelIndex last;
     for (qreal y = drop.top(); y < drop.bottom() + 9; y += 10) {
         const auto row = m_view->indexAt(QPoint(viewport->width() / 2, int(std::min(y, drop.bottom() - 1))));

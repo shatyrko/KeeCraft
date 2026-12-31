@@ -108,8 +108,9 @@ public:
     void settle();
     // For delegates: leaves the place under the drop alone. False if the drop shows this row's selection.
     bool prepare(QPainter* painter, const QModelIndex& index) const;
-    // After the rows
-    void paint();
+    // After the rows. "clip": only there, everywhere if it is null
+    void paint(const QRect& clip = {});
+    bool rests() const;
     // The rows that have scrolled out above the view, up to this height. The painter counts like the view.
     void paintAbove(QPainter& painter, int height);
 

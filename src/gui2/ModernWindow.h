@@ -28,7 +28,6 @@
 #include <QSharedPointer>
 #include <QSystemTrayIcon>
 #include <QTimer>
-#include <QVariantAnimation>
 
 #include "EntryEditorWidget.h"
 #include "RemoteSyncState.h"
@@ -76,6 +75,7 @@ class QSplitter;
 class QShortcut;
 class QStackedWidget;
 class SidebarDrag;
+class SidebarSlide;
 class VaultSync;
 class SystemKeyring;
 class SystemKeyringView;
@@ -250,6 +250,7 @@ private:
     void setAlwaysOnTop(bool alwaysOnTop);
     void setAllowScreenCapture(bool allow);
     void setCompactMode(bool compact);
+    void setStripedRows(bool striped);
     void setCompactView(bool compact);
     void chooseScaleFactor();
     void updateScaleFactorAction();
@@ -313,6 +314,7 @@ private:
     void setSidebarNarrow(bool narrow, bool animated = true);
     void arrangeSidebar();
     void setSidebarWidth(int width);
+    int sidebarWidth() const;
     void showTagsBeside(const QList<QUuid>& entryIds = {});
     void setVaultName(const QString& name);
     void moveSidebarLine(const QString& key, const QString& beforeKey);
@@ -534,7 +536,8 @@ private:
     QWidget* m_sidebar = nullptr;
     QPushButton* m_narrowButton = nullptr;
     QAction* m_narrowAction = nullptr;
-    QVariantAnimation m_sidebarSlide;
+    QWidget* m_narrowFooter = nullptr;
+    SidebarSlide* m_sidebarSlide = nullptr;
     int m_sidebarListWidth = 0;
     bool m_sidebarNarrow = false; // Only a column of icons
     bool m_canSwitchVault = false;
@@ -623,6 +626,7 @@ private:
     QAction* m_allowScreenCaptureAction = nullptr;
     QAction* m_compactModeAction = nullptr;
     QAction* m_compactViewAction = nullptr;
+    QAction* m_stripedRowsAction = nullptr;
     QAction* m_scaleFactorAction = nullptr;
     QAction* m_openAction = nullptr;
     QAction* m_newDatabaseAction = nullptr;
