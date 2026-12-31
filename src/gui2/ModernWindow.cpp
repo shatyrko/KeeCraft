@@ -403,7 +403,7 @@ namespace
             setTextVisible(false);
         }
 
-        // The name of the row, the code and the seconds stand on one line
+        // The name of the row, the code and this circle stand on one line
         void standOnLineWith(QLabel* name, QLabel* code)
         {
             m_name = name;
@@ -422,11 +422,11 @@ namespace
             m_name->ensurePolished();
             m_code->ensurePolished();
             // From the top of the row to the line
-            const QFontMetrics small(numbers());
-            const int own = (Size - small.height()) / 2 + small.ascent();
+            constexpr int Above = 3; // Room to the divider
+            constexpr int own = Size - 1; // The lower edge of the circle
             const int nameAscent = m_name->fontMetrics().ascent();
             const int codeAscent = m_code->fontMetrics().ascent();
-            const int line = std::max({m_name->contentsMargins().top() + nameAscent, codeAscent, own});
+            const int line = std::max({nameAscent, codeAscent, own}) + Above;
             m_name->setContentsMargins(0, line - nameAscent, 12, 0);
             m_code->setContentsMargins(0, line - codeAscent, 0, 0);
             m_lower = line - own;
@@ -8314,12 +8314,17 @@ void ModernWindow::updateDetail()
                 totpRow->addWidget(m_totpProgress, 0, Qt::AlignTop);
                 ring->standOnLineWith(qobject_cast<QLabel*>(totpRow->itemAt(0)->widget()), m_totpCodeLabel);
                 totpRow->addStretch(1);
+                auto* buttons = new QHBoxLayout; // At the height of the digits
+                buttons->setContentsMargins(0, 6, 0, 0);
+                buttons->setSpacing(totpRow->spacing());
+                totpRow->addLayout(buttons);
+                totpRow->setAlignment(buttons, Qt::AlignTop);
                 if (config()->get(Config::Security_HideTotpPreviewPanel).toBool()) {
                     m_totpCodeLabel->setProperty("concealed", true);
                     auto* reveal = iconButton(tr("Reveal one-time password"), card, QStringLiteral("password-show-on"));
                     reveal->setObjectName(QStringLiteral("viewTotpReveal"));
                     reveal->setCheckable(true);
-                    totpRow->addWidget(reveal);
+                    buttons->addWidget(reveal);
                     connect(reveal, &QPushButton::toggled, this, [this, reveal](bool show) {
                         reveal->setIcon(icons()->icon(show ? QStringLiteral("password-show-off")
                                                            : QStringLiteral("password-show-on")));
@@ -8329,8 +8334,8 @@ void ModernWindow::updateDetail()
                         }
                     });
                 }
-                totpRow->addWidget(qrTotp);
-                totpRow->addWidget(copyTotp);
+                buttons->addWidget(qrTotp);
+                buttons->addWidget(copyTotp);
                 connect(qrTotp, &QPushButton::clicked, this, [this, id] { showTotpQrDialog(id); });
                 connect(copyTotp, &QPushButton::clicked, this, [this, id] {
                     if (m_session->isUnlocked() && !m_session->isBusy()) {
