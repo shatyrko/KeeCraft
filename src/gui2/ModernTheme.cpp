@@ -450,6 +450,7 @@ namespace
     private:
         static constexpr const char* IconKey = "menuIconKey";
         static constexpr const char* FadeKey = "menuFadeStart";
+        static constexpr const char* PictureKey = "menuFadePicture";
 
         // Also the help of the search, which opens like one
         static bool isMenu(const QObject* object)
@@ -465,7 +466,8 @@ namespace
         // Wayland has no opacity for windows, so the first pictures are painted fainter. The menu works all the time.
         void fadeIn(QWidget* menu)
         {
-            if (!menu->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, menu)) {
+            // The blur behind a glass menu can't fade, it would be a dark block that waits for its menu
+            if (Glass::on() || !menu->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, menu)) {
                 return;
             }
             if (!m_clock.isValid()) {
@@ -481,11 +483,28 @@ namespace
                     if (faded(menu) >= 1 || !menu->isVisible()) {
                         timer->stop();
                         menu->setProperty(FadeKey, {});
+                        menu->setProperty(PictureKey, {});
+                    } else {
+                        takePicture(menu);
                     }
                     menu->update();
                 });
             }
+            takePicture(menu);
             timer->start();
+        }
+
+        // Never while the menu is being painted: Qt doesn't paint a widget inside of its own painting
+        void takePicture(QWidget* menu)
+        {
+            const qreal ratio = menu->devicePixelRatioF();
+            QPixmap picture((QSizeF(menu->size()) * ratio).toSize());
+            picture.setDevicePixelRatio(ratio);
+            picture.fill(Qt::transparent);
+            m_rendered = menu;
+            menu->render(&picture, {}, {}, QWidget::DrawChildren);
+            m_rendered = nullptr;
+            menu->setProperty(PictureKey, picture);
         }
 
         qreal faded(const QWidget* menu) const
@@ -507,18 +526,9 @@ namespace
             if (done >= 1) {
                 return false;
             }
-            // The blur behind a glass menu is there at once, so the menu must not start from nothing
-            const qreal opacity = Glass::on() ? 0.3 + 0.7 * done : done;
-            const qreal ratio = menu->devicePixelRatioF();
-            QPixmap picture((QSizeF(menu->size()) * ratio).toSize());
-            picture.setDevicePixelRatio(ratio);
-            picture.fill(Qt::transparent);
-            m_rendered = menu;
-            menu->render(&picture, {}, {}, QWidget::DrawChildren);
-            m_rendered = nullptr;
             QPainter painter(menu);
-            painter.setOpacity(opacity);
-            painter.drawPixmap(0, 0, picture);
+            painter.setOpacity(done);
+            painter.drawPixmap(0, 0, menu->property(PictureKey).value<QPixmap>());
             return true;
         }
 

@@ -710,6 +710,9 @@ void TestModernGui::initTestCase()
 
 void TestModernGui::init()
 {
+    // Painting that goes wrong shows nothing and only complains in the log
+    QTest::failOnWarning(QRegularExpression(QStringLiteral("^(QPainter::|QWidget::repaint|QWidget::paintEngine)")));
+
     config()->resetToDefaults();
     config()->set(Config::AutoSaveAfterEveryChange, false);
     config()->set(Config::AutoSaveOnExit, false);
