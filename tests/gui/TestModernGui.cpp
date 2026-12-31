@@ -524,6 +524,7 @@ private slots:
     void testNumberStepper();
     void testListFadesBehindItsHeader();
     void testArrowKeysStepOverSectionTitles();
+    void testNarrowSidebar();
     void testDragEntriesToFoldersAndTags();
     void testWindowWithoutTitleBar();
     void testSidebarSymmetryAndPaneMargins();
@@ -11032,6 +11033,152 @@ void TestModernGui::testArrowKeysStepOverSectionTitles()
         QCOMPARE(groups->currentIndex().data().toString(),
                  key == Qt::Key_Down ? lastName : groups->topLevelItem(0)->text(0));
     }
+}
+
+// Only a column of icons: everything is open, except for the tags, which are in a menu
+void TestModernGui::testNarrowSidebar()
+{
+    const auto restore = qScopeGuard([] {
+        config()->remove(Config::GUI_ModernNarrowSidebar);
+        config()->remove(Config::GUI_ModernSidebarWidth);
+        config()->remove(Config::GUI_ModernCollapsedSections);
+    });
+    const auto path = createDisposableVault(QStringLiteral("narrow.kdbx"));
+    {
+        Database db;
+        QString error;
+        QVERIFY2(db.open(path, m_key, &error), qPrintable(error));
+        auto* parent = db.rootGroup();
+        for (const auto& name : {QStringLiteral("First"), QStringLiteral("Second"), QStringLiteral("Third")}) {
+            auto* folder = new Group();
+            folder->setUuid(QUuid::createUuid());
+            folder->setName(name);
+            folder->setParent(parent);
+            parent = folder;
+        }
+        for (const auto& tag : {QStringLiteral("blue"), QStringLiteral("red")}) {
+            auto* entry = new Entry();
+            entry->setUuid(QUuid::createUuid());
+            entry->setTitle(tag + QStringLiteral(" entry"));
+            entry->setTags(tag);
+            entry->setGroup(db.rootGroup());
+        }
+        QVERIFY2(db.saveAs(path, Database::Atomic, {}, &error), qPrintable(error));
+    }
+    m_window->openDatabase(path, QStringLiteral("disposable"));
+    auto* tree = m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"));
+    auto* list = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
+    auto* pane = m_window->findChild<QWidget*>(QStringLiteral("sidebarPane"));
+    auto* button = m_window->findChild<QPushButton*>(QStringLiteral("narrowSidebarButton"));
+    auto* bar = m_window->findChild<QFrame*>(QStringLiteral("vaultBar"));
+    auto* letter = m_window->findChild<QLabel*>(QStringLiteral("vaultInitial"));
+    QVERIFY(tree && list && pane && button && bar && letter);
+    const auto line = [tree](const QString& name) -> QTreeWidgetItem* {
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) {
+            if ((*it)->text(0) == name) {
+                return *it;
+            }
+        }
+        return nullptr;
+    };
+    const auto shown = [&](const QString& name) {
+        const auto* item = line(name);
+        return item && !tree->visualItemRect(item).isEmpty();
+    };
+    const auto click = [&](const QString& name) {
+        tree->scrollToItem(line(name));
+        QTest::mouseClick(
+            tree->viewport(), Qt::LeftButton, Qt::NoModifier, tree->visualItemRect(line(name)).center() + QPoint(0, 4));
+    };
+    const int wide = pane->width();
+    const int listWidth = list->window()->isVisible() ? list->parentWidget()->width() : 0;
+    QVERIFY(wide >= 190);
+    QVERIFY(letter->isHidden());
+    click(QStringLiteral("Folders")); // Closed here, open there
+    QVERIFY(!shown(QStringLiteral("First")));
+    const int iconMiddle = button->mapTo(pane, button->rect().center()).x();
+
+    QTest::mouseClick(button, Qt::LeftButton);
+    QTRY_COMPARE(pane->width(), 54);
+    QCOMPARE(tree->viewport()->width(), 34);
+    QCOMPARE(tree->visualItemRect(tree->topLevelItem(0)).width(), 34);
+    QCOMPARE(list->parentWidget()->width(), listWidth);
+    QCOMPARE(button->mapTo(pane, button->rect().center()).x(), iconMiddle);
+    QVERIFY(bar->height() > bar->width());
+    QCOMPARE(letter->text(), QStringLiteral("N"));
+    QVERIFY(config()->get(Config::GUI_ModernNarrowSidebar).toBool());
+    for (const auto& name : {QStringLiteral("First"), QStringLiteral("Second"), QStringLiteral("Third")}) {
+        QVERIFY(shown(name));
+        QCOMPARE(tree->visualItemRect(line(name)).left(), 0);
+    }
+    QVERIFY(line(QStringLiteral("Third"))->toolTip(0).contains(QStringLiteral("First / Second / Third")));
+    QVERIFY(!shown(QStringLiteral("blue")));
+
+    // The menu of the tags shows one of them, and it gets a line as long as it is shown
+    click(QStringLiteral("Tags"));
+    auto* menu = m_window->findChild<QMenu*>(QStringLiteral("tagsMenu"));
+    QVERIFY(menu);
+    QTRY_VERIFY(menu->isVisible());
+    const auto tags = menu->findChildren<QAction*>(QStringLiteral("actionShowTag"));
+    QCOMPARE(tags.size(), 2);
+    QCOMPARE(tags.at(1)->data().toString(), QStringLiteral("red"));
+    tags.at(1)->trigger();
+    menu->close();
+    QTRY_COMPARE(list->count(), 1);
+    QVERIFY(shown(QStringLiteral("red")));
+    QVERIFY(!shown(QStringLiteral("blue")));
+    click(QStringLiteral("All Items"));
+    QTRY_COMPARE(list->count(), 3);
+    QVERIFY(!shown(QStringLiteral("red")));
+
+    // An entry that is dropped on the tags: which one is asked
+    QMimeData sent;
+    const auto id = list->item(0)->data(Qt::UserRole).toUuid();
+    sent.setData(QStringLiteral("application/x-keepassxc-entry-uuid"), id.toString(QUuid::WithoutBraces).toUtf8());
+    tree->scrollToItem(line(QStringLiteral("Tags")));
+    const auto pos = tree->visualItemRect(line(QStringLiteral("Tags"))).center();
+    QDragEnterEvent enter(pos, Qt::MoveAction, &sent, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &enter);
+    QDragMoveEvent move(pos, Qt::MoveAction, &sent, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &move);
+    QVERIFY(move.isAccepted());
+    QDropEvent drop(pos, Qt::MoveAction, &sent, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(tree->viewport(), &drop);
+    QVERIFY(drop.isAccepted());
+    QTRY_VERIFY(QApplication::activePopupWidget());
+    auto* choices = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+    QVERIFY(choices);
+    auto* red = choices->findChild<QAction*>(QStringLiteral("actionTag_red"));
+    QVERIFY(red);
+    red->trigger();
+    choices->close();
+    QTRY_COMPARE(line(QStringLiteral("red"))->data(0, ModernTheme::CountRole).toInt(),
+                 list->item(0)->text().startsWith(QStringLiteral("red")) ? 1 : 2);
+
+    // Wide again, as it was
+    QTest::keyClick(m_window.get(), Qt::Key_F9);
+    QTRY_COMPARE(pane->width(), wide);
+    QVERIFY(!config()->get(Config::GUI_ModernNarrowSidebar).toBool());
+    QVERIFY(!shown(QStringLiteral("First")));
+    QVERIFY(shown(QStringLiteral("blue")));
+    QCOMPARE(bar->height(), 40);
+
+    // The line beside it, pulled to the left and back
+    auto* handle = m_window->findChild<QSplitter*>(QStringLiteral("modernSplitter"))->handle(1);
+    const auto pull = [handle](int to) {
+        const QPoint start(0, handle->height() / 2);
+        QTest::mousePress(handle, Qt::LeftButton, Qt::NoModifier, start);
+        const auto target = handle->parentWidget()->mapToGlobal(QPoint(to, handle->height() / 2));
+        QMouseEvent move(
+            QEvent::MouseMove, handle->mapFromGlobal(target), target, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(handle, &move);
+        QTest::mouseRelease(handle, Qt::LeftButton, Qt::NoModifier, handle->mapFromGlobal(target));
+    };
+    pull(60);
+    QTRY_COMPARE(pane->width(), 54);
+    pull(260);
+    QTRY_VERIFY(pane->width() >= 190);
+    QVERIFY(letter->isHidden());
 }
 
 void TestModernGui::testDragEntriesToFoldersAndTags()

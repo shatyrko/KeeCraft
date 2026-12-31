@@ -128,6 +128,8 @@ public:
         GUI_PreviewSplitterState,
         GUI_SplitterState,
         GUI_ModernSplitterState,
+        GUI_ModernNarrowSidebar,
+        GUI_ModernSidebarWidth,
         GUI_ModernCollapsedSections,
         GUI_ModernEntrySortOrder,
         GUI_RemoteSyncState,

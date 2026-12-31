@@ -1,5 +1,10 @@
 # Release Notes
 
+## Unreleased
+
+- **The sidebar can be a narrow column of icons**: with the button at its lower end, with F9, or by pulling its edge to the left. The menu, the vault and the lock are one below the other then. Folders without an icon of their own show their first letter, all tags are behind one icon with a menu, and the name stands beside the pointer.
+- Simple look: every other entry in the list has a slightly different background.
+
 ## 2.10.0
 
 - **A new icon**: a golden snake around a key, also in the tray and larger in "About".

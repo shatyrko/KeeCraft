@@ -80,7 +80,8 @@ namespace ModernTheme
         IconColorRole,
         KeyringKindRole,
         OrderKeyRole,
-        LiftedRole
+        LiftedRole,
+        LetterRole // In the narrow sidebar, for a folder that looks like all the others
     };
 
     enum class SidebarKind
@@ -158,6 +159,10 @@ namespace ModernTheme
 {
     // Of a row that is folding right now the tree draws the arrow itself, turned a little more in every picture
     constexpr const char* FoldingProperty = "foldingRow";
+    // Set on the sidebar while it is only a column of icons
+    constexpr const char* NarrowProperty = "narrowSidebar";
+    // Where the title of the tags has its icon then
+    QRect narrowTitleIcon(const QRect& row);
     void paintFoldArrow(QPainter* painter, QPointF center, qreal degrees, const QColor& color);
 } // namespace ModernTheme
 

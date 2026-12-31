@@ -19,6 +19,8 @@
 #ifndef KEEPASSXC_GUI2_POPUPS_H
 #define KEEPASSXC_GUI2_POPUPS_H
 
+#include <QRect>
+
 class QMenu;
 class QWidget;
 
@@ -31,6 +33,8 @@ namespace Popups
     void install();
     // In the middle below the widget and at least as wide
     void openBelow(QMenu* menu, QWidget* widget);
+    // At the right of the widget, or of a part of it, and level with its top
+    void openBeside(QMenu* menu, QWidget* widget, const QRect& part = {});
     // The menu of a button ends at the right where the button ends
     // The menu opens in the middle below this, which can also be the menu it belongs to
     void centerBelow(QMenu* menu, QWidget* widget);

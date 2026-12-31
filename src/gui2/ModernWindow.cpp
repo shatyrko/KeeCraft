@@ -128,6 +128,7 @@
 #include <QGridLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QImage>
 #include <QInputDialog>
 #include <QJsonArray>
@@ -166,12 +167,14 @@
 #include <QStyleOption>
 #include <QStyledItemDelegate>
 #include <QTabWidget>
+#include <QTextBoundaryFinder>
 #include <QTextEdit>
 #include <QTextLayout>
 #include <QTextOption>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -961,6 +964,10 @@ namespace
                               == static_cast<int>(ModernTheme::SidebarKind::SectionHeader);
             };
             const auto wanted = QTreeWidget::moveCursor(action, modifiers);
+            // Folders do not open or shut there, so left and right have nothing to do
+            if (isNarrow() && (action == MoveLeft || action == MoveRight)) {
+                return currentIndex();
+            }
             const bool up = action == MoveUp || action == MovePageUp || action == MovePrevious || action == MoveEnd;
             auto index = wanted;
             while (isTitle(index)) {
@@ -981,6 +988,7 @@ namespace
         {
             stopFold();
             QTreeWidget::resizeEvent(event);
+            header()->resizeSection(0, viewport()->width()); // By itself it does not get narrower than 100
         }
 
         void paintEvent(QPaintEvent* event) override
@@ -1016,7 +1024,7 @@ namespace
 
         void drawBranches(QPainter* painter, const QRect& rect, const QModelIndex& index) const override
         {
-            if (!index.model()->hasChildren(index)
+            if (isNarrow() || !index.model()->hasChildren(index)
                 || property(ModernTheme::FoldingProperty).toPersistentModelIndex() == index) {
                 return;
             }
@@ -1110,6 +1118,8 @@ namespace
                 dropTarget = SidebarDropTarget::RecycleBin;
             } else if (smart == VaultSession::SmartFilter::Favorites) {
                 dropTarget = SidebarDropTarget::Favorites;
+            } else if (isTagsTitle(target)) {
+                dropTarget = SidebarDropTarget::Tag; // Which one is asked
             } else {
                 targetGroupId = target->data(0, Qt::UserRole).toUuid();
             }
@@ -1236,6 +1246,17 @@ namespace
         bool m_byUser = false;
         bool m_taking = false;
 
+        bool isNarrow() const
+        {
+            return property(ModernTheme::NarrowProperty).toBool();
+        }
+
+        // In the narrow sidebar one icon stands for all tags
+        bool isTagsTitle(const QTreeWidgetItem* item) const
+        {
+            return isNarrow() && item->data(0, ModernTheme::SectionRole).toString() == QLatin1String("tags");
+        }
+
         static ModernTheme::SidebarKind kindOf(const QTreeWidgetItem* item)
         {
             return static_cast<ModernTheme::SidebarKind>(item->data(0, ModernTheme::KindRole).toInt());
@@ -1259,7 +1280,10 @@ namespace
             const auto c = ModernTheme::colors(QApplication::palette());
             auto fill = c.accent;
             fill.setAlphaF(0.18f);
-            const auto row = visualRect(m_target);
+            auto row = visualRect(m_target);
+            if (isTagsTitle(itemFromIndex(m_target))) {
+                row = ModernTheme::narrowTitleIcon(row);
+            }
             QPainter painter(viewport());
             painter.setRenderHint(QPainter::Antialiasing);
             painter.setPen(QPen(c.accent, 1.5));
@@ -1274,7 +1298,7 @@ namespace
                 return false;
             }
             const auto kind = kindOf(item);
-            if (kind == ModernTheme::SidebarKind::Tag) {
+            if (kind == ModernTheme::SidebarKind::Tag || isTagsTitle(item)) {
                 return true;
             }
             if (kind == ModernTheme::SidebarKind::Group) {
@@ -1295,6 +1319,16 @@ namespace
         QPoint m_dragPos;
         GlassDrop* m_drop = nullptr;
     };
+
+    constexpr int SidebarMinimum = 190;
+    constexpr int SidebarNarrow = 54; // The icons with the same room at both sides
+
+    QString firstLetter(const QString& name)
+    {
+        const auto text = name.trimmed();
+        const int length = static_cast<int>(QTextBoundaryFinder(QTextBoundaryFinder::Grapheme, text).toNextBoundary());
+        return length > 0 ? text.left(length).toUpper() : QString();
+    }
 
     // The foldable parts of the sidebar
     const QString TypesSection = QStringLiteral("types");
@@ -1845,10 +1879,13 @@ QPushButton* ModernWindow::createMainMenuButton(QWidget* parent)
     auto* button = iconButton(tr("Menu"), parent, QStringLiteral("ui-burger"));
     button->setObjectName(QStringLiteral("mainMenuButton"));
     connect(button, &QPushButton::clicked, this, [this, button] {
-        if (m_vaultBar && button->parentWidget() == m_vaultBar) {
+        if (m_vaultBar && button->parentWidget() == m_vaultBar && m_sidebarNarrow) {
+            Popups::openBeside(m_mainMenu, button);
+        } else if (m_vaultBar && button->parentWidget() == m_vaultBar) {
             Popups::openBelow(m_mainMenu, m_vaultBar);
         } else {
             m_mainMenu->setProperty("openBelow", {});
+            m_mainMenu->setProperty("openBeside", {});
             m_mainMenu->popup(button->mapToGlobal(QPoint(0, button->height() + 8)));
         }
         button->setDown(true);
@@ -2277,6 +2314,15 @@ void ModernWindow::buildThemeMenu()
         setWindowState(windowState() ^ Qt::WindowFullScreen);
     });
     addAction(m_fullScreenAction);
+
+    m_narrowAction = m_themeMenu->addAction(tr("Narrow Sidebar"));
+    m_narrowAction->setObjectName(QStringLiteral("actionNarrowSidebar"));
+    m_narrowAction->setCheckable(true);
+    m_narrowAction->setShortcut(QKeySequence(Qt::Key_F9));
+    m_narrowAction->setShortcutContext(Qt::WindowShortcut);
+    setIconName(m_narrowAction, QStringLiteral("ui-sidebar-close"));
+    connect(m_narrowAction, &QAction::toggled, this, [this](bool narrow) { setSidebarNarrow(narrow); });
+    addAction(m_narrowAction);
 
     m_allowScreenCaptureAction = m_themeMenu->addAction(tr("Allow Screen Capture"));
     m_allowScreenCaptureAction->setObjectName(QStringLiteral("actionAllowScreenCapture"));
@@ -3782,7 +3828,8 @@ QWidget* ModernWindow::createVaultPage()
     auto* navigation = new QWidget(m_splitter);
     navigation->setObjectName(QStringLiteral("sidebarPane"));
     navigation->setAttribute(Qt::WA_StyledBackground);
-    navigation->setMinimumWidth(190);
+    navigation->setMinimumWidth(SidebarMinimum);
+    m_sidebar = navigation;
     auto* navLayout = new QVBoxLayout(navigation);
     navLayout->setContentsMargins(10, 12, 10, 8);
     navLayout->setSpacing(8);
@@ -3801,11 +3848,19 @@ QWidget* ModernWindow::createVaultPage()
     auto* switchLayout = new QHBoxLayout(m_vaultSwitch);
     switchLayout->setContentsMargins(4, 0, 4, 0);
     switchLayout->setSpacing(2);
-    auto* barText = new QVBoxLayout;
+    m_vaultText = new QWidget(m_vaultSwitch);
+    auto* barText = new QVBoxLayout(m_vaultText);
+    barText->setContentsMargins(0, 0, 0, 0);
     barText->setSpacing(1);
     barText->addWidget(m_fileLabel);
     barText->addWidget(m_syncButton);
-    switchLayout->addLayout(barText, 1);
+    switchLayout->addWidget(m_vaultText, 1);
+    m_vaultInitial = new QLabel(m_vaultSwitch);
+    m_vaultInitial->setObjectName(QStringLiteral("vaultInitial"));
+    m_vaultInitial->setTextFormat(Qt::PlainText);
+    m_vaultInitial->setAlignment(Qt::AlignCenter);
+    m_vaultInitial->setFixedSize(26, 26);
+    switchLayout->addWidget(m_vaultInitial);
     barLayout->addWidget(m_vaultSwitch, 1);
     barLayout->addWidget(m_saveButton);
     barLayout->addWidget(m_lockButton);
@@ -3819,6 +3874,10 @@ QWidget* ModernWindow::createVaultPage()
     m_groups = dropGroups;
     m_groups->setObjectName(QStringLiteral("groupTree"));
     m_groups->setHeaderHidden(true);
+    // The narrow sidebar has less room than a list usually takes
+    m_groups->setMinimumWidth(1);
+    m_groups->header()->setMinimumSectionSize(10);
+    m_groups->header()->setStretchLastSection(false);
     m_groups->setTextElideMode(Qt::ElideRight);
     m_groups->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_groups->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -3845,7 +3904,11 @@ QWidget* ModernWindow::createVaultPage()
                 }
                 break;
             case SidebarDropTarget::Tag:
-                applyTagToEntries(entryIds, tag, true);
+                if (tag.isEmpty()) {
+                    showTagsBeside(entryIds);
+                } else {
+                    applyTagToEntries(entryIds, tag, true);
+                }
                 break;
             case SidebarDropTarget::Favorites:
                 setEntriesFavorite(entryIds, true);
@@ -3861,6 +3924,21 @@ QWidget* ModernWindow::createVaultPage()
         });
     navLayout->addWidget(m_groups, 1);
     new ScrollFade(m_groups);
+
+    // In the column of the icons, so it stays where it is when the sidebar gets narrow
+    auto* footer = new QHBoxLayout;
+    footer->setContentsMargins(0, 0, 0, 0);
+    auto* place = new QWidget(navigation);
+    place->setFixedWidth(SidebarNarrow - 20);
+    auto* middle = new QHBoxLayout(place);
+    middle->setContentsMargins(0, 0, 0, 0);
+    m_narrowButton = iconButton({}, place);
+    m_narrowButton->setObjectName(QStringLiteral("narrowSidebarButton"));
+    connect(m_narrowButton, &QPushButton::clicked, m_narrowAction, &QAction::toggle);
+    middle->addWidget(m_narrowButton, 0, Qt::AlignCenter);
+    footer->addWidget(place);
+    footer->addStretch(1);
+    navLayout->addLayout(footer);
 
     m_sidebarDrag = new SidebarDrag(m_groups);
     connect(m_sidebarDrag, &SidebarDrag::lineMoved, this, &ModernWindow::moveSidebarLine, Qt::QueuedConnection);
@@ -4042,6 +4120,14 @@ QWidget* ModernWindow::createVaultPage()
     if (!savedSplitter.isEmpty()) {
         m_splitter->restoreState(savedSplitter);
     }
+    m_sidebarSlide.setDuration(180);
+    m_sidebarSlide.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&m_sidebarSlide, &QVariantAnimation::valueChanged, this, [this](const QVariant& width) {
+        setSidebarWidth(width.toInt());
+    });
+    connect(&m_sidebarSlide, &QVariantAnimation::finished, this, &ModernWindow::arrangeSidebar);
+    m_sidebarNarrow = config()->get(Config::GUI_ModernNarrowSidebar).toBool();
+    arrangeSidebar();
 
     connect(m_groups, &QTreeWidget::currentItemChanged, this, &ModernWindow::onGroupChanged);
     m_groups->installEventFilter(this);
@@ -4376,13 +4462,23 @@ QStringList ModernWindow::knownVaults() const
 }
 
 // The name of the vault opens a list as soon as there is another vault to go to
+void ModernWindow::setVaultName(const QString& name)
+{
+    m_fileLabel->setText(name);
+    m_vaultInitial->setText(firstLetter(name));
+}
+
 void ModernWindow::updateVaultSwitch()
 {
     const auto vaults = knownVaults();
     const bool others =
         std::any_of(vaults.cbegin(), vaults.cend(), [this](const auto& path) { return path != m_path; });
     m_canSwitchVault = others;
-    m_vaultSwitch->setToolTip(others ? tr("Switch to another vault") : QString());
+    const auto switchText = others ? tr("Switch to another vault") : QString();
+    m_vaultSwitch->setToolTip(
+        !m_sidebarNarrow ? switchText
+        : others         ? ModernTheme::plainToolTip(tr("%1: switch to another vault").arg(m_fileLabel->text()))
+                         : ModernTheme::plainToolTip(m_fileLabel->text()));
     const auto lockText = m_openVaults.isEmpty() ? tr("Lock vault (Ctrl+L)") : tr("Lock all vaults (Ctrl+L)");
     m_lockButton->setToolTip(lockText);
     m_lockButton->setAccessibleName(lockText);
@@ -4453,7 +4549,11 @@ void ModernWindow::showVaultSwitchMenu()
     m_vaultSwitchMenu = menu;
     connect(menu, &QObject::destroyed, this, &ModernWindow::updateVaultSwitch, Qt::QueuedConnection);
     updateVaultSwitch();
-    Popups::openBelow(menu, m_vaultBar);
+    if (m_sidebarNarrow) {
+        Popups::openBeside(menu, m_vaultSwitch);
+    } else {
+        Popups::openBelow(menu, m_vaultBar);
+    }
 }
 
 void ModernWindow::rebuildRecentDatabasesMenu()
@@ -5443,7 +5543,7 @@ bool ModernWindow::saveAs()
 #endif
         const auto labelText = ModernTheme::vaultName(m_path);
         setWindowTitle(tr("%1[*] — KeeWarden").arg(labelText));
-        m_fileLabel->setText(labelText);
+        setVaultName(labelText);
         setProperty("vaultPath", m_path);
         updateVaultSwitch();
         updateSaveAction();
@@ -6320,7 +6420,7 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
         item->setData(0, ModernTheme::SectionItemRole, currentSection);
         item->setData(0, ModernTheme::AlwaysHiddenRole, hidden);
         m_groups->addTopLevelItem(item);
-        item->setHidden(hidden || m_collapsedSections.contains(currentSection));
+        item->setHidden(isLineHidden(item));
     };
 
     const auto addSmartItem = [&](const QString& title, VaultSession::SmartFilter smart, const QIcon& icon, int count) {
@@ -6437,6 +6537,9 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
         } else {
             addItem(item);
         }
+        if (plainFolder) {
+            item->setData(0, ModernTheme::LetterRole, firstLetter(group.name));
+        }
         if (!group.isRoot) {
             ++visibleUserFolders;
         }
@@ -6484,7 +6587,9 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
     // 4. Tags (Favorite already excluded in VaultSession::tagItems)
     const auto tagList = allTags();
     if (!tagList.isEmpty()) {
-        addSection(tr("Tags"), TagsSection);
+        auto* title = addSection(tr("Tags"), TagsSection);
+        title->setIcon(0, icons()->icon(QStringLiteral("ui-tags")));
+        title->setData(0, ModernTheme::IconColorRole, TagColor);
         for (const auto& tag : tagList) {
             auto* item = new QTreeWidgetItem(QStringList{tag.name});
             const auto icon = tagIcon(tag.name);
@@ -6531,7 +6636,7 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
         const auto smart = static_cast<VaultSession::SmartFilter>(item->data(0, ModernTheme::SmartFilterRole).toInt());
         const bool hidden = item->data(0, ModernTheme::CountRole).toInt() == 0 && smart != m_activeSmartFilter;
         item->setData(0, ModernTheme::AlwaysHiddenRole, hidden);
-        item->setHidden(hidden || m_collapsedSections.contains(currentSection));
+        item->setHidden(isLineHidden(item));
     }
 
     // Always in sight, entries are dropped here
@@ -6564,8 +6669,15 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
     }
 
     orderSidebar();
-    m_sidebarDrag->setEnabled(m_session->canEdit());
+    m_sidebarDrag->setEnabled(m_session->canEdit() && !m_sidebarNarrow);
     m_groups->expandToDepth(1);
+    if (m_sidebarNarrow) {
+        m_groups->expandAll();
+        if (recycleBinItem) {
+            m_groups->collapseItem(recycleBinItem);
+        }
+        describeNarrowLines();
+    }
 
     if (m_systemKeyringOpen && !keyringItem) {
         m_systemKeyringOpen = false;
@@ -6583,6 +6695,7 @@ void ModernWindow::refreshGroups(const QUuid& selectGroupId)
         m_activeTemplateId.clear();
         target = findSidebarTarget(m_groups, m_activeSmartFilter, {}, {});
     }
+    showSidebarLines(); // The tag that is shown can have changed
     if (target) {
         for (auto* p = target->parent(); p; p = p->parent()) {
             m_groups->expandItem(p);
@@ -6648,12 +6761,190 @@ void ModernWindow::orderSidebar()
     }
     m_groups->addTopLevelItems(bottom);
 
-    // Taking a line out makes it visible again
-    for (int i = 0; i < m_groups->topLevelItemCount(); ++i) {
-        auto* item = m_groups->topLevelItem(i);
-        item->setHidden(item->data(0, ModernTheme::AlwaysHiddenRole).toBool()
-                        || m_collapsedSections.contains(item->data(0, ModernTheme::SectionItemRole).toString()));
+    showSidebarLines(); // Taking a line out makes it visible again
+}
+
+// The narrow sidebar has no titles to open a section with, so everything is open there. Only the tags would be too many
+// that look the same: one icon opens a menu with all of them, and below it is the one that is shown.
+bool ModernWindow::isLineHidden(const QTreeWidgetItem* line) const
+{
+    if (line->data(0, ModernTheme::AlwaysHiddenRole).toBool()) {
+        return true;
     }
+    const auto section = line->data(0, ModernTheme::SectionItemRole).toString();
+    if (!m_sidebarNarrow) {
+        return m_collapsedSections.contains(section);
+    }
+    return section == TagsSection
+           && (m_systemKeyringOpen || m_activeSmartFilter != VaultSession::SmartFilter::Tag
+               || line->data(0, ModernTheme::TagNameRole).toString() != m_activeTag);
+}
+
+void ModernWindow::showSidebarLines()
+{
+    for (int i = 0; i < m_groups->topLevelItemCount(); ++i) {
+        auto* line = m_groups->topLevelItem(i);
+        const bool hidden = isLineHidden(line);
+        if (line->isHidden() != hidden) {
+            line->setHidden(hidden);
+        }
+    }
+}
+
+// What the names and numbers say in the wide sidebar
+void ModernWindow::describeNarrowLines()
+{
+    for (QTreeWidgetItemIterator it(m_groups); *it; ++it) {
+        auto* line = *it;
+        const bool title = !line->data(0, ModernTheme::SectionRole).toString().isEmpty();
+        if (title && line->data(0, ModernTheme::SectionRole).toString() != TagsSection) {
+            continue;
+        }
+        auto text = line->text(0);
+        for (const auto* parent = line->parent(); parent && parent->parent(); parent = parent->parent()) {
+            text = parent->text(0) + QStringLiteral(" / ") + text;
+        }
+        const int count = line->data(0, ModernTheme::CountRole).toInt();
+        if (count > 0 && !title) {
+            text = tr("%1 (%2)").arg(text).arg(count);
+        }
+        const auto more = line->toolTip(0);
+        line->setToolTip(
+            0, ModernTheme::plainToolTip(text) + (more.isEmpty() ? QString() : QStringLiteral("<br>") + more));
+    }
+}
+
+void ModernWindow::setSidebarNarrow(bool narrow, bool animated)
+{
+    if (narrow == m_sidebarNarrow || !m_sidebar) {
+        return;
+    }
+    m_sidebarSlide.stop();
+    const int from = m_sidebar->width();
+    if (narrow && from >= SidebarMinimum) {
+        config()->set(Config::GUI_ModernSidebarWidth, from);
+    }
+    m_sidebarListWidth = m_splitter->sizes().value(1);
+    m_sidebarNarrow = narrow;
+    config()->set(Config::GUI_ModernNarrowSidebar, narrow);
+    arrangeSidebar();
+    if (m_session->isUnlocked()) {
+        refreshGroups();
+    }
+    const int to =
+        narrow ? SidebarNarrow : std::max(SidebarMinimum, config()->get(Config::GUI_ModernSidebarWidth).toInt());
+    if (animated && m_sidebar->isVisible() && style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)) {
+        m_sidebarSlide.setStartValue(from);
+        m_sidebarSlide.setEndValue(to);
+        m_sidebarSlide.start();
+    } else {
+        setSidebarWidth(to);
+        arrangeSidebar();
+    }
+}
+
+// The list keeps its width, the entry gets what becomes free
+void ModernWindow::setSidebarWidth(int width)
+{
+    m_sidebar->setFixedWidth(width);
+    int all = 0;
+    for (const int size : m_splitter->sizes()) {
+        all += size;
+    }
+    m_splitter->setSizes({width, m_sidebarListWidth, std::max(0, all - width - m_sidebarListWidth)});
+    m_body->update(); // The glass has its edges there
+}
+
+// How the sidebar looks, wide or narrow. The icons are at the same place in both.
+void ModernWindow::arrangeSidebar()
+{
+    const bool narrow = m_sidebarNarrow;
+    if (m_sidebarSlide.state() != QAbstractAnimation::Running) {
+        m_sidebar->setMinimumWidth(narrow ? SidebarNarrow : SidebarMinimum);
+        m_sidebar->setMaximumWidth(narrow ? SidebarNarrow : QWIDGETSIZE_MAX);
+    }
+    if (m_groups->property(ModernTheme::NarrowProperty) == QVariant(narrow)) {
+        return;
+    }
+
+    auto* bar = static_cast<QBoxLayout*>(m_vaultBar->layout());
+    bar->setDirection(narrow ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    bar->setSpacing(narrow ? 4 : 2);
+    bar->setContentsMargins(narrow ? QMargins(1, 4, 1, 4) : QMargins(5, 0, 5, 0));
+    m_vaultText->setVisible(!narrow);
+    m_vaultInitial->setVisible(narrow);
+    m_vaultSwitch->layout()->setContentsMargins(narrow ? QMargins(2, 2, 2, 2) : QMargins(4, 0, 4, 0));
+    m_vaultSwitch->setMaximumWidth(narrow ? 30 : QWIDGETSIZE_MAX);
+    for (auto* part : m_vaultBar->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+        bar->setAlignment(part, narrow ? Qt::AlignHCenter : Qt::Alignment());
+        part->setProperty(ModernTheme::NarrowProperty, narrow);
+    }
+    m_vaultBar->setMinimumHeight(narrow ? 0 : EntryBar::Height);
+    m_vaultBar->setMaximumHeight(narrow ? QWIDGETSIZE_MAX : EntryBar::Height);
+    m_vaultBar->setMaximumWidth(narrow ? SidebarNarrow - 20 : QWIDGETSIZE_MAX);
+    m_vaultBar->setProperty("narrow", narrow);
+    repolishWidget(m_vaultBar);
+    updateVaultSwitch();
+
+    m_groups->setProperty(ModernTheme::NarrowProperty, narrow);
+    m_groups->setIndentation(narrow ? 0 : 16);
+    m_groups->setItemsExpandable(!narrow);
+    m_groups->setExpandsOnDoubleClick(!narrow);
+
+    const auto text = narrow ? tr("Wide sidebar") : tr("Narrow sidebar");
+    m_narrowButton->setProperty(ModernTheme::NarrowProperty, narrow);
+    m_narrowButton->setIcon(
+        icons()->icon(narrow ? QStringLiteral("ui-sidebar-open") : QStringLiteral("ui-sidebar-close")));
+    m_narrowButton->setToolTip(tr("%1 (F9)").arg(text));
+    m_narrowButton->setAccessibleName(text);
+    const QSignalBlocker blocker(m_narrowAction);
+    m_narrowAction->setChecked(narrow);
+}
+
+// All tags, to look at one. With entries: the ones that were dropped there, to tag them.
+void ModernWindow::showTagsBeside(const QList<QUuid>& entryIds)
+{
+    QTreeWidgetItem* title = nullptr;
+    for (int i = 0; i < m_groups->topLevelItemCount() && !title; ++i) {
+        if (m_groups->topLevelItem(i)->data(0, ModernTheme::SectionRole).toString() == TagsSection) {
+            title = m_groups->topLevelItem(i);
+        }
+    }
+    if (!title) {
+        return;
+    }
+    auto* menu = new QMenu(m_groups);
+    menu->setObjectName(QStringLiteral("tagsMenu"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    if (!entryIds.isEmpty()) {
+        populateTagsMenu(menu, entryIds);
+    } else {
+        for (const auto& tag : allTags()) {
+            const bool shown = !m_systemKeyringOpen && m_activeSmartFilter == VaultSession::SmartFilter::Tag
+                               && m_activeTag == tag.name;
+            auto* action = menu->addAction(tagMenuIcon(tag.name),
+                                           ModernTheme::plainActionText(tag.name) + QLatin1Char('\t')
+                                               + (shown ? QStringLiteral("\u2713") : QString::number(tag.count)));
+            action->setObjectName(QStringLiteral("actionShowTag"));
+            action->setData(tag.name);
+            // The question about unsaved changes comes after the menu is gone
+            connect(
+                action,
+                &QAction::triggered,
+                this,
+                [this, name = tag.name] {
+                    if (auto* line = findSidebarTarget(m_groups, VaultSession::SmartFilter::Tag, {}, name)) {
+                        m_groups->setCurrentItem(line);
+                    }
+                },
+                Qt::QueuedConnection);
+        }
+        menu->addSeparator();
+        auto* manage = menu->addAction(
+            icons()->icon(QStringLiteral("configure")), tr("Manage Tags…"), this, &ModernWindow::openTagManager);
+        manage->setEnabled(m_session->canEdit());
+    }
+    Popups::openBeside(menu, m_groups->viewport(), ModernTheme::narrowTitleIcon(m_groups->visualItemRect(title)));
 }
 
 void ModernWindow::moveSidebarLine(const QString& key, const QString& beforeKey)
@@ -6753,7 +7044,7 @@ void ModernWindow::setSectionExpanded(const QString& section, bool expanded)
             item->setData(0, ModernTheme::ExpandedRole, expanded);
         }
         if (item->data(0, ModernTheme::SectionItemRole).toString() == section) {
-            item->setHidden(!expanded || item->data(0, ModernTheme::AlwaysHiddenRole).toBool());
+            item->setHidden(isLineHidden(item));
             if (expanded && !item->isHidden() && item->childCount() > 0) {
                 m_groups->expandItem(item);
             }
@@ -6831,6 +7122,7 @@ void ModernWindow::selectSidebarItem(VaultSession::SmartFilter smart,
         const QSignalBlocker block(m_groups);
         m_groups->setCurrentItem(target);
     }
+    showSidebarLines();
     m_quickFilter = QuickFilterKind::All;
     m_quickFilterTemplateId.clear();
     rebuildQuickFilterChips();
@@ -6845,6 +7137,12 @@ void ModernWindow::onSidebarItemClicked(QTreeWidgetItem* item, int /*column*/)
     }
 
     const auto kind = static_cast<ModernTheme::SidebarKind>(item->data(0, ModernTheme::KindRole).toInt());
+    if (kind == ModernTheme::SidebarKind::SectionHeader && m_sidebarNarrow) {
+        if (item->data(0, ModernTheme::SectionRole).toString() == TagsSection) {
+            showTagsBeside();
+        }
+        return;
+    }
     if (kind == ModernTheme::SidebarKind::SectionHeader) {
         if (item->data(0, ModernTheme::CollapsibleRole).toBool()) {
             const auto section = item->data(0, ModernTheme::SectionRole).toString();
@@ -6975,6 +7273,10 @@ void ModernWindow::onGroupChanged(QTreeWidgetItem* current, QTreeWidgetItem* pre
         && m_collapsedSections.contains(FoldersSection) && selected
         && !selected->data(0, ModernTheme::RecycledRole).toBool()) {
         setSectionExpanded(FoldersSection, true);
+    }
+    if (m_sidebarNarrow) {
+        showSidebarLines();
+        m_groups->scrollToItem(m_groups->currentItem());
     }
     m_quickFilter = QuickFilterKind::All;
     m_quickFilterTemplateId.clear();
@@ -7267,7 +7569,7 @@ void ModernWindow::updateSession(bool unlocked)
     const auto dbTitle = selected ? ModernTheme::vaultName(m_path) : tr("New vault");
     setWindowTitle(unlocked ? tr("%1[*] — KeeWarden").arg(dbTitle)
                             : (selected ? tr("%1[*] — KeeWarden").arg(dbTitle) : tr("KeeWarden")));
-    m_fileLabel->setText((unlocked || selected) ? dbTitle : tr("KeeWarden"));
+    setVaultName((unlocked || selected) ? dbTitle : tr("KeeWarden"));
     m_lockButton->setEnabled(unlocked);
     const bool canEdit = unlocked && m_session->canEdit() && !m_session->isBusy();
     m_syncButton->setEnabled(canEdit && !m_syncing);
@@ -12798,6 +13100,18 @@ bool ModernWindow::eventFilter(QObject* obj, QEvent* event)
             if (m_heldKeyTimer.isActive()) {
                 showAfterHeldKey();
             }
+        }
+    }
+    // The line between sidebar and list: far to the left the sidebar gets narrow, back to the right wide again
+    if (event && event->type() == QEvent::MouseMove && m_splitter && obj == m_splitter->handle(1)
+        && static_cast<QMouseEvent*>(event)->buttons().testFlag(Qt::LeftButton)) {
+        const int x = m_splitter->mapFromGlobal(static_cast<QMouseEvent*>(event)->globalPosition().toPoint()).x();
+        const bool narrow = x < (SidebarNarrow + SidebarMinimum) / 2;
+        if (narrow != m_sidebarNarrow) {
+            setSidebarNarrow(narrow, false);
+        }
+        if (narrow) {
+            return true;
         }
     }
     if (event && event->type() == QEvent::Paint && m_splitter) {

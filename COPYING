@@ -389,6 +389,9 @@ Files: share/icons/application/scalable/actions/application-exit.svg
        share/icons/application/scalable/actions/ui-close.svg
        share/icons/application/scalable/actions/ui-code.svg
        share/icons/application/scalable/actions/ui-compact.svg
+       share/icons/application/scalable/actions/ui-sidebar-close.svg
+       share/icons/application/scalable/actions/ui-sidebar-open.svg
+       share/icons/application/scalable/actions/ui-tags.svg
        share/icons/application/scalable/actions/ui-dice.svg
        share/icons/application/scalable/actions/ui-expand.svg
        share/icons/application/scalable/actions/ui-find.svg

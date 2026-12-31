@@ -38,9 +38,12 @@ namespace
     constexpr int Gap = 4;
     constexpr int NestedGap = 2;
     constexpr int BelowGap = 6;
+    constexpr int BesideGap = 14;
     constexpr int LongestList = 420;
     constexpr const char* BelowKey = "openBelow";
     constexpr const char* EndKey = "endWithButton";
+    constexpr const char* BesideKey = "openBeside";
+    constexpr const char* BesidePartKey = "openBesidePart";
 
     // Wayland places popups itself, by a rectangle in the parent window. Qt passes on what these properties say.
     void anchor(QMenu* menu, const QWidget* parent, const QRect& rect, Qt::Edges edge, Qt::Edges direction, QPoint gap)
@@ -150,6 +153,16 @@ namespace
                                Qt::BottomEdge | Qt::LeftEdge,
                                Qt::BottomEdge | Qt::RightEdge,
                                {-Shadow, Gap - Shadow});
+                    } else if (const auto* beside = menu->property(BesideKey).value<QWidget*>()) {
+                        const auto part = menu->property(BesidePartKey).toRect();
+                        anchor(menu,
+                               beside,
+                               part,
+                               Qt::TopEdge | Qt::RightEdge,
+                               Qt::BottomEdge | Qt::RightEdge,
+                               {BesideGap - Shadow, -Shadow});
+                        menu->move(beside->mapToGlobal(QPoint(part.right() + 1, part.top()))
+                                   + QPoint(BesideGap - Shadow, -Shadow));
                     } else if (const auto* below = menu->property(BelowKey).value<QWidget*>()) {
                         // Around a menu is room for its shadow, which nobody sees
                         const bool nested = qobject_cast<const QMenu*>(below);
@@ -222,8 +235,19 @@ namespace Popups
         menu->setProperty(BelowKey, QVariant::fromValue(widget));
     }
 
+    void openBeside(QMenu* menu, QWidget* widget, const QRect& part)
+    {
+        const auto place = part.isNull() ? widget->rect() : part;
+        menu->setProperty(BelowKey, {});
+        menu->setProperty(BesideKey, QVariant::fromValue(widget));
+        menu->setProperty(BesidePartKey, place);
+        menu->setMinimumWidth(0);
+        menu->popup(widget->mapToGlobal(QPoint(place.right() + 1, place.top())) + QPoint(BesideGap - Shadow, -Shadow));
+    }
+
     void openBelow(QMenu* menu, QWidget* widget)
     {
+        menu->setProperty(BesideKey, {});
         menu->setProperty(BelowKey, QVariant::fromValue(widget));
         menu->ensurePolished();
         menu->setMinimumWidth(widget->width() + 2 * Shadow);

@@ -145,6 +145,17 @@ namespace
             // Next to the pointer on wide rows and fields, in the middle of buttons
             const int center = target.width() > 120 ? widget->mapTo(window, event->pos()).x() : target.center().x();
             const int maxX = std::max(EdgeMargin, window->width() - m_label->width() - EdgeMargin);
+            if (const auto* source = view ? static_cast<QWidget*>(view) : widget;
+                source->property(ModernTheme::NarrowProperty).toBool()) {
+                // Below would be the next icon
+                m_label->move(std::min(target.right() + Gap + EdgeMargin, maxX),
+                              std::clamp(target.center().y() - m_label->height() / 2,
+                                         EdgeMargin,
+                                         std::max(EdgeMargin, window->height() - m_label->height() - EdgeMargin)));
+                m_label->show();
+                m_label->raise();
+                return true;
+            }
             int y = target.bottom() + Gap;
             if (y + m_label->height() > window->height() - EdgeMargin) {
                 y = std::max(EdgeMargin, target.top() - Gap - m_label->height());

@@ -462,7 +462,7 @@ namespace
                         auto edge = QApplication::palette().color(QPalette::Highlight);
                         edge.setAlpha(dark ? 190 : 230);
                         Glass::pane(widget,
-                                    widget->height() / 2.0,
+                                    std::min(widget->width(), widget->height()) / 2.0,
                                     0,
                                     dark ? QColor(0, 0, 0, active ? 96 : 72)
                                          : QColor(255, 255, 255, active ? 190 : 140),
@@ -2022,6 +2022,15 @@ namespace ModernTheme
                 border: 1px solid %8;
                 border-radius: 20px;
             }
+            QFrame#vaultBar[narrow="true"] {
+                border-radius: 17px;
+            }
+            QLabel#vaultInitial {
+                background: %12;
+                color: %4;
+                border-radius: 13px;
+                font-weight: 600;
+            }
             QFrame#vaultBar QPushButton[role="iconAction"] {
                 border-radius: 14px;
             }
@@ -2095,7 +2104,8 @@ namespace ModernTheme
                      c.cardBorder.name(QColor::HexArgb),
                      c.dark ? QStringLiteral("dark") : QStringLiteral("light"))
                 .arg(blend(c.dangerText, c.cardBg, c.dark ? 0.20 : 0.12).name(),
-                     blend(c.dangerText, c.cardBg, c.dark ? 0.36 : 0.24).name());
+                     blend(c.dangerText, c.cardBg, c.dark ? 0.36 : 0.24).name(),
+                     rgbaCss(c.accent, c.dark ? 0.32 : 0.24));
 
         const QString templateCss =
             QStringLiteral(
@@ -2309,6 +2319,23 @@ namespace ModernTheme
     }
 } // namespace ModernTheme
 
+namespace
+{
+    bool isNarrow(const QWidget* sidebar)
+    {
+        return sidebar && sidebar->property(ModernTheme::NarrowProperty).toBool();
+    }
+
+    // The title of the tags stands for all of them, the other titles are only a line
+    bool isTagsTitle(const QModelIndex& index)
+    {
+        return !index.data(ModernTheme::SectionRole).toString().isEmpty()
+               && !index.data(Qt::DecorationRole).value<QIcon>().isNull();
+    }
+
+    constexpr int NarrowTitleHeight = 11;
+} // namespace
+
 SidebarDelegate::SidebarDelegate(QObject* parent)
     : QStyledItemDelegate(parent)
 {
@@ -2343,6 +2370,32 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     auto smallFont = option.font;
     smallFont.setPointSizeF(std::max(8.0, smallFont.pointSizeF() - 1.0));
 
+    const bool narrow = isNarrow(option.widget);
+    if (narrow && kind == ModernTheme::SidebarKind::SectionHeader) {
+        painter->fillRect(QRectF(option.rect.left() + 8, option.rect.top() + NarrowTitleHeight / 2, 18, 1),
+                          c.dark || Glass::on() ? c.cardBorder : c.cardBorder.darker(104));
+        if (isTagsTitle(index)) {
+            const auto place = ModernTheme::narrowTitleIcon(option.rect);
+            if (hovered) {
+                if (Glass::on()) {
+                    Glass::hover(painter, place, 10);
+                } else {
+                    auto fill = c.sidebarSelectionBg;
+                    fill.setAlphaF(0.5);
+                    painter->setPen(Qt::NoPen);
+                    painter->setBrush(fill);
+                    painter->drawRoundedRect(place, ModernTheme::RadiusControl, ModernTheme::RadiusControl);
+                }
+            }
+            const auto color = index.data(ModernTheme::IconColorRole).value<QColor>();
+            ModernTheme::paintIcon(painter,
+                                   QRect(place.left() + 8, place.center().y() - 9, 18, 18),
+                                   index.data(Qt::DecorationRole).value<QIcon>(),
+                                   c.dark ? color.lighter(125) : color);
+        }
+        painter->restore();
+        return;
+    }
     if (kind == ModernTheme::SidebarKind::SectionHeader) {
         const auto contentRect = option.rect.adjusted(8, s_compactView ? 6 : 10, -8, s_compactView ? 0 : -2);
         const auto color = hovered && index.data(ModernTheme::CollapsibleRole).toBool() ? c.primaryText : c.infoText;
@@ -2383,8 +2436,9 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
     int left = contentRect.left();
     const auto icon = index.data(Qt::DecorationRole).value<QIcon>();
     if (!icon.isNull()) {
-        constexpr int Size = 17;
-        const QRect iconRect(left, contentRect.center().y() - Size / 2, Size, Size);
+        const auto letter = narrow ? index.data(ModernTheme::LetterRole).toString() : QString();
+        const int size = !letter.isEmpty() ? 20 : narrow ? 18 : 17;
+        const QRect iconRect(left - (letter.isEmpty() ? 0 : 1), contentRect.center().y() - size / 2, size, size);
         auto color = index.data(ModernTheme::IconColorRole).value<QColor>();
         if (!color.isValid()) {
             color = c.labelText;
@@ -2392,7 +2446,20 @@ void SidebarDelegate::paint(QPainter* painter, const QStyleOptionViewItem& optio
             color = color.lighter(125);
         }
         ModernTheme::paintIcon(painter, iconRect, icon, color);
-        left += Size + 9;
+        left += size + 9;
+        if (!letter.isEmpty()) {
+            auto font = option.font;
+            font.setPixelSize(8);
+            font.setWeight(QFont::Bold);
+            painter->setFont(font);
+            painter->setPen(c.primaryText);
+            // The middle of the open front of the folder
+            painter->drawText(QRectF(iconRect).adjusted(0, 3, 0, 0), Qt::AlignCenter, letter);
+        }
+    }
+    if (narrow) {
+        painter->restore();
+        return;
     }
 
     int right = contentRect.right();
@@ -2429,8 +2496,16 @@ QSize SidebarDelegate::sizeHint(const QStyleOptionViewItem& option, const QModel
 {
     const auto kind = static_cast<ModernTheme::SidebarKind>(index.data(ModernTheme::KindRole).toInt());
     const bool header = kind == ModernTheme::SidebarKind::SectionHeader;
+    if (header && isNarrow(option.widget)) {
+        return {option.rect.width(), NarrowTitleHeight + (isTagsTitle(index) ? (s_compactView ? 25 : 32) : 0)};
+    }
     const int height = s_compactView ? (header ? 28 : 25) : (header ? 36 : 32);
     return QSize(option.rect.width(), height);
+}
+
+QRect ModernTheme::narrowTitleIcon(const QRect& row)
+{
+    return row.adjusted(0, NarrowTitleHeight + 1, 0, -1);
 }
 
 EntryListDelegate::EntryListDelegate(QObject* parent)
@@ -2464,6 +2539,11 @@ void EntryListDelegate::paint(QPainter* painter, const QStyleOptionViewItem& opt
     } else if ((selected && !dropped) || (hovered && !selected)) {
         painter->setPen(Qt::NoPen);
         painter->setBrush(selected ? c.selectionBg : c.hoverBg);
+        painter->drawRoundedRect(option.rect.adjusted(0, 1, 0, -1), 8, 8);
+    } else if (!Glass::on() && index.row() % 2) {
+        // Every other row is a little darker, so that the eye stays in its line
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(c.dark ? QColor(255, 255, 255, 9) : QColor(QStringLiteral("#f7f7fa")));
         painter->drawRoundedRect(option.rect.adjusted(0, 1, 0, -1), 8, 8);
     }
 

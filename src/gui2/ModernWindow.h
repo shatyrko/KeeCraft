@@ -28,6 +28,7 @@
 #include <QSharedPointer>
 #include <QSystemTrayIcon>
 #include <QTimer>
+#include <QVariantAnimation>
 
 #include "EntryEditorWidget.h"
 #include "RemoteSyncState.h"
@@ -306,6 +307,14 @@ private:
     void showDetailPane();
     void leaveSystemKeyring();
     void orderSidebar();
+    bool isLineHidden(const QTreeWidgetItem* line) const;
+    void showSidebarLines();
+    void describeNarrowLines();
+    void setSidebarNarrow(bool narrow, bool animated = true);
+    void arrangeSidebar();
+    void setSidebarWidth(int width);
+    void showTagsBeside(const QList<QUuid>& entryIds = {});
+    void setVaultName(const QString& name);
     void moveSidebarLine(const QString& key, const QString& beforeKey);
     void moveFolder(const QUuid& folderId, const QUuid& parentId, const QUuid& beforeId);
     void sidebarMoved();
@@ -520,6 +529,14 @@ private:
     QLabel* m_fileLabel = nullptr;
     QFrame* m_vaultSwitch = nullptr;
     QFrame* m_vaultBar = nullptr;
+    QWidget* m_vaultText = nullptr;
+    QLabel* m_vaultInitial = nullptr;
+    QWidget* m_sidebar = nullptr;
+    QPushButton* m_narrowButton = nullptr;
+    QAction* m_narrowAction = nullptr;
+    QVariantAnimation m_sidebarSlide;
+    int m_sidebarListWidth = 0;
+    bool m_sidebarNarrow = false; // Only a column of icons
     bool m_canSwitchVault = false;
     QPointer<QMenu> m_vaultSwitchMenu;
     QPixmap m_vaultPicture; // Only while it is being locked
