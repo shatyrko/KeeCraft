@@ -452,31 +452,36 @@ CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
     m_hint->setObjectName(QStringLiteral("customFieldsHint"));
     layout->addWidget(m_hint);
     auto* controls = new QHBoxLayout;
-    auto* add = new QPushButton(tr("Add field"), this);
+    // Above the list. Without any field they stand below the explanation, see updateSelection()
+    m_buttons = new QWidget(this);
+    m_buttons->setObjectName(QStringLiteral("customFieldButtons"));
+    auto* buttons = new QHBoxLayout(m_buttons);
+    buttons->setContentsMargins(0, 0, 0, 0);
+    buttons->setSpacing(6);
+    auto* add = new QPushButton(tr("Add field"), m_buttons);
     add->setObjectName(QStringLiteral("customFieldAdd"));
     add->setProperty("role", QStringLiteral("subtleAction"));
-    m_remove = new QPushButton(tr("Remove"), this);
+    m_remove = new QPushButton(tr("Remove"), m_buttons);
     m_remove->setProperty("role", QStringLiteral("subtleAction"));
     m_remove->setObjectName(QStringLiteral("customFieldRemove"));
     m_up = new QPushButton(tr("Move up"), this);
     m_up->setProperty("role", QStringLiteral("subtleAction"));
     m_down = new QPushButton(tr("Move down"), this);
     m_down->setProperty("role", QStringLiteral("subtleAction"));
-    controls->addWidget(add);
-    controls->addWidget(m_remove);
-    controls->addStretch();
+    buttons->addWidget(add);
+    buttons->addWidget(m_remove);
+    buttons->addStretch();
+    layout->addWidget(m_buttons);
     controls->addWidget(m_up);
     controls->addWidget(m_down);
+    controls->addStretch();
     m_body = new QWidget(this);
     auto* body = new QHBoxLayout(m_body);
     body->setContentsMargins(0, 0, 0, 0);
     // The list lies between the upper edge of the name and the lower edge of the last line, see alignList()
     m_side = new QWidget(m_body);
-    m_side->setMinimumWidth(160);
+    m_side->setMinimumWidth(180);
     m_side->setMaximumWidth(230);
-    m_saved = makeLabel(tr("Saved with the entry."), m_side, QStringLiteral("infoText"));
-    m_saved->setObjectName(QStringLiteral("customFieldsSaved"));
-    m_saved->setWordWrap(false);
     auto* listFrame = new QFrame(m_side);
     m_listFrame = listFrame;
     listFrame->setObjectName(QStringLiteral("customFieldsListFrame"));
@@ -502,7 +507,10 @@ CustomFieldsEditor::CustomFieldsEditor(const QList<VaultSession::Field>& fields,
     m_side->installEventFilter(this);
     m_forms = new QStackedWidget(m_body);
     m_forms->addWidget(new QWidget(m_forms)); // Shown for a moment while nothing is selected
-    body->addWidget(m_forms, 3);
+    m_formSide = new QVBoxLayout;
+    m_formSide->setContentsMargins(0, 0, 0, 0);
+    m_formSide->addWidget(m_forms);
+    body->addLayout(m_formSide, 3);
     layout->addWidget(m_body, 1);
     layout->addLayout(controls);
 
@@ -589,6 +597,17 @@ void CustomFieldsEditor::updateSelection()
     m_hint->setVisible(!any);
     m_body->setVisible(any);
     m_remove->setVisible(any);
+    auto* place = any ? m_side : static_cast<QWidget*>(this);
+    if (m_buttons->parentWidget() != place) {
+        if (any) {
+            layout()->removeWidget(m_buttons);
+            m_buttons->setParent(m_side);
+        } else {
+            static_cast<QVBoxLayout*>(layout())->insertWidget(1, m_buttons);
+        }
+        m_buttons->show();
+        setTabOrder(m_buttons->findChildren<QPushButton*>().last(), m_fields);
+    }
     m_up->setVisible(m_fields->count() > 1);
     m_down->setVisible(m_fields->count() > 1);
     m_remove->setEnabled(item);
@@ -623,13 +642,19 @@ void CustomFieldsEditor::alignList()
     if (!form) {
         return;
     }
+    // The buttons stand in line with the name of the first field, and need more room than that
+    const int buttons = m_buttons->sizeHint().height();
+    m_buttons->setGeometry(0, 0, m_side->width(), buttons);
+    const int lift = std::max(0, buttons + 6 - form->nameEditor()->y());
+    if (m_formSide->contentsMargins().top() != lift) {
+        m_formSide->setContentsMargins(0, lift, 0, 0);
+    }
     const auto* last = form->protectCheckBox();
-    const int top = form->nameEditor()->y();
-    const int bottom = last->y() + last->height();
+    const int top = lift + form->nameEditor()->y();
+    const int bottom = lift + last->y() + last->height();
     if (bottom > top) {
         m_listFrame->setGeometry(0, top, m_side->width(), bottom - top);
     }
-    m_saved->setGeometry(0, 0, m_side->width(), m_saved->sizeHint().height());
 }
 
 QWidget* CustomFieldsEditor::showProblem(const VaultSession::CustomFieldEdit& refused)

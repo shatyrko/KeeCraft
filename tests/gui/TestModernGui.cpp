@@ -57,6 +57,7 @@
 #include "gui/remote/RemoteProcess.h"
 #include "gui/remote/RemoteSettings.h"
 #include "gui/reports/ReportsDialog.h"
+#include "gui2/AttachmentView.h"
 #include "gui2/AutoTypeQuickDialog.h"
 #include "gui2/BarService.h"
 #include "gui2/ClassicBridge.h"
@@ -169,6 +170,7 @@
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPdfWriter>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QProgressBar>
@@ -512,6 +514,7 @@ private slots:
     void testFormShinesThroughItsHeader();
     void testErrorsStandBesideTheirField();
     void testMenusOpenInTheMiddle();
+    void testAttachmentPictures();
     void testSortButton();
     void testNumberStepper();
     void testListFadesBehindItsHeader();
@@ -5267,9 +5270,6 @@ void TestModernGui::testSecurityPlainTextLockAndLockedShortcuts()
         QVERIFY(selectByPrefix(QStringLiteral("Identity  —")));
         QVERIFY(!deleteBtn->isEnabled());
 
-        // Custom vault template can be duplicated and deleted
-        QVERIFY(selectByPrefix(QStringLiteral("BadTmpl  —")));
-        QVERIFY(deleteBtn->isEnabled());
         // Also when it was changed it stays built-in, and can get its standard fields again
         handleModalDialogByName(QStringLiteral("templateEditorDialog"), [](QDialog* ed) {
             ed->findChild<QPushButton*>(QStringLiteral("templateEditorSave"))->click();
@@ -5283,6 +5283,9 @@ void TestModernGui::testSecurityPlainTextLockAndLockedShortcuts()
         deleteBtn->click();
         QVERIFY(selectByPrefix(QStringLiteral("Identity  —")));
 
+        // Custom vault template can be duplicated and deleted
+        QVERIFY(selectByPrefix(QStringLiteral("BadTmpl  —")));
+        QVERIFY(deleteBtn->isEnabled());
 
         handleModalDialogByName(QStringLiteral("templateEditorDialog"), [](QDialog* ed) {
             auto* saveBtn = ed->findChild<QPushButton*>(QStringLiteral("templateEditorSave"));
@@ -10008,6 +10011,20 @@ void TestModernGui::testSystemKeyring()
     m_window->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
     QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
 
+    // Turned off in the settings it is gone, also while it is open, and nothing is read
+    tree->setCurrentItem(keyringSidebarItem(tree, SystemKeyring::Kind::App));
+    QTest::qWait(200); // What was asked for by selecting it
+    system.calls.clear();
+    config()->set(Config::GUI_SystemKeyring, false);
+    QTRY_VERIFY(!keyringSidebarItem(tree, SystemKeyring::Kind::App));
+    QVERIFY(!keyringSidebarItem(tree, SystemKeyring::Kind::Wifi));
+    QVERIFY(entries->isVisible() && !list->isVisible());
+    QVERIFY(m_window->findChild<SystemKeyring*>()->items().isEmpty());
+    QTest::qWait(100);
+    QVERIFY2(system.calls.isEmpty(), qPrintable(system.calls.join(QLatin1Char(' '))));
+    config()->set(Config::GUI_SystemKeyring, true);
+    QTRY_VERIFY(keyringSidebarItem(tree, SystemKeyring::Kind::App));
+
     // Locking the vault forgets all of it
     tree->setCurrentItem(keyringSidebarItem(tree, SystemKeyring::Kind::App));
     QCOMPARE(list->count(), 2);
@@ -10025,20 +10042,6 @@ void TestModernGui::testLockedSystemKeyring()
 #else
     qDBusRegisterMetaType<QMap<QString, QString>>();
     qDBusRegisterMetaType<QMap<QString, QVariantMap>>();
-    // Turned off in the settings it is gone, also while it is open, and nothing is read
-    tree->setCurrentItem(keyringSidebarItem(tree, SystemKeyring::Kind::App));
-    QTest::qWait(200); // What was asked for by selecting it
-    system.calls.clear();
-    config()->set(Config::GUI_SystemKeyring, false);
-    QTRY_VERIFY(!keyringSidebarItem(tree, SystemKeyring::Kind::App));
-    QVERIFY(!keyringSidebarItem(tree, SystemKeyring::Kind::Wifi));
-    QVERIFY(entries->isVisible() && !list->isVisible());
-    QVERIFY(m_window->findChild<SystemKeyring*>()->items().isEmpty());
-    QTest::qWait(100);
-    QVERIFY2(system.calls.isEmpty(), qPrintable(system.calls.join(QLatin1Char(' '))));
-    config()->set(Config::GUI_SystemKeyring, true);
-    QTRY_VERIFY(keyringSidebarItem(tree, SystemKeyring::Kind::App));
-
     FakeSystem system;
     system.locked = true;
     QTRY_VERIFY(system.isReady());
@@ -10546,6 +10549,91 @@ void TestModernGui::testMenusOpenInTheMiddle()
     expiry->close();
 }
 
+void TestModernGui::testAttachmentPictures()
+{
+    QImage image(400, 200, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    QVERIFY(image.save(&buffer, "PNG"));
+    const QByteArray zip("PK\x03\x04\x00\x01", 6);
+    QCOMPARE(Attachments::kindOf(png), Attachments::Kind::Image);
+    QCOMPARE(Attachments::kindOf("a: b"), Attachments::Kind::Text);
+    QCOMPARE(Attachments::kindOf(zip), Attachments::Kind::Other);
+    QCOMPARE(Attachments::kindOf({}), Attachments::Kind::Other);
+    QVERIFY(Attachments::describe(QStringLiteral("a.png"), png).startsWith(QStringLiteral("PNG image, ")));
+    QVERIFY(Attachments::describe(QStringLiteral("a.png"), png).endsWith(QStringLiteral("400 × 200")));
+    QVERIFY(Attachments::describe(QStringLiteral("a.zip"), zip).startsWith(QStringLiteral("ZIP file, ")));
+
+    // The picture of an image is made in the background. A text stays covered.
+    {
+        AttachmentPicture picture(QStringLiteral("a.png"), png, nullptr);
+        QTRY_VERIFY(picture.hasPicture());
+        AttachmentPicture again(QStringLiteral("b.png"), png, nullptr);
+        QVERIFY(again.hasPicture());
+        Attachments::forgetPictures();
+        AttachmentPicture later(QStringLiteral("b.png"), png, nullptr);
+        QVERIFY(!later.hasPicture());
+        AttachmentPicture text(QStringLiteral("codes.txt"), "secret", nullptr);
+        QTest::qWait(50);
+        QVERIFY(!text.hasPicture());
+    }
+
+    // A broken PDF says so
+    if (Attachments::kindOf("%PDF-1.4 broken") == Attachments::Kind::Pdf) {
+        QByteArray pdf;
+        QBuffer to(&pdf);
+        to.open(QIODevice::WriteOnly);
+        {
+            QPdfWriter writer(&to);
+            QPainter(&writer).drawText(500, 500, QStringLiteral("Page"));
+        }
+        AttachmentPicture page(QStringLiteral("a.pdf"), pdf, nullptr);
+        QTRY_VERIFY(page.hasPicture());
+        AttachmentDialog broken(QStringLiteral("a.pdf"), "%PDF-1.4 broken", true, nullptr);
+        QVERIFY(broken.findChild<QWidget*>(QStringLiteral("attachmentPreviewPdf"))->isHidden());
+        AttachmentDialog good(QStringLiteral("a.pdf"), pdf, false, nullptr);
+        QVERIFY(!good.findChild<QWidget*>(QStringLiteral("attachmentPreviewPdf"))->isHidden());
+        QVERIFY(good.findChild<QWidget*>(QStringLiteral("attachmentPreviewSaveButton"))->isHidden());
+        good.wipe();
+    }
+
+    // In the form a new file can be looked at before it is saved, and taken away again
+    m_window->openDatabase(createDisposableVault(QStringLiteral("pictures.kdbx")), QStringLiteral("disposable"));
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    QVERIFY(editor);
+    auto* list = editor->findChild<QWidget*>(QStringLiteral("editorAttachmentsCard"));
+    QVERIFY(list->isHidden());
+    editor->addAttachmentData(QStringLiteral("new.png"), png);
+    QVERIFY(!list->isHidden());
+    bool shown = false;
+    handleNextModalDialog([&shown](QDialog* dialog) {
+        shown = dialog->findChild<QWidget*>(QStringLiteral("attachmentPreviewImage"));
+        dialog->reject();
+    });
+    editor->findChild<QPushButton*>(QStringLiteral("editorOpenAttachment_new.png"))->click();
+    QTRY_VERIFY(shown);
+    editor->findChild<QPushButton*>(QStringLiteral("editorRemoveAttachment_new.png"))->click();
+    QVERIFY(list->isHidden());
+    // Folder, type, tags and expiration are the last of all
+    const auto lower = [editor](const QString& name) {
+        auto* widget = editor->findChild<QWidget*>(name);
+        return widget->mapTo(editor, QPoint(0, 0)).y();
+    };
+    QTRY_VERIFY(lower(QStringLiteral("editorExpiryChoice")) > lower(QStringLiteral("editorAutoTypeFold")));
+    handleNextMessageBox([](QMessageBox* box) {
+        if (auto* discard = box->button(QMessageBox::Discard)) {
+            discard->click();
+        } else {
+            box->reject();
+        }
+    });
+    editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
+    QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
+}
+
 void TestModernGui::testSortButton()
 {
     m_window->openDatabase(createDisposableVault(QStringLiteral("sort.kdbx")), QStringLiteral("disposable"));
@@ -10756,11 +10844,15 @@ void TestModernGui::testCustomFieldsWithoutFields()
     QVERIFY(hint->isVisibleTo(editor) && !hint->text().isEmpty());
     add->click();
     QVERIFY(list->isVisibleTo(editor));
-    // With a field it tells when that is saved
-    auto* saving = editor->findChild<QLabel*>(QStringLiteral("customFieldsSaved"));
-    QVERIFY(saving && saving->isVisibleTo(editor) && !hint->isVisibleTo(editor));
-    editor->findChild<QPushButton*>(QStringLiteral("customFieldRemove"))->click();
-    QVERIFY(!saving->isVisibleTo(editor));
+    QVERIFY(!hint->isVisibleTo(editor));
+    // With a field the buttons stand above the list, in the same column
+    auto* remove = editor->findChild<QPushButton*>(QStringLiteral("customFieldRemove"));
+    QVERIFY(add->isVisibleTo(editor) && remove->isVisibleTo(editor));
+    const auto place = [editor](QWidget* widget) { return QRect(widget->mapTo(editor, QPoint(0, 0)), widget->size()); };
+    QTRY_VERIFY(place(add).bottom() < place(list).top());
+    QVERIFY(place(remove).right() <= place(list).right() + 6);
+    remove->click();
+    QVERIFY(add->isVisibleTo(editor) && !remove->isVisibleTo(editor));
     QVERIFY(hint->isVisibleTo(editor) && !list->isVisibleTo(editor));
     handleNextMessageBox([](QMessageBox* box) {
         if (auto* discard = box->button(QMessageBox::Discard)) {

@@ -26,6 +26,7 @@
 #include "LargeTypeView.h"
 #include "NotePanel.h"
 
+#include "AttachmentView.h"
 #include "CustomFieldsEditor.h"
 #include "FlowLayout.h"
 #include "ModernTheme.h"
@@ -741,7 +742,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
     });
     m_expiryChoice = new ChoiceButton(QStringLiteral("editorExpiryChoice"), expiryMenu, choices);
     choicesLayout->addWidget(m_expiryChoice);
-    fieldsCardLayout->addWidget(choices);
     body->addWidget(fieldsCard);
 
     QList<VaultSession::Field> extraCustomFields;
@@ -768,18 +768,25 @@ void EntryEditorWidget::initUi(const QString& nameless,
     auto* attachmentsCardLayout = new QVBoxLayout(attachmentsCard);
     attachmentsCardLayout->setContentsMargins(0, 0, 0, 0);
     attachmentsCardLayout->setSpacing(8);
-    attachmentsCardLayout->addWidget(makeLabel(tr("Attachments"), attachmentsCard, QStringLiteral("sectionHeader")));
+    auto* attachmentsHeader = new QHBoxLayout;
+    attachmentsHeader->addWidget(makeLabel(tr("Attachments"), attachmentsCard, QStringLiteral("sectionHeader")), 1);
+    attachmentsCardLayout->addLayout(attachmentsHeader);
 
     m_attachmentsListHost = new QWidget(attachmentsCard);
     m_attachmentsListHost->setObjectName(QStringLiteral("editorAttachmentsCard"));
     m_attachmentsListLayout = new QVBoxLayout(m_attachmentsListHost);
     m_attachmentsListLayout->setContentsMargins(0, 0, 0, 0);
-    m_attachmentsListLayout->setSpacing(6);
+    m_attachmentsListLayout->setSpacing(0);
     attachmentsCardLayout->addWidget(m_attachmentsListHost);
-    m_addAttachmentButton = new QPushButton(tr("Add file…"), attachmentsCard);
+    m_addAttachmentButton = new QPushButton(attachmentsCard);
+    m_addAttachmentButton->setFixedSize(30, 30);
+    m_addAttachmentButton->setIconSize(QSize(17, 17));
+    m_addAttachmentButton->setIcon(icons()->icon(QStringLiteral("ui-plus")));
+    m_addAttachmentButton->setToolTip(tr("Attach file…"));
+    m_addAttachmentButton->setAccessibleName(m_addAttachmentButton->toolTip());
     m_addAttachmentButton->setObjectName(QStringLiteral("editorAddAttachment"));
-    m_addAttachmentButton->setProperty("role", QStringLiteral("subtleAction"));
-    attachmentsCardLayout->addWidget(m_addAttachmentButton, 0, Qt::AlignLeft);
+    m_addAttachmentButton->setProperty("role", QStringLiteral("iconAction"));
+    attachmentsHeader->addWidget(m_addAttachmentButton);
     rebuildAttachmentsUi();
     body->addWidget(attachmentsCard);
 
@@ -1138,6 +1145,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     }
 #endif
 
+    body->addWidget(choices);
     body->addStretch();
 
     m_scroll->setWidget(panel);
@@ -2087,6 +2095,12 @@ void EntryEditorWidget::addAttachmentData(const QString& name, const QByteArray&
     rebuildAttachmentsUi();
 }
 
+void EntryEditorWidget::setAttachmentSource(const std::function<QByteArray(const QString&)>& source)
+{
+    m_attachmentSource = source;
+    rebuildAttachmentsUi();
+}
+
 void EntryEditorWidget::rebuildAttachmentsUi()
 {
     if (!m_attachmentsListLayout || !m_attachmentsListHost) {
@@ -2099,28 +2113,27 @@ void EntryEditorWidget::rebuildAttachmentsUi()
         delete item;
     }
 
-    const auto locale = QLocale::system();
     QSet<QString> existingKeys;
     for (const auto& att : m_existingAttachments) {
         existingKeys.insert(att.key);
     }
 
-    auto addRow = [&](const QString& key, int sizeBytes, bool isExisting, bool isStaged) {
-        auto* rowHost = new QWidget(m_attachmentsListHost);
-        auto* row = new QHBoxLayout(rowHost);
-        row->setContentsMargins(0, 2, 0, 2);
-        row->setSpacing(8);
-
-        const QString metaText = isStaged ? tr("%1 (%2 · staged)").arg(key, locale.formattedDataSize(sizeBytes))
-                                          : tr("%1 (%2)").arg(key, locale.formattedDataSize(sizeBytes));
-        auto* titleLbl = makeLabel(metaText, rowHost, QStringLiteral("fieldValue"));
-        row->addWidget(titleLbl, 1);
-
-        auto* removeBtn = new QPushButton(tr("Remove"), rowHost);
-        removeBtn->setObjectName(QStringLiteral("editorRemoveAttachment_%1").arg(key));
-        removeBtn->setProperty("role", QStringLiteral("subtleAction"));
-        row->addWidget(removeBtn);
-
+    auto addRow = [&](const QString& key, const QByteArray& data, bool isExisting, bool isStaged) {
+        auto* rowHost = new AttachmentRow(key, data, isStaged ? tr("new") : QString(), m_attachmentsListHost);
+        const auto show = [this, key] {
+            emit attachmentOpened(key,
+                                  m_stagedAttachmentsAdd.contains(key) ? m_stagedAttachmentsAdd.value(key)
+                                  : m_attachmentSource                 ? m_attachmentSource(key)
+                                                                       : QByteArray());
+        };
+        connect(rowHost->picture(), &QAbstractButton::clicked, this, show);
+        auto* openBtn = rowHost->addButton(tr("Open %1").arg(key),
+                                           QStringLiteral("password-show-on"),
+                                           QStringLiteral("editorOpenAttachment_%1").arg(key));
+        openBtn->setEnabled(Attachments::kindOf(data) != Attachments::Kind::Other);
+        connect(openBtn, &QPushButton::clicked, this, show);
+        auto* removeBtn = rowHost->addButton(
+            tr("Remove %1").arg(key), QStringLiteral("trash"), QStringLiteral("editorRemoveAttachment_%1").arg(key));
         connect(removeBtn, &QPushButton::clicked, this, [this, key, isExisting]() {
             if (m_stagedAttachmentsAdd.contains(key)) {
                 VaultSession::scrubSecret(m_stagedAttachmentsAdd[key]);
@@ -2142,19 +2155,16 @@ void EntryEditorWidget::rebuildAttachmentsUi()
             continue;
         }
         anyShown = true;
-        addRow(att.key, att.size, true, false);
+        addRow(att.key, m_attachmentSource ? m_attachmentSource(att.key) : QByteArray(), true, false);
     }
     for (auto it = m_stagedAttachmentsAdd.cbegin(); it != m_stagedAttachmentsAdd.cend(); ++it) {
         if (it.key() == QLatin1String("KeeAgent.settings")) {
             continue;
         }
         anyShown = true;
-        addRow(it.key(), it.value().size(), existingKeys.contains(it.key()), true);
+        addRow(it.key(), it.value(), existingKeys.contains(it.key()), true);
     }
-    if (!anyShown) {
-        m_attachmentsListLayout->addWidget(
-            makeLabel(tr("No attachments."), m_attachmentsListHost, QStringLiteral("infoText")));
-    }
+    m_attachmentsListHost->setVisible(anyShown);
     syncSshAttachmentChoices();
 #ifdef KPXC_FEATURE_SSHAGENT
     updateSshKeyUi();
@@ -2372,6 +2382,14 @@ void EntryEditorWidget::placeError()
                 && std::abs(other->geometry().center().y() - m_errorPlace->geometry().center().y()) < 4) {
                 right = std::max(right, other->mapTo(page, QPoint(other->width() - 1, 0)).x());
             }
+        }
+        if (page->width() - right < 160) {
+            // At the right end: before it
+            const int width = std::min(wanted, place.left() - 130);
+            const int height = std::max(m_errorLabel->heightForWidth(width), m_errorLabel->fontMetrics().height());
+            m_errorLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            m_errorLabel->setGeometry(place.left() - 8 - width, place.center().y() - height / 2, width, height);
+            return;
         }
         const int left = right + 12;
         const int width = std::min(wanted, page->width() - left - 18);

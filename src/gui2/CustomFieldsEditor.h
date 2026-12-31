@@ -29,6 +29,7 @@ class QLabel;
 class QListWidget;
 class QPushButton;
 class QStackedWidget;
+class QVBoxLayout;
 
 class CustomFieldsEditor : public QWidget
 {
@@ -63,7 +64,8 @@ private:
     QLabel* m_hint;
     QWidget* m_body;
     QWidget* m_side;
-    QLabel* m_saved;
+    QWidget* m_buttons;
+    QVBoxLayout* m_formSide;
     QWidget* m_listFrame;
     QListWidget* m_fields;
     QStackedWidget* m_forms;

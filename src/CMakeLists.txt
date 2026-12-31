@@ -434,6 +434,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/Curtain.cpp
         gui2/LockButton.cpp
         gui2/Padlock.cpp
+        gui2/AttachmentView.cpp
         gui2/FittingLabel.cpp
         gui2/Glass.cpp
         gui2/EntryControls.cpp
@@ -475,6 +476,14 @@ if(KPXC_FEATURE_NETWORK)
     target_sources(keepassxc_gui_2 PRIVATE gui2/SyncView.cpp gui2/VaultSync.cpp)
 endif()
 target_link_libraries(keepassxc_gui_2 PRIVATE keepassxc_gui)
+# Shows PDF files that are attached to an entry. Without this they can only be saved.
+find_package(Qt6 QUIET COMPONENTS PdfWidgets)
+if(TARGET Qt6::PdfWidgets)
+    target_compile_definitions(keepassxc_gui_2 PRIVATE KPXC_PDF)
+    target_link_libraries(keepassxc_gui_2 PRIVATE Qt6::PdfWidgets)
+else()
+    message(STATUS "Attached PDF files: no preview, needs Qt PDF")
+endif()
 if(KPXC_FEATURE_NETWORK)
     target_link_libraries(keepassxc_gui_2 PUBLIC keepassxc_sync)
 endif()

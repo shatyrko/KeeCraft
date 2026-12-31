@@ -36,6 +36,7 @@
 #include "gui/DatabaseIcons.h"
 #include "keys/drivers/YubiKey.h"
 
+#include <functional>
 #include <optional>
 
 class BarService;
@@ -346,6 +347,8 @@ private:
     void attachFileToEntry(const QUuid& id);
     void saveAttachmentToFile(const QUuid& id, const QString& key);
     void previewAttachment(const QUuid& id, const QString& key);
+    // Without "save" it has no button for that
+    void showAttachment(const QString& name, const QByteArray& data, const std::function<void()>& save);
     void viewHistorySnapshot(const QUuid& id, int historyIndex);
     void restoreHistoryRevision(const QUuid& id, int historyIndex);
     void deleteHistoryRevision(const QUuid& id, int historyIndex);

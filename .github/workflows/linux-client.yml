@@ -24,7 +24,7 @@ env:
     build-essential cmake ninja-build ccache libbotan-3-dev libargon2-dev libminizip-dev zlib1g-dev libqrencode-dev
     libxi-dev libxkbcommon-dev libxtst-dev libpcsclite-dev libusb-1.0-0-dev libkeyutils-dev libreadline-dev
     qt6-base-dev qt6-base-dev-tools qt6-svg-dev qt6-svg-plugins qt6-tools-dev qt6-l10n-tools xvfb xauth
-    qt6-base-private-dev libwayland-dev libwayland-bin pkg-config
+    qt6-base-private-dev qt6-pdf-dev libwayland-dev libwayland-bin pkg-config
 
 jobs:
   check:

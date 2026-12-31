@@ -116,6 +116,8 @@ public:
     QString currentUrl() const;
     void setSelectedIcon(int iconNumber, const QUuid& iconUuid, const QPixmap& preview, bool markModified = true);
     void addAttachmentData(const QString& name, const QByteArray& data);
+    // Where the files come from that the entry already has
+    void setAttachmentSource(const std::function<QByteArray(const QString&)>& source);
 #ifdef KPXC_FEATURE_SSHAGENT
     void setSshAgentDraft(const SshAgentDraft& draft);
     SshAgentDraft sshAgentDraft() const;
@@ -136,6 +138,7 @@ signals:
     void saveRequested();
     void cancelRequested();
     void iconPickRequested();
+    void attachmentOpened(const QString& name, const QByteArray& data);
 
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
@@ -263,6 +266,7 @@ private:
     QList<VaultSession::AttachmentInfo> m_existingAttachments;
     QMap<QString, QByteArray> m_stagedAttachmentsAdd;
     QStringList m_stagedAttachmentsRemove;
+    std::function<QByteArray(const QString&)> m_attachmentSource;
     QHash<QString, VaultSession::Field> m_initialCustomFields;
     QHash<QString, VaultSession::Field> m_initialTemplateFields;
     QHash<QString, QString> m_initialSecrets;
