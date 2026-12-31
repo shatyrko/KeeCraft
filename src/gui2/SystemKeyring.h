@@ -51,6 +51,7 @@ public:
         QString title;
         QString subtitle;
         QList<QPair<QString, QString>> fields; // Name and value, none of them secret
+        QStringList appNames; // What can tell which app it belongs to, the best first
         QString secretGroup; // Wi-Fi: the part of the settings with the password, empty without one
         bool locked = false;
         QDateTime created;

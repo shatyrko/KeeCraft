@@ -436,6 +436,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/EntryEditorWidget.cpp
         gui2/EntryIconButton.cpp
         gui2/IconLibrary.cpp
+        gui2/InstalledApps.cpp
         gui2/IconPickerDialog.cpp
         gui2/LargeTypeView.cpp
         gui2/MessageBoxes.cpp

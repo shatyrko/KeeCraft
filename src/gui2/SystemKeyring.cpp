@@ -155,6 +155,21 @@ namespace
                 item.subtitle = value.simplified();
             }
         }
+        for (const auto* name : {"application", "app", "app_id"}) {
+            if (const auto value = attributes.value(QLatin1String(name)).simplified(); !value.isEmpty()) {
+                item.appNames.append(value);
+            }
+        }
+        const bool named = !item.appNames.isEmpty();
+        for (const auto* name : {"xdg:schema", "service"}) {
+            if (const auto value = attributes.value(QLatin1String(name)).simplified(); !value.isEmpty()) {
+                item.appNames.append(value);
+            }
+        }
+        // Many apps are built on Chromium and leave its name in the title
+        if (!named && !item.title.isEmpty()) {
+            item.appNames.append(item.title);
+        }
         if (item.title.isEmpty()) {
             item.title = item.subtitle.isEmpty() ? SystemKeyring::tr("Untitled") : item.subtitle;
         }

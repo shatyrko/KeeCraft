@@ -21,6 +21,8 @@
 #include "EntryIconButton.h"
 
 #include "FittingLabel.h"
+#include "Glass.h"
+#include "InstalledApps.h"
 #include "LargeTypeView.h"
 #include "ModernTheme.h"
 #include "WrappingLabel.h"
@@ -87,6 +89,49 @@ namespace
         return pixmap;
     }
 
+    // That of the app if it is known, otherwise that of the section
+    QPixmap itemIcon(const SystemKeyring::Item& item, int size)
+    {
+        if (item.kind == SystemKeyring::Kind::App) {
+            if (const auto icon = InstalledApps::icon(item.appNames); !icon.isNull()) {
+                return icon.pixmap(QSize(64, 64), qApp->devicePixelRatio());
+            }
+        }
+        return kindIcon(item.kind, size);
+    }
+
+    // With the drop of glass on the selected row, like the list of entries
+    class KeyringList final : public QListWidget
+    {
+    public:
+        using QListWidget::QListWidget;
+
+    protected:
+        void paintEvent(QPaintEvent* event) override
+        {
+            QListWidget::paintEvent(event);
+            if (!Glass::on()) {
+                return;
+            }
+            if (!m_drop) {
+                m_drop = new GlassDrop(this, 10, [this](QPainter* painter, const QModelIndex& index) {
+                    QStyleOptionViewItem option;
+                    initViewItemOption(&option);
+                    option.rect = visualRect(index);
+                    option.state.setFlag(QStyle::State_Selected, selectionModel()->isSelected(index));
+                    option.state.setFlag(QStyle::State_MouseOver, false);
+                    itemDelegateForIndex(index)->paint(painter, option, index);
+                });
+                viewport()->update();
+                return;
+            }
+            m_drop->paint();
+        }
+
+    private:
+        GlassDrop* m_drop = nullptr;
+    };
+
     QHBoxLayout* addRow(QWidget* panel, QVBoxLayout* rows, const QString& name)
     {
         if (rows->count()) {
@@ -125,7 +170,7 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     , m_title(new FittingLabel({}, m_listPane))
     , m_count(new QLabel(m_listPane)) // security-audit-ok: only a number is shown
     , m_unlock(new QPushButton(tr("Unlock…"), m_listPane))
-    , m_list(new QListWidget(m_listPane))
+    , m_list(new KeyringList(m_listPane))
     , m_delegate(new EntryListDelegate(m_list))
     , m_detail(new QScrollArea(window))
 {
@@ -219,6 +264,9 @@ void SystemKeyringView::setKind(SystemKeyring::Kind kind)
         m_search->clear();
     }
     m_kind = kind;
+    if (kind == SystemKeyring::Kind::App) {
+        InstalledApps::reload(); // One can be new
+    }
     rebuild();
 }
 
@@ -287,7 +335,6 @@ void SystemKeyringView::updateList()
     {
         const QSignalBlocker blocker(m_list);
         m_list->clear();
-        const auto icon = kindIcon(m_kind, ListIconSize);
         for (const auto& item : m_keyring->items()) {
             if (item.kind != m_kind || !matches(item)) {
                 continue;
@@ -297,7 +344,7 @@ void SystemKeyringView::updateList()
             row->setData(Qt::AccessibleTextRole, item.title);
             row->setData(ModernTheme::TitleRole, item.title);
             row->setData(ModernTheme::SubtitleRole, item.subtitle);
-            row->setData(ModernTheme::IconPixmapRole, icon);
+            row->setData(ModernTheme::IconPixmapRole, itemIcon(item, ListIconSize));
             if (item.id == previousId) {
                 m_list->setCurrentItem(row);
             }
@@ -350,7 +397,7 @@ void SystemKeyringView::updateDetail()
     auto* header = new QHBoxLayout;
     auto* bar = new EntryBar(column);
     auto* icon = new EntryIconButton(false, bar);
-    icon->setIcon(kindIcon(m_kind, DetailIconSize));
+    icon->setIcon(itemIcon(*item, DetailIconSize));
     bar->setIcon(icon);
     bar->setTitle(item->title)->setObjectName(QStringLiteral("keyringItemTitle"));
     header->addWidget(bar, 1000);

@@ -7,6 +7,7 @@
 - **Menus have depth.** They cast a soft shadow, also on the menu before them, and fade in.
 - Sections and folders of the sidebar slide open and shut.
 - Notes and other long texts start as a small box that grows while you type, and scroll only when they get long.
+- App passwords of the system keyring show the icon of their app when it is installed, and the selected one looks like in the list of entries.
 - **The lock shows when the vault is being saved**: it turns into a green disk that fills up, then into a lock again.
 - **Dialogs can be made larger and smaller** at the right and bottom edge. Small questions open inside of the window and look like the other dialogs.
 - "Show Password in Large Type" opens inside of the window. Esc or the cross closes it.

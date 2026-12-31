@@ -65,6 +65,7 @@
 #include "gui2/Glass.h"
 #include "gui2/IconLibrary.h"
 #include "gui2/IconPickerDialog.h"
+#include "gui2/InstalledApps.h"
 #include "gui2/LargeTypeView.h"
 #include "gui2/LockButton.h"
 #include "gui2/ModernTheme.h"
@@ -485,6 +486,7 @@ private slots:
     void testSystemKeyring();
     void testLockedSystemKeyring();
     void testGeneratorLargeType();
+    void testInstalledAppIcons();
     void testEarlierVersionsArrow();
     void testTypeMenu();
     void testCompactView();
@@ -9678,6 +9680,45 @@ void TestModernGui::testSystemKeyring()
     QVERIFY(QApplication::clipboard()->text() != QStringLiteral("alice"));
 
     // A password is asked for only when somebody wants it
+void TestModernGui::testInstalledAppIcons()
+{
+    const auto folder = QDir(m_dir.path()).filePath(QStringLiteral("apps"));
+    QVERIFY(QDir().mkpath(folder + QStringLiteral("/applications")));
+    const auto old = qgetenv("XDG_DATA_HOME");
+    const bool wasSet = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+    qputenv("XDG_DATA_HOME", folder.toUtf8());
+    const auto restore = qScopeGuard([&] {
+        wasSet ? qputenv("XDG_DATA_HOME", old) : qunsetenv("XDG_DATA_HOME");
+        InstalledApps::reload();
+    });
+    const auto addApp = [&](const QString& id, const QString& text, const QColor& color) {
+        const auto icon = folder + QLatin1Char('/') + id + QStringLiteral(".png");
+        QImage picture(32, 32, QImage::Format_ARGB32);
+        picture.fill(color);
+        picture.save(icon);
+        QFile file(folder + QStringLiteral("/applications/") + id + QStringLiteral(".desktop"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(
+            QStringLiteral("[Desktop Entry]\nType=Application\n%1\nIcon=%2\n[Desktop Action new]\nName=Wrong App\n")
+                .arg(text, icon)
+                .toUtf8());
+    };
+    addApp(
+        QStringLiteral("org.madeup.Letters"), QStringLiteral("Name=Letters\nExec=/usr/bin/madeup-letters %U"), Qt::red);
+    addApp(QStringLiteral("madeup-browser"), QStringLiteral("Name=Made-Up Browser\nExec=env A=1 browse"), Qt::blue);
+    InstalledApps::reload();
+    const auto color = [](const QStringList& names) {
+        const auto icon = InstalledApps::icon(names);
+        return icon.isNull() ? QColor() : icon.pixmap(32, 32).toImage().pixelColor(16, 16);
+    };
+    QCOMPARE(color({QStringLiteral("org.madeup.Letters.Data.Source")}), QColor(Qt::red));
+    QCOMPARE(color({QStringLiteral("made.up"), QStringLiteral("madeup-letters")}), QColor(Qt::red));
+    QCOMPARE(color({QStringLiteral("MadeUp Browser Safe Storage")}), QColor(Qt::blue));
+    for (const auto* none : {"Letters to Anna", "env", "Wrong App", "org.madeup", "https://letters.example", ""}) {
+        QVERIFY2(!color({QString::fromLatin1(none)}).isValid(), none);
+    }
+}
+
     auto* search = m_window->findChild<QLineEdit*>(QStringLiteral("keyringSearch"));
     search->setText(QStringLiteral("anna"));
     QCOMPARE(list->count(), 1);
