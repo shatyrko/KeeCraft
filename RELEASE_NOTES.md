@@ -7,7 +7,12 @@
 - Expiration is chosen in words, such as "In 90 days", or in a calendar.
 - How strong a password is stands beside the word "Password", slim, and only while there is a password. A button shows the password in large type.
 - The plus beside the URL opens a field for another website or app of the same login.
-- Custom fields: the list and the form beside it are level, name and value are equally high, and a line tells that they are saved together with the entry.
+- Custom fields: the list and the form beside it are level, name and value are equally high, and the buttons to add and remove a field are above the list.
+- **Attachments have a picture**: a small one of an image or of the first page of a PDF, beside it the name, the kind, the size and the buttons to view and save. Files with text show no picture, as they can hold codes or keys.
+- **A new viewer for attachments**: images fit in and get larger with a click, a PDF shows all its pages. Files can be viewed while the entry is edited, too, also before they are saved.
+- Earlier versions are in one line with the dates "Modified" and "Created", at the end of the entry, and open right there.
+- The standard types, such as Secure Note, stay built-in when their fields are changed, and "Reset" brings the standard fields back.
+- The system keyring can be turned off: Settings > Appearance > Sidebar. Then its passwords are not read at all.
 - **Entries can be dragged** into a folder and onto a tag, also several at once. A small card goes along, and the line that takes the entry gets a frame.
 - When something is missing in the form, the message stands right beside that field and goes away while you type.
 - Auto-Type, browser and SSH agent open with a click on their title and say in plain words what they do.

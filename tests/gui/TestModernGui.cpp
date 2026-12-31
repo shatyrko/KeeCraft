@@ -7305,7 +7305,8 @@ void TestModernGui::testSettingsWindowIsComplete()
     for (const auto& accent : AccentColor::all()) {
         QCOMPARE(actual.removeAll(QStringLiteral("accent_%1").arg(accent.id)), 1);
     }
-    for (const auto& name : {"backupKeep", "backupShow", "backupNow", "lockOnSwitchCheckBox"}) {
+    for (const auto& name :
+         {"backupKeep", "backupShow", "backupNow", "lockOnSwitchCheckBox", "systemKeyringCheckBox"}) {
         QCOMPARE(actual.removeAll(QLatin1String(name)), 1);
     }
     auto missing = expected;
@@ -10010,6 +10011,20 @@ void TestModernGui::testLockedSystemKeyring()
 #else
     qDBusRegisterMetaType<QMap<QString, QString>>();
     qDBusRegisterMetaType<QMap<QString, QVariantMap>>();
+    // Turned off in the settings it is gone, also while it is open, and nothing is read
+    tree->setCurrentItem(keyringSidebarItem(tree, SystemKeyring::Kind::App));
+    QTest::qWait(200); // What was asked for by selecting it
+    system.calls.clear();
+    config()->set(Config::GUI_SystemKeyring, false);
+    QTRY_VERIFY(!keyringSidebarItem(tree, SystemKeyring::Kind::App));
+    QVERIFY(!keyringSidebarItem(tree, SystemKeyring::Kind::Wifi));
+    QVERIFY(entries->isVisible() && !list->isVisible());
+    QVERIFY(m_window->findChild<SystemKeyring*>()->items().isEmpty());
+    QTest::qWait(100);
+    QVERIFY2(system.calls.isEmpty(), qPrintable(system.calls.join(QLatin1Char(' '))));
+    config()->set(Config::GUI_SystemKeyring, true);
+    QTRY_VERIFY(keyringSidebarItem(tree, SystemKeyring::Kind::App));
+
     FakeSystem system;
     system.locked = true;
     QTRY_VERIFY(system.isReady());

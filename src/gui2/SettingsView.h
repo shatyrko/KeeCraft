@@ -19,6 +19,8 @@
 #ifndef KEEPASSXC_SETTINGSVIEW_H
 #define KEEPASSXC_SETTINGSVIEW_H
 
+#include "core/Config.h"
+
 #include <QPointer>
 #include <QWidget>
 
@@ -83,6 +85,7 @@ private:
     void addAccentChoice();
     void addBackupControls();
     void addLockOnSwitch();
+    void addSwitch(const QString& objectName, const QString& title, Config::ConfigKey key);
     void addLeftovers();
     QWidget* take(const QString& name);
     void updateStyle();

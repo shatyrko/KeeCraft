@@ -1449,6 +1449,9 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
         updateSyncUi();
     });
 
+        if (key == Config::GUI_SystemKeyring && m_session->isUnlocked()) {
+            m_systemKeyring->reload();
+        }
     connect(m_generatorButton, &QPushButton::clicked, this, &ModernWindow::openGeneratorDialog);
     connect(m_settingsButton, &QPushButton::clicked, this, &ModernWindow::openApplicationSettings);
     connect(new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma), this),

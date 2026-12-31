@@ -1147,17 +1147,25 @@ void SettingsView::addBackupControls()
 
 void SettingsView::addLockOnSwitch()
 {
+    addSwitch(QStringLiteral("lockOnSwitchCheckBox"),
+              tr("Lock a vault when you switch to another"),
+              Config::Security_LockDatabaseOnSwitch);
+}
+
+// A setting that the page of the classic interface does not have
+void SettingsView::addSwitch(const QString& objectName, const QString& title, Config::ConfigKey key)
+{
     if (!m_source) {
         return;
     }
     auto* box = new QCheckBox(m_source);
-    box->setObjectName(QStringLiteral("lockOnSwitchCheckBox"));
-    box->setAccessibleName(tr("Lock a vault when you switch to another"));
-    box->setChecked(config()->get(Config::Security_LockDatabaseOnSwitch).toBool());
-    box->setEnabled(!config()->isManaged(Config::Security_LockDatabaseOnSwitch));
-    connect(m_settings, &EditWidget::accepted, box, [box] {
+    box->setObjectName(objectName);
+    box->setAccessibleName(title);
+    box->setChecked(config()->get(key).toBool());
+    box->setEnabled(!config()->isManaged(key));
+    connect(m_settings, &EditWidget::accepted, box, [box, key] {
         if (box->isEnabled() && !config()->hasAccessError()) {
-            config()->set(Config::Security_LockDatabaseOnSwitch, box->isChecked());
+            config()->set(key, box->isChecked());
         }
     });
 }
@@ -1209,6 +1217,13 @@ void SettingsView::buildApplicationCategories()
                 {tr("Accent color"), {}, {QStringLiteral("accentColors")}},
                 {tr("Language"), restart, {QStringLiteral("languageComboBox")}},
                 {tr("Text size"), {}, {QStringLiteral("fontSizeComboBox")}}});
+    addSwitch(QStringLiteral("systemKeyringCheckBox"), tr("Show the system keyring"), Config::GUI_SystemKeyring);
+    addSection(
+        tr("Sidebar"),
+        {{tr("Show the system keyring"),
+          tr("The passwords of your apps and of Wi-Fi networks that this computer keeps. When it is off, the app "
+             "does not read them."),
+          {QStringLiteral("systemKeyringCheckBox")}}});
     addSection(tr("Entries"),
                {{tr("Color the characters of passwords"),
                  tr("Digits and symbols stand out from letters."),

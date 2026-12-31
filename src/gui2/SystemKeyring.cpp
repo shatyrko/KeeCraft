@@ -20,6 +20,8 @@
 
 #include "config-keepassx.h"
 
+#include "core/Config.h"
+
 #ifdef KPXC_FEATURE_FDOSECRETS
 #include "fdosecrets/objects/SessionCipher.h"
 #endif
@@ -311,6 +313,11 @@ void SystemKeyring::load(const QDBusConnection& connection, const QDBusMessage& 
 
 void SystemKeyring::reload()
 {
+    if (!config()->get(Config::GUI_SystemKeyring).toBool()) {
+        clear();
+        emit changed();
+        return;
+    }
     ++m_loadGeneration;
     m_pending = 0;
     m_found.clear();

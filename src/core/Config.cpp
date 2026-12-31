@@ -129,6 +129,7 @@ static const QHash<Config::ConfigKey, ConfigDirective> configStrings = {
     {Config::GUI_Interface, {QS("GUI/Interface"), Roaming, QS("modern")}},
     {Config::GUI_CompactMode, {QS("GUI/CompactMode"), Roaming, false}},
     {Config::GUI_ModernCompactView, {QS("GUI/ModernCompactView"), Roaming, false}},
+    {Config::GUI_SystemKeyring, {QS("GUI/SystemKeyring"), Roaming, true}},
     {Config::GUI_ModernLook, {QS("GUI/ModernLook"), Roaming, QS("simple")}},
     {Config::GUI_AccentColor, {QS("GUI/AccentColor"), Roaming, QS("lavender")}},
     {Config::GUI_ScalePercent, {QS("GUI/ScalePercent"), Local, 0}},
