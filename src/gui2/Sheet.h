@@ -41,6 +41,10 @@ public:
     static int exec(QDialog* dialog);
     // The dialog in front, if there is one
     static QDialog* active();
+    // It comes up when it opens and sinks away when it closes
+    static void setFloating(QDialog* dialog);
+    // At once: what it shows must not be seen any longer
+    static void endFloating();
     // Moves the dialog over the main window, that far from where it was, until it is dropped. False if it is a window
     // of its own.
     static bool drag(const QWidget* dialog, const QPoint& way);
@@ -61,6 +65,7 @@ protected:
 private:
     class Corners;
     class Dragged;
+    class Floating;
     class Grip;
     class Shortcuts;
 
@@ -82,6 +87,10 @@ private:
     void keepFocus(const QWidget* now);
     void focusEdge(bool last);
     QPixmap behind() const;
+    void floatDialog(bool opens);
+    QPixmap emptyPicture(const QSize& size) const;
+    QPixmap windowPicture() const;
+    QPixmap dialogPicture(int before, int after) const;
 
     QPointer<QDialog> m_dialog;
     QPointer<QWidget> m_owner; // What the dialog belonged to

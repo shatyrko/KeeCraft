@@ -399,8 +399,25 @@ namespace
         explicit CountdownRing(QWidget* parent)
             : QProgressBar(parent)
         {
-            setFixedSize(26, 26);
+            setFixedSize(Size, Size);
             setTextVisible(false);
+        }
+
+        // The seconds stand on the same line as the text of this label, which is beside it in the middle of the row
+        void standOnLineOf(const QLabel* text)
+        {
+            m_text = text;
+        }
+
+        void showEvent(QShowEvent* event) override
+        {
+            QProgressBar::showEvent(event);
+            if (m_text) {
+                m_text->ensurePolished();
+                const auto line = [](const QFontMetricsF& metrics) { return metrics.ascent() - metrics.height() / 2; };
+                m_lower = std::max(0, qRound(line(QFontMetricsF(m_text->font())) - line(QFontMetricsF(numbers()))));
+                setFixedSize(Size, Size + 2 * m_lower);
+            }
         }
 
         void paintEvent(QPaintEvent*) override
@@ -408,18 +425,30 @@ namespace
             const auto c = ModernTheme::colors(QApplication::palette());
             QPainter painter(this);
             painter.setRenderHint(QPainter::Antialiasing);
-            const QRectF circle = QRectF(rect()).adjusted(2, 2, -2, -2);
+            const QRectF area(0, 2 * m_lower, Size, Size);
+            const auto circle = area.adjusted(2, 2, -2, -2);
             const auto color = value() <= 5 ? c.dangerText : c.accentIcon();
             painter.setPen(QPen(c.cardBorder, 2));
             painter.drawEllipse(circle);
             painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
             painter.drawArc(circle, 90 * 16, qRound(360.0 * 16 * value() / std::max(1, maximum())));
-            auto numbers = font();
-            numbers.setPointSizeF(7.5);
-            painter.setFont(numbers);
+            painter.setFont(numbers());
             painter.setPen(c.labelText);
-            painter.drawText(rect(), Qt::AlignCenter, QString::number(value()));
+            painter.drawText(area, Qt::AlignCenter, QString::number(value()));
         }
+
+    private:
+        static constexpr int Size = 26;
+
+        QFont numbers() const
+        {
+            auto small = font();
+            small.setPointSizeF(7.5);
+            return small;
+        }
+
+        QPointer<const QLabel> m_text;
+        int m_lower = 0;
     };
 
     QFrame* makeDivider(QWidget* parent)
@@ -1519,6 +1548,9 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     m_detailRetryTimer.setSingleShot(true);
     m_detailRetryTimer.setInterval(SessionBusyRetryMs);
     connect(&m_detailRetryTimer, &QTimer::timeout, this, &ModernWindow::updateDetail);
+    m_heldKeyTimer.setSingleShot(true);
+    m_heldKeyTimer.setInterval(150);
+    connect(&m_heldKeyTimer, &QTimer::timeout, this, &ModernWindow::showAfterHeldKey);
 
     m_entriesBusyTimer.setSingleShot(true);
     m_entriesBusyTimer.setInterval(120);
@@ -3997,6 +4029,7 @@ QWidget* ModernWindow::createVaultPage()
     }
 
     connect(m_groups, &QTreeWidget::currentItemChanged, this, &ModernWindow::onGroupChanged);
+    m_groups->installEventFilter(this);
     connect(m_groups, &QTreeWidget::itemClicked, this, &ModernWindow::onSidebarItemClicked);
     connect(m_groups, &QWidget::customContextMenuRequested, this, &ModernWindow::showGroupContextMenu);
     connect(m_newGroupButton, &QPushButton::clicked, this, [this] { createGroupInteractive(); });
@@ -4026,6 +4059,7 @@ QWidget* ModernWindow::createVaultPage()
     });
     connect(m_searchHelpButton, &QToolButton::clicked, this, &ModernWindow::toggleSearchHelp);
     connect(m_entries, &QListWidget::currentItemChanged, this, &ModernWindow::onEntryChanged);
+    m_entries->installEventFilter(this);
     connect(m_entries, &QListWidget::itemSelectionChanged, this, &ModernWindow::onEntrySelectionChanged);
     connect(m_entries, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         if (!item || m_editor || !m_session->isUnlocked() || m_session->isBusy()) {
@@ -4282,7 +4316,6 @@ void ModernWindow::adoptNewDatabase(const QSharedPointer<Database>& database, bo
             m_path = QFileInfo(targetPath).absoluteFilePath();
             recordRecentDatabase(m_path);
             updateSaveAction();
-            statusBar()->showMessage(tr("Database saved."), 3000);
         }
     }
 }
@@ -5101,6 +5134,7 @@ void ModernWindow::lock()
 void ModernWindow::lockCurrentVault()
 {
     LargeTypeView::closeAll();
+    Sheet::endFloating();
     if (m_session->isUnlocked() && Curtain::isWanted(m_body)) {
         m_vaultPicture = Curtain::picture(m_body);
     }
@@ -5338,6 +5372,7 @@ void ModernWindow::dismissVaultDialogsOnLock()
     safeDeleteTracked(m_reportsDialog);
     safeDeleteTracked(m_totpQrDialog);
     safeDeleteTracked(m_htmlExportDialog);
+    Sheet::endFloating();
 }
 
 bool ModernWindow::save()
@@ -5353,7 +5388,6 @@ bool ModernWindow::save()
     }
     QString error;
     m_saveButton->setEnabled(false);
-    statusBar()->showMessage(tr("Saving database…"));
     m_lockButton->startSaving();
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     const auto saved = m_session->save(&error);
@@ -5364,7 +5398,8 @@ bool ModernWindow::save()
     }
     updateSaveAction();
     if (saved) {
-        statusBar()->showMessage(tr("Database saved."), 3000);
+        // The disk in the lock button says it
+        statusBar()->clearMessage();
     } else {
         statusBar()->showMessage(tr("Could not save database. %1").arg(error));
     }
@@ -5398,7 +5433,6 @@ bool ModernWindow::saveAs()
         updateVaultSwitch();
         updateSaveAction();
         refreshRemoteSyncContext();
-        statusBar()->showMessage(tr("Database saved."), 3000);
     } else {
         statusBar()->showMessage(tr("Could not save database. %1").arg(error), 5000);
     }
@@ -6856,6 +6890,10 @@ void ModernWindow::onGroupChanged(QTreeWidgetItem* current, QTreeWidgetItem* pre
             }
             return;
         }
+        if (m_keyHeld) {
+            m_heldKeyTimer.start();
+            return;
+        }
         if (kind == ModernTheme::SidebarKind::SystemKeyring) {
             const auto keyringKind =
                 static_cast<SystemKeyring::Kind>(current->data(0, ModernTheme::KeyringKindRole).toInt());
@@ -6981,6 +7019,10 @@ void ModernWindow::onEntryChanged(QListWidgetItem* current, QListWidgetItem* pre
         m_pendingEntryForceDetail = false;
         m_pendingEntryPrevId = m_currentEntryId;
     }
+    if (m_keyHeld) {
+        m_heldKeyTimer.start();
+        return;
+    }
     updateDetail();
 }
 
@@ -7017,8 +7059,14 @@ void ModernWindow::onEntrySelectionChanged()
         m_currentEntryId = sel.size() == 1 ? sel.first() : QUuid();
         updateDetail();
     } else if (sel.size() == 1 && sel.first() != m_currentEntryId) {
-        m_currentEntryId = sel.first();
-        updateDetail();
+        // Usually it becomes the current one right after this, and is shown then
+        QTimer::singleShot(0, this, [this, id = sel.first()] {
+            if (!m_editor && !m_keyHeld && m_session->isUnlocked() && m_currentEntryId != id
+                && selectedEntryIds() == QList<QUuid>{id}) {
+                m_currentEntryId = id;
+                updateDetail();
+            }
+        });
     }
 }
 
@@ -7726,6 +7774,7 @@ void ModernWindow::populateNextEntryBatch()
 void ModernWindow::updateDetail()
 {
     m_detailRetryTimer.stop();
+    m_heldKeyTimer.stop();
     m_totpTimer.stop();
     m_totpEntryId = QUuid();
     m_totpCodeLabel = nullptr;
@@ -8049,6 +8098,8 @@ void ModernWindow::updateDetail()
                 auto* pill = label(
                     tr("Expires %1").arg(QLocale::system().toString(details.expiryTime, QLocale::ShortFormat)), panel);
                 pill->setObjectName(QStringLiteral("viewExpiryPill"));
+                constexpr int SoonDays = 30;
+                pill->setProperty("soon", details.expiryTime < Clock::currentDateTimeUtc().addDays(SoonDays));
                 pill->setWordWrap(false);
                 badges->addWidget(pill);
             }
@@ -8221,13 +8272,15 @@ void ModernWindow::updateDetail()
                 auto* copyTotp = iconButton(tr("Copy One-time password"), card, QStringLiteral("totp-copy"));
                 copyTotp->setObjectName(QStringLiteral("viewTotpCopy"));
 
-                m_totpProgress = new CountdownRing(card);
+                auto* ring = new CountdownRing(card);
+                m_totpProgress = ring;
                 m_totpProgress->setObjectName(QStringLiteral("totpProgressBar"));
                 m_totpProgress->setRange(0, static_cast<int>(details.totp.step));
 
                 totpRow->addWidget(m_totpCodeLabel, 0, Qt::AlignVCenter);
                 totpRow->addSpacing(12);
                 totpRow->addWidget(m_totpProgress, 0, Qt::AlignVCenter);
+                ring->standOnLineOf(m_totpCodeLabel);
                 totpRow->addStretch(1);
                 if (config()->get(Config::Security_HideTotpPreviewPanel).toBool()) {
                     m_totpCodeLabel->setProperty("concealed", true);
@@ -8286,6 +8339,7 @@ void ModernWindow::updateDetail()
 #ifdef KPXC_FEATURE_SSHAGENT
         bool sshCardRendered = false;
 #endif
+        QWidget* ownFields = nullptr; // They come after the attachments
         if (details.isTemplateDefinition) {
             auto* tmplDefCard = new QFrame(panel);
             tmplDefCard->setObjectName(QStringLiteral("fieldCard"));
@@ -8478,6 +8532,7 @@ void ModernWindow::updateDetail()
                     addCardField(customCard, customLayout, true, field);
                 }
                 layout->addWidget(customCard);
+                ownFields = customCard;
             }
         } else {
             // Credentials card (only populated Username, Password, URL + configured TOTP)
@@ -8559,6 +8614,9 @@ void ModernWindow::updateDetail()
             }
             if (hasCustom || (!credHasRows && !notesField.has_value())) {
                 layout->addWidget(customCard);
+                if (credHasRows) {
+                    ownFields = customCard;
+                }
             } else {
                 customCard->deleteLater();
             }
@@ -8723,7 +8781,7 @@ void ModernWindow::updateDetail()
             }
 
             attFrameLayout->addWidget(attCard);
-            layout->addWidget(attFrame);
+            layout->insertWidget(ownFields ? layout->indexOf(ownFields) : -1, attFrame);
         }
 
 #ifdef KPXC_FEATURE_SSHAGENT
@@ -10670,6 +10728,7 @@ void ModernWindow::showTotpQrDialog(const QUuid& id)
     dlg->setMinimumWidth(360);
     dlg->setStyleSheet(ModernTheme::buildStylesheet(ModernTheme::colors(palette())));
     m_totpQrDialog = dlg;
+    Sheet::setFloating(dlg);
 
     auto* root = new QVBoxLayout(dlg);
     root->setContentsMargins(16, 16, 16, 16);
@@ -12697,8 +12756,36 @@ void ModernWindow::paintDivider(QWidget* widget)
     }
 }
 
+// While an arrow key is held the selection runs along the list. To show each entry on the way takes longer than the
+// next step does, so only the one where it stops is shown.
+void ModernWindow::showAfterHeldKey()
+{
+    m_keyHeld = false;
+    m_heldKeyTimer.stop();
+    if (!m_session->isUnlocked()) {
+        return;
+    }
+    if (m_groups->hasFocus()) {
+        onGroupChanged(m_groups->currentItem(), nullptr);
+    } else {
+        updateDetail();
+    }
+}
+
 bool ModernWindow::eventFilter(QObject* obj, QEvent* event)
 {
+    if (event && (obj == m_entries || obj == m_groups)
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        const bool repeated = static_cast<QKeyEvent*>(event)->isAutoRepeat();
+        if (event->type() == QEvent::KeyPress) {
+            m_keyHeld = repeated;
+        } else if (!repeated) {
+            m_keyHeld = false;
+            if (m_heldKeyTimer.isActive()) {
+                showAfterHeldKey();
+            }
+        }
+    }
     if (event && event->type() == QEvent::Paint && m_splitter) {
         if (Glass::on()) {
             if (obj == m_body) {

@@ -517,6 +517,9 @@ private slots:
     void testAttachmentPictures();
     void testFoldsKeepTheRestOfTheForm();
     void testChoicesOnThePage();
+    void testHeldArrowKey();
+    void testRoundButtonsInCompactView();
+    void testFloatingDialogs();
     void testSortButton();
     void testNumberStepper();
     void testListFadesBehindItsHeader();
@@ -1967,6 +1970,7 @@ void TestModernGui::testAttachmentsAndHistory()
         entry->setPassword(QStringLiteral("FirstPass1"));
         entry->attachments()->set(QStringLiteral("readme.txt"), QByteArrayLiteral("Line 1\nLine 2"));
         entry->attachments()->set(QStringLiteral("blob.bin"), QByteArray("\x00\xff\x01\x02", 4));
+        entry->attributes()->set(QStringLiteral("Room"), QStringLiteral("12"));
         entry->setGroup(db.rootGroup());
 
         entry->beginUpdate();
@@ -1985,6 +1989,9 @@ void TestModernGui::testAttachmentsAndHistory()
     // 1. Check ATTACHMENTS card and text preview dialog
     auto* attCard = m_window->findChild<QWidget*>(QStringLiteral("viewAttachmentsCard"));
     QVERIFY(attCard);
+    // Custom fields come after the attachments
+    const auto top = [](const QWidget* widget) { return widget->mapToGlobal(QPoint(0, 0)).y(); };
+    QVERIFY(top(attCard) < top(m_window->findChild<QWidget*>(QStringLiteral("viewEditFieldsButton"))));
     auto* previewReadme = m_window->findChild<QPushButton*>(QStringLiteral("viewAttachmentPreview_readme.txt"));
     auto* previewBlob = m_window->findChild<QPushButton*>(QStringLiteral("viewAttachmentPreview_blob.bin"));
     QVERIFY(previewReadme && previewBlob);
@@ -10761,6 +10768,115 @@ void TestModernGui::testChoicesOnThePage()
     QVERIFY(editor->findChild<QWidget*>(QStringLiteral("editorChoices"))->isVisibleTo(editor));
     editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
     QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
+}
+
+// A held arrow key only shows the entry where it stops, or the list falls behind the key
+void TestModernGui::testHeldArrowKey()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("held.kdbx")), QStringLiteral("disposable"));
+    auto* session = m_window->findChild<VaultSession*>();
+    auto* list = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
+    for (int i = 0; i < 8; ++i) {
+        VaultSession::EntryEdit edit;
+        edit.standardFields.insert(EntryAttributes::TitleKey, QStringLiteral("Held %1").arg(i));
+        edit.expires = true;
+        edit.expiryTime = Clock::currentDateTimeUtc().addDays(i < 7 ? 10 : 100);
+        QVERIFY(!session->createEntry(session->groups().first().id, edit, nullptr).isNull());
+    }
+    auto* sidebar = m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"));
+    for (int i : {1, 0}) { // Which reads the entries again
+        sidebar->setCurrentItem(sidebar->topLevelItem(i));
+    }
+    QTRY_COMPARE(list->count(), 9);
+    list->setCurrentRow(0);
+    list->setFocus();
+    const auto page = [this] { return m_window->findChild<QWidget*>(QStringLiteral("entryDetails")); };
+    const auto press = [list](QEvent::Type type, bool repeated) {
+        QKeyEvent event(type, Qt::Key_Down, Qt::NoModifier, QString(), repeated);
+        QApplication::sendEvent(list, &event);
+    };
+    QPointer<QWidget> before = page();
+    press(QEvent::KeyPress, false);
+    QVERIFY(before != page()); // One step is shown at once
+    before = page();
+    for (int i = 0; i < 5; ++i) {
+        press(QEvent::KeyPress, true);
+        QCOMPARE(before.data(), page());
+    }
+    QCOMPARE(list->currentRow(), 6);
+    press(QEvent::KeyRelease, false);
+    QVERIFY(before != page());
+    // Also when the release never comes
+    before = page();
+    press(QEvent::KeyPress, true);
+    QCOMPARE(before.data(), page());
+    QTRY_VERIFY(before != page());
+
+    // Soon is another color than later
+    const auto soon = [&](const QString& title) {
+        list->setCurrentItem(list->findItems(title, Qt::MatchExactly).value(0));
+        return m_window->findChild<QLabel*>(QStringLiteral("viewExpiryPill"))->property("soon").toBool();
+    };
+    QVERIFY(soon(QStringLiteral("Held 1")));
+    QVERIFY(!soon(QStringLiteral("Held 7")));
+}
+
+// A radius of more than half of the height is no radius for Qt, so smaller buttons need a smaller one
+void TestModernGui::testRoundButtonsInCompactView()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("round.kdbx")), QStringLiteral("disposable"));
+    auto* compact = m_window->findChild<QAction*>(QStringLiteral("actionCompactView"));
+    const auto areRound = [this] {
+        for (const auto* name :
+             {"sortButton", "newEntryButton", "viewFavoriteButton", "viewMoreButton", "lockButton"}) {
+            auto* button = m_window->findChild<QPushButton*>(QLatin1String(name));
+            if (!button || button->width() != button->height()) {
+                return QByteArray(name) + " is not square";
+            }
+            const auto place = QRect(button->mapTo(m_window.get(), QPoint(0, 0)), button->size());
+            const auto image = m_window->grab(place).toImage();
+            if (image.pixel(1, 1) == image.pixel(image.width() / 2, 2)) {
+                return QByteArray(name) + " has corners";
+            }
+        }
+        return QByteArray();
+    };
+    QTRY_COMPARE(areRound(), QByteArray());
+    compact->setChecked(true);
+    const auto roomy = qScopeGuard([compact] { compact->setChecked(false); });
+    QTest::qWait(50);
+    QTRY_COMPARE(areRound(), QByteArray());
+}
+
+// The large password and the QR code come up and sink away, and are gone at once when the vault is locked
+void TestModernGui::testFloatingDialogs()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("float.kdbx")), QStringLiteral("disposable"));
+    m_window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+    const auto pictures = [this] {
+        int count = 0;
+        for (auto* child : m_window->findChildren<QWidget*>(QStringLiteral("sheetPicture"))) {
+            count += child->isVisible();
+        }
+        return count;
+    };
+    QPointer<LargeTypeView> view =
+        LargeTypeView::open(m_window.get(), QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("secret"));
+    QVERIFY(view && view->isVisible());
+    if (!m_window->style()->styleHint(QStyle::SH_Widget_Animate, nullptr, m_window.get())) {
+        QSKIP("This desktop has no animations");
+    }
+    QCOMPARE(pictures(), 1);
+    QTRY_COMPARE(pictures(), 0);
+    QTest::keyClick(view, Qt::Key_Escape);
+    QCOMPARE(pictures(), 1);
+    QTRY_VERIFY(!view);
+    QTRY_COMPARE(pictures(), 0);
+    view = LargeTypeView::open(m_window.get(), QStringLiteral("A"), QStringLiteral("B"), QStringLiteral("secret"));
+    QCOMPARE(pictures(), 1);
+    lockWindow();
+    QCOMPARE(pictures(), 0);
 }
 
 void TestModernGui::testSortButton()

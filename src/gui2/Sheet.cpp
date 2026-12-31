@@ -73,6 +73,7 @@ namespace
     }
 
     constexpr const char* WantedSize = "sheetSize";
+    constexpr const char* Floats = "sheetFloats";
 
     // The sizes the user gave dialogs, until the app is closed
     QHash<QString, QSize>& chosenSizes()
@@ -176,43 +177,12 @@ public:
         setAttribute(Qt::WA_OpaquePaintEvent);
         setGeometry(sheet->rect());
 
-        const auto* host = sheet->window();
-        m_window = empty(size());
-        sheet->window()->render(&m_window, {}, QRegion(), QWidget::DrawWindowBackground);
-        for (auto* object : host->children()) {
-            if (object == sheet) {
-                break;
-            }
-            auto* child = qobject_cast<QWidget*>(object);
-            if (child && !child->isWindow() && !child->isHidden()) {
-                child->render(&m_window, child->pos(), QRegion(), QWidget::DrawChildren);
-            }
-        }
+        m_window = sheet->windowPicture();
         QPainter(&m_window).fillRect(rect(), dimmed());
 
         // The frame is one unit larger than the dialog, which lies on whole pixels of the screen
         m_before = wholePixels(devicePixelRatioF()) - 1;
-        const QPoint inset(m_before, m_before);
-        const auto size = m_area.size() + QSize(m_before, m_before);
-        m_dialog = empty(size);
-        sheet->m_frame->render(&m_dialog, inset, QRegion(), QWidget::DrawChildren);
-        if (!sheet->m_frost) {
-            auto round = empty(size);
-            QPainter painter(&round);
-            painter.setRenderHint(QPainter::Antialiasing);
-            const auto frame = QRectF(inset, m_area.size());
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(Qt::black);
-            painter.drawRoundedRect(frame, radius(), radius());
-            painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-            painter.drawPixmap(0, 0, m_dialog);
-            painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
-            painter.setPen(ModernTheme::colors(QApplication::palette()).cardBorder);
-            painter.setBrush(Qt::NoBrush);
-            painter.drawRoundedRect(frame.adjusted(0.5, 0.5, -0.5, -0.5), radius() - 0.5, radius() - 0.5);
-            painter.end();
-            m_dialog = round;
-        }
+        m_dialog = sheet->dialogPicture(m_before, 0);
     }
 
     void moveTo(const QRect& area)
@@ -297,15 +267,6 @@ private:
                      QPoint(up(wide.right() + 1) - 1, up(wide.bottom() + 1) - 1)));
     }
 
-    QPixmap empty(const QSize& size) const
-    {
-        const auto ratio = devicePixelRatioF();
-        QPixmap pixmap(QSize(qCeil(size.width() * ratio), qCeil(size.height() * ratio)));
-        pixmap.setDevicePixelRatio(ratio);
-        pixmap.fill(Qt::transparent);
-        return pixmap;
-    }
-
     Sheet* m_sheet;
     QRect m_area;
     const QPoint m_start = m_area.topLeft();
@@ -313,6 +274,110 @@ private:
     QPixmap m_dialog;
     QVariantAnimation m_glide;
     int m_before = 0;
+};
+
+// The dialog comes up out of the window when it opens and sinks back when it closes. These are pictures of both, on top
+// of the real ones.
+class Sheet::Floating final : public QWidget
+{
+public:
+    Floating(Sheet* sheet, bool opens)
+        : QWidget(sheet->window())
+        , m_area(sheet->m_frame->geometry())
+    {
+        setObjectName(QStringLiteral("sheetPicture"));
+        qreal from = opens ? 0 : 1;
+        if (current()) {
+            from = current()->m_shown;
+            delete current();
+        }
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        setGeometry(sheet->geometry());
+        m_window = sheet->windowPicture();
+        // On whole pixels of the screen at the end, so that nothing jumps
+        const int step = wholePixels(devicePixelRatioF());
+        while (m_around < 24) {
+            m_around += step;
+        }
+        const auto dialog = sheet->dialogPicture(m_around, m_around);
+        if (sheet->m_frost) {
+            m_dialog = dialog;
+            m_dialog.fill(Qt::transparent);
+            QPainter painter(&m_dialog);
+            painter.setRenderHint(QPainter::Antialiasing);
+            paintShadow(painter, QRect(QPoint(m_around, m_around), m_area.size()));
+            painter.drawImage(m_around, m_around, sheet->m_pane);
+            painter.drawPixmap(0, 0, dialog);
+        } else {
+            m_dialog = dialog;
+        }
+        m_shown = from;
+        current() = this;
+        window()->installEventFilter(this);
+
+        m_way.setDuration(qRound(std::abs((opens ? 1 : 0) - from) * (opens ? 220 : 160)));
+        m_way.setStartValue(from);
+        m_way.setEndValue(opens ? 1.0 : 0.0);
+        m_way.setEasingCurve(opens ? QEasingCurve::OutCubic : QEasingCurve::InOutQuad);
+        connect(&m_way, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+            m_shown = value.toReal();
+            update();
+        });
+        connect(&m_way, &QVariantAnimation::finished, this, [this] {
+            hide();
+            deleteLater();
+        });
+        show();
+        raise();
+        m_way.start();
+    }
+
+    static QPointer<Floating>& current()
+    {
+        static QPointer<Floating> floating;
+        return floating;
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (event->type() == QEvent::Resize) {
+            hide(); // The pictures do not fit any more
+            deleteLater();
+        }
+        return QWidget::eventFilter(object, event);
+    }
+
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.drawPixmap(0, 0, m_window);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+        auto dim = dimmed();
+        dim.setAlphaF(float(dim.alphaF() * m_shown));
+        painter.fillRect(rect(), dim);
+
+        const auto middle = QRectF(m_area).center();
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setOpacity(std::min(1.0, m_shown * 1.4));
+        painter.translate(middle + QPointF(0, (1 - m_shown) * Rise));
+        painter.scale(Smallest + (1 - Smallest) * m_shown, Smallest + (1 - Smallest) * m_shown);
+        painter.translate(-middle);
+        painter.drawPixmap(m_area.topLeft() - QPoint(m_around, m_around), m_dialog);
+    }
+
+private:
+    static constexpr qreal Smallest = 0.88;
+    static constexpr int Rise = 36;
+
+    QRect m_area;
+    int m_around = -1;
+    qreal m_shown = 0;
+    QPixmap m_window;
+    QPixmap m_dialog; // With its shadow
+    QVariantAnimation m_way;
 };
 
 // The right edge, the lower edge and the corner between them change the size of the dialog
@@ -519,6 +584,7 @@ void Sheet::open()
     raise();
     if (!m_executing) {
         m_dialog->show();
+        floatDialog(true);
     }
     // A question starts on its own default button, often the one that changes nothing. Return must not press another.
     QPointer<QPushButton> answer;
@@ -771,6 +837,80 @@ void Sheet::mousePressEvent(QMouseEvent* event)
     event->setAccepted(m_frame->geometry().contains(event->position().toPoint()));
 }
 
+void Sheet::setFloating(QDialog* dialog)
+{
+    dialog->setProperty(Floats, true);
+}
+
+void Sheet::endFloating()
+{
+    delete Floating::current();
+}
+
+void Sheet::floatDialog(bool opens)
+{
+    if (m_dialog && m_dialog->property(Floats).toBool() && window()->isActiveWindow() && isVisible()
+        && style()->styleHint(QStyle::SH_Widget_Animate, nullptr, this)) {
+        new Floating(this, opens);
+    }
+}
+
+QPixmap Sheet::emptyPicture(const QSize& size) const
+{
+    const auto ratio = devicePixelRatioF();
+    QPixmap pixmap(QSize(qCeil(size.width() * ratio), qCeil(size.height() * ratio)));
+    pixmap.setDevicePixelRatio(ratio);
+    pixmap.fill(Qt::transparent);
+    return pixmap;
+}
+
+// The window as it is without this sheet
+QPixmap Sheet::windowPicture() const
+{
+    auto* host = window();
+    auto picture = emptyPicture(size());
+    host->render(&picture, {}, QRegion(), QWidget::DrawWindowBackground);
+    for (auto* object : host->children()) {
+        if (object == this) {
+            break;
+        }
+        auto* child = qobject_cast<QWidget*>(object);
+        if (child && !child->isWindow() && !child->isHidden()) {
+            child->render(&picture, child->pos(), QRegion(), QWidget::DrawChildren);
+        }
+    }
+    return picture;
+}
+
+// The dialog with its edge, and with that much room around it
+QPixmap Sheet::dialogPicture(int before, int after) const
+{
+    const auto area = m_frame->size();
+    auto picture = emptyPicture(area + QSize(before + after, before + after));
+    // It may just have been closed, and the frame would leave it out
+    m_dialog->render(&picture,
+                     QPoint(before, before) + m_dialog->pos(),
+                     QRegion(),
+                     m_frost ? QWidget::DrawChildren : QWidget::DrawWindowBackground | QWidget::DrawChildren);
+    if (m_frost) {
+        return picture;
+    }
+    auto round = emptyPicture(area + QSize(before + after, before + after));
+    QPainter painter(&round);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF frame(QPoint(before, before), area);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(Qt::black);
+    painter.drawRoundedRect(frame, radius(), radius());
+    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+    painter.drawPixmap(0, 0, picture);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    painter.setPen(ModernTheme::colors(QApplication::palette()).cardBorder);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawRoundedRect(frame.adjusted(0.5, 0.5, -0.5, -0.5), radius() - 0.5, radius() - 0.5);
+    return round;
+}
+
 QPixmap Sheet::behind() const
 {
     const auto* host = qobject_cast<QMainWindow*>(window());
@@ -822,6 +962,7 @@ bool Sheet::eventFilter(QObject* object, QEvent* event)
 {
     if (object == m_dialog) {
         if (event->type() == QEvent::Hide && m_dialog->isHidden()) {
+            floatDialog(false);
             hide();
             if (!m_executing) {
                 QTimer::singleShot(0, this, [this] {

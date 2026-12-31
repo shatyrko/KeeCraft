@@ -1139,6 +1139,10 @@ namespace ModernTheme
                 padding: 2px 8px;
                 font-size: 9pt;
             }
+            QLabel#viewExpiryPill[soon="true"] {
+                background: %17;
+                color: %20;
+            }
             QLabel#expiredPill {
                 background: %13;
                 color: %11;
@@ -1355,7 +1359,8 @@ namespace ModernTheme
                                       (c.dark ? c.accent.lighter(114) : c.accent.darker(108)).name(),
                                       rgbaCss(QColor(QStringLiteral("#f59e0b")), c.dark ? 0.18 : 0.14),
                                       c.dark ? QStringLiteral("#f59e0b") : QStringLiteral("#d97706"),
-                                      blend(c.primaryText, c.cardBg, c.dark ? 0.12 : 0.08).name());
+                                      blend(c.primaryText, c.cardBg, c.dark ? 0.12 : 0.08).name(),
+                                      c.strengthWeak.name());
 
         const auto controlsCss =
             QStringLiteral(R"(
@@ -2251,6 +2256,10 @@ namespace ModernTheme
             QPlainTextEdit { padding: 3px 7px; }
             QPushButton, QPushButton[role="subtleAction"], QPushButton[role="dangerAction"] { padding: 2px 9px; }
             QPushButton[role="primaryAction"] { padding: 2px 11px; }
+            /* Half of the height. With more than that the corners are not round at all. */
+            QPushButton#sortButton, QPushButton#newEntryButton { border-radius: 14px; }
+            QPushButton#viewFavoriteButton, QPushButton#viewMoreButton,
+            QFrame#vaultBar QPushButton[role="iconAction"] { border-radius: 13px; }
             QMenu::item { padding: 3px 24px 3px 10px; }
             QMenu::separator { margin: 3px 8px; }
         )");

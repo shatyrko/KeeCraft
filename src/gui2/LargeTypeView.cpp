@@ -27,6 +27,7 @@
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPointer>
 #include <QScreen>
 #include <QTextBoundaryFinder>
 #include <QTimer>
@@ -94,8 +95,15 @@ LargeTypeView::open(QWidget* window, const QString& title, const QString& fieldN
 
 void LargeTypeView::closeAll()
 {
+    // To close one makes and deletes other widgets
+    QList<QPointer<LargeTypeView>> views;
     for (auto* widget : QApplication::allWidgets()) {
         if (auto* view = qobject_cast<LargeTypeView*>(widget)) {
+            views.append(view);
+        }
+    }
+    for (const auto& view : views) {
+        if (view) {
             view->close();
         }
     }
@@ -119,6 +127,7 @@ LargeTypeView::LargeTypeView(QWidget* window, const QString& title, const QStrin
     setProperty("modernDialog", true);
     setAttribute(Qt::WA_DeleteOnClose);
     setFocusPolicy(Qt::StrongFocus);
+    Sheet::setFloating(this);
     setStyleSheet(ModernTheme::buildStylesheet(ModernTheme::colors(palette())));
     new QVBoxLayout(this); // It holds the title, the rest is painted
     const auto note = (m_characters.size() == 1 ? tr("%1, 1 character").arg(fieldName)

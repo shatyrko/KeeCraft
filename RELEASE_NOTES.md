@@ -15,10 +15,13 @@
 - The standard types, such as Secure Note, stay built-in when their fields are changed, and "Reset" brings the standard fields back.
 - The system keyring can be turned off: Settings > Appearance > Sidebar. Then its passwords are not read at all.
 - **Entries can be dragged** into a folder and onto a tag, also several at once. A small card goes along, and the line that takes the entry gets a frame.
+- The password in large type and the QR code of a one-time password come up when they open and sink away when they close.
+- An entry that expires within 30 days says so in a warm color.
+- Custom fields come after the attachments.
 - When something is missing in the form, the message stands right beside that field and goes away while you type.
 - Auto-Type, browser and SSH agent open with a click on their title and say in plain words what they do.
 - Only one question, not two, when an entry is still being changed and the vault is left: "Save" saves it for good.
-- Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone.
+- Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone. So is the one that the database was saved, as the disk in the lock shows it.
 - What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
 - Glass: in the sidebar, the lists and the form of an entry, what scrolls out at the top goes on behind the controls there, more and more blurred, until it is gone.
 - One-time passwords: everything of the format fits in one line, with small minus and plus buttons for the numbers.
@@ -27,6 +30,8 @@
 - The looks Simple and Glass have icons that fit.
 - Fixed: small gray corners in the light Glass look, most of all in full screen.
 - Fixed: thin lines of the desktop shone through the window at a scale such as 115 %, for example while scrolling in the settings.
+- Fixed: the list of entries fell behind when an arrow key was held.
+- Fixed: round buttons were square in the compact view of the Simple look.
 - Fixed: a part of the form flashed when it was opened.
 - Fixed: "OK" was higher than "Cancel" beside it.
 - Fixed: the password field changed its width with "Show" and "Hide".

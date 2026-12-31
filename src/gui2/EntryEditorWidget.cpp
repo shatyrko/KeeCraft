@@ -640,7 +640,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_customFields = new CustomFieldsEditor(extraCustomFields, customCard, m_initialSecrets);
     m_customFields->setObjectName(QStringLiteral("editorCustomFields"));
     customCardLayout->addWidget(m_customFields);
-    body->addWidget(customCard);
 
     auto* attachmentsCard = new QFrame(panel);
     attachmentsCard->setObjectName(QStringLiteral("fieldCard"));
@@ -668,6 +667,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
     attachmentsHeader->addWidget(m_addAttachmentButton);
     rebuildAttachmentsUi();
     body->addWidget(attachmentsCard);
+    body->addWidget(customCard);
 
     auto* autoTypeCard = new QFrame(panel);
     autoTypeCard->setObjectName(QStringLiteral("fieldCard"));

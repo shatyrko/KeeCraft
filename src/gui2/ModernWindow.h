@@ -317,6 +317,7 @@ private:
     void startNewEntryWithTemplate(const QString& templateId);
     void startEditEntry(const QUuid& id, bool focusCustomFields = false);
     void addNotePage(QVBoxLayout* layout, const QUuid& id, const VaultSession::EntryDetails& details, bool editable);
+    void showAfterHeldKey();
     void saveNote(const QUuid& id, const QString& markdown);
     // A change made on the page of the entry, without the form. Custom fields stay as they are.
     void saveInPlace(const QUuid& id, const VaultSession::EntryEdit& edit);
@@ -446,6 +447,8 @@ private:
     QTimer m_entryBatchTimer;
     QTimer m_entriesBusyTimer;
     QTimer m_detailRetryTimer;
+    QTimer m_heldKeyTimer;
+    bool m_keyHeld = false; // An arrow key in one of the lists
     QList<VaultSession::EntryItem> m_pendingEntryMatches;
     int m_pendingEntryNextIndex = 0;
     QUuid m_pendingEntryTargetId;
