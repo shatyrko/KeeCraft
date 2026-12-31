@@ -515,6 +515,8 @@ private slots:
     void testErrorsStandBesideTheirField();
     void testMenusOpenInTheMiddle();
     void testAttachmentPictures();
+    void testFoldsKeepTheRestOfTheForm();
+    void testChoicesOnThePage();
     void testSortButton();
     void testNumberStepper();
     void testListFadesBehindItsHeader();
@@ -10643,6 +10645,124 @@ void TestModernGui::testAttachmentPictures()
         } else {
             box->reject();
         }
+void TestModernGui::testFoldsKeepTheRestOfTheForm()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("folds.kdbx")), QStringLiteral("disposable"));
+    m_window->findChild<QPushButton*>(QStringLiteral("viewEditButton"))->click();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    QVERIFY(editor);
+    const QStringList names{QStringLiteral("editorTitle"),
+                            QStringLiteral("editorUsername"),
+                            QStringLiteral("editorPassword"),
+                            QStringLiteral("editorShowPassword"),
+                            QStringLiteral("editorGenerateToggle")};
+    const auto heights = [&] {
+        QStringList result;
+        for (const auto& name : names) {
+            result.append(QString::number(editor->findChild<QWidget*>(name)->height()));
+        }
+        return result.join(QLatin1Char(' '));
+    };
+    QTest::qWait(150); // The strength of the password comes a moment later
+    const auto before = heights();
+    for (const auto& name : {"editorAutoTypeFold", "editorBrowserToggle", "editorSshToggle"}) {
+        auto* fold = editor->findChild<QPushButton*>(QLatin1String(name));
+        if (!fold) {
+            continue;
+        }
+        for (int i = 0; i < 2; ++i) {
+            fold->click();
+            QTest::qWait(50);
+            QCOMPARE(heights(), before);
+        }
+    }
+}
+
+// Folder, type, tags and expiration are changed on the page of the entry, and each change is saved at once
+void TestModernGui::testChoicesOnThePage()
+{
+    config()->set(Config::AutoSaveAfterEveryChange, true);
+    const auto asBefore = qScopeGuard([] { config()->set(Config::AutoSaveAfterEveryChange, false); });
+    const auto path = createDisposableVault(QStringLiteral("choices.kdbx"));
+    m_window->openDatabase(path, QStringLiteral("disposable"));
+    auto* session = m_window->findChild<VaultSession*>();
+    auto* entries = m_window->findChild<QListWidget*>(QStringLiteral("entryList"));
+    QTRY_COMPARE(entries->count(), 1);
+    const auto id = entries->item(0)->data(Qt::UserRole).toUuid();
+    VaultSession::EntryEdit pin;
+    pin.customFields.append({{}, QStringLiteral("PIN"), QStringLiteral("4711"), true});
+    QVERIFY(session->updateEntry(id, pin, nullptr));
+
+    const auto page = [this] { return m_window->findChild<QWidget*>(QStringLiteral("viewChoices")); };
+    const auto isSaved = [&] { return !session->hasChanges() && !session->isBusy() && page() && page()->isEnabled(); };
+    const auto written = [&](const std::function<bool(const Entry&)>& check) {
+        Database database;
+        const auto entry = database.open(path, m_key, nullptr) ? database.rootGroup()->findEntryByUuid(id) : nullptr;
+        return entry && check(*entry) && entry->attributes()->value(QStringLiteral("PIN")) == QLatin1String("4711");
+    };
+    QVERIFY(page() && page()->isVisible());
+    auto* dates = m_window->findChild<QWidget*>(QStringLiteral("viewDates"));
+    QVERIFY(dates->mapToGlobal(QPoint(0, 0)).y() < page()->mapToGlobal(QPoint(0, 0)).y());
+
+    page()->findChild<QAction*>(QStringLiteral("viewExpiry30d"))->trigger();
+    QTRY_VERIFY(session->details(id).expires);
+    QTRY_VERIFY(isSaved());
+    QVERIFY(written([](const Entry& entry) { return entry.timeInfo().expires(); }));
+    QVERIFY(
+        page()->findChild<QPushButton*>(QStringLiteral("viewExpiryChoice"))->text().contains(QLatin1String("Expires")));
+    page()->findChild<QAction*>(QStringLiteral("viewExpiryNever"))->trigger();
+    QTRY_VERIFY(!session->details(id).expires);
+    QTRY_VERIFY(isSaved());
+
+    // Several tags can be ticked before they are saved
+    auto* menu = page()->findChild<QMenu*>(QStringLiteral("viewTagsMenu"));
+    menu->popup(m_window->mapToGlobal(QPoint(300, 200)));
+    QTRY_VERIFY(menu->isVisible());
+    auto* typed = menu->findChild<QLineEdit*>(QStringLiteral("viewNewTag"));
+    QTest::keyClicks(typed, QStringLiteral("one"));
+    QTest::keyClick(typed, Qt::Key_Return);
+    QTest::keyClicks(typed, QStringLiteral("two"));
+    QVERIFY(menu->isVisible());
+    QVERIFY(!session->details(id).tags.contains(QStringLiteral("one")));
+    menu->close();
+    QTRY_VERIFY(session->details(id).tags.contains(QStringLiteral("one")));
+    QVERIFY(session->details(id).tags.contains(QStringLiteral("two")));
+    QTRY_VERIFY(isSaved());
+    QVERIFY(written([](const Entry& entry) { return entry.tagList().contains(QStringLiteral("two")); }));
+
+    auto* types = page()->findChild<QComboBox*>(QStringLiteral("viewTemplateCombo"));
+    types->setCurrentText(QStringLiteral("Credit Card"));
+    QTRY_COMPARE(session->details(id).templateName, QStringLiteral("Credit Card"));
+    QTRY_VERIFY(isSaved());
+    QCOMPARE(page()->findChild<QComboBox*>(QStringLiteral("viewTemplateCombo"))->currentText(),
+             QStringLiteral("Credit Card"));
+    QVERIFY(written([](const Entry& entry) { return !entry.password().isEmpty(); }));
+
+    const auto folder = session->createGroup(session->groups().first().id, QStringLiteral("Bank"), nullptr);
+    QVERIFY(!folder.isNull());
+    m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"))
+        ->setCurrentItem(m_window->findChild<QTreeWidget*>(QStringLiteral("groupTree"))->topLevelItem(0));
+    entries->clearSelection();
+    entries->setCurrentRow(0, QItemSelectionModel::ClearAndSelect);
+    QTRY_VERIFY(isSaved() || page());
+    auto* folders = page()->findChild<QComboBox*>(QStringLiteral("viewGroupCombo"));
+    QTRY_VERIFY((folders = page()->findChild<QComboBox*>(QStringLiteral("viewGroupCombo")))->findData(folder) >= 0);
+    folders->setCurrentIndex(folders->findData(folder));
+    QTRY_COMPARE(session->details(id).groupId, folder);
+    QTRY_VERIFY(isSaved());
+    QVERIFY(written([&](const Entry& entry) { return entry.group()->uuid() == folder; }));
+
+    // A new entry has no page yet, so they are in the form
+    auto* newMenu = m_window->findChild<QMenu*>(QStringLiteral("newTemplateMenu"));
+    QMetaObject::invokeMethod(newMenu, "aboutToShow", Qt::DirectConnection);
+    newMenu->findChild<QAction*>(QStringLiteral("actionNewTemplate_default"))->trigger();
+    auto* editor = m_window->findChild<EntryEditorWidget*>();
+    QVERIFY(editor);
+    QVERIFY(editor->findChild<QWidget*>(QStringLiteral("editorChoices"))->isVisibleTo(editor));
+    editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
+    QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());
+}
+
     });
     editor->findChild<QPushButton*>(QStringLiteral("editorCancel"))->click();
     QTRY_VERIFY(!m_window->findChild<EntryEditorWidget*>());

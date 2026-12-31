@@ -24,6 +24,7 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QFormLayout>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -37,6 +38,16 @@
 
 void settleLayouts()
 {
+    // A form keeps the old height of a row that has grown, and presses it together when the page gets longer
+    const auto windows = QApplication::topLevelWidgets();
+    for (const auto* window : windows) {
+        if (window->isVisible()) {
+            const auto forms = window->findChildren<QFormLayout*>();
+            for (auto* form : forms) {
+                form->invalidate();
+            }
+        }
+    }
     for (int round = 0; round < 4; ++round) {
         QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     }
