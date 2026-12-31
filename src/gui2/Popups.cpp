@@ -28,7 +28,13 @@
 #include <QMouseEvent>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopedValueRollback>
+#include <QScreen>
+#include <QStyle>
+#include <QWheelEvent>
 #include <QWindow>
+
+#include <private/qwidget_p.h>
 
 #include <algorithm>
 
@@ -45,6 +51,31 @@ namespace
     constexpr const char* BesideKey = "openBeside";
     constexpr const char* BesidePartKey = "openBesidePart";
 
+    // The gap goes into the rectangle: Qt before 6.12 does not know a property for an offset, and says nothing about
+    // it. The other side moves as well, for a menu that has no room and opens there.
+    QRect withGap(QRect rect, Qt::Edges edge, QPoint gap)
+    {
+        if (edge.testFlag(Qt::RightEdge)) {
+            rect.adjust(-gap.x(), 0, gap.x(), 0);
+            rect.setLeft(std::min(rect.left(), rect.right()));
+        } else if (edge.testFlag(Qt::LeftEdge)) {
+            rect.adjust(gap.x(), 0, -gap.x(), 0);
+            rect.setRight(std::max(rect.left(), rect.right()));
+        } else {
+            rect.translate(gap.x(), 0);
+        }
+        if (edge.testFlag(Qt::BottomEdge)) {
+            rect.adjust(0, -gap.y(), 0, gap.y());
+            rect.setTop(std::min(rect.top(), rect.bottom()));
+        } else if (edge.testFlag(Qt::TopEdge)) {
+            rect.adjust(0, gap.y(), 0, -gap.y());
+            rect.setBottom(std::max(rect.top(), rect.bottom()));
+        } else {
+            rect.translate(0, gap.y());
+        }
+        return rect;
+    }
+
     // Wayland places popups itself, by a rectangle in the parent window. Qt passes on what these properties say.
     void anchor(QMenu* menu, const QWidget* parent, const QRect& rect, Qt::Edges edge, Qt::Edges direction, QPoint gap)
     {
@@ -58,12 +89,11 @@ namespace
         if (!handle) {
             return;
         }
-        const QRect inWindow(parent->mapTo(parent->window(), rect.topLeft()), rect.size());
+        const QRect inWindow = withGap(QRect(parent->mapTo(parent->window(), rect.topLeft()), rect.size()), edge, gap);
         const QRectF native(QPointF(inWindow.topLeft()) * scale, QSizeF(inWindow.size()) * scale);
         handle->setProperty("_q_waylandPopupAnchorRect", native.toRect());
         handle->setProperty("_q_waylandPopupAnchor", QVariant::fromValue(edge));
         handle->setProperty("_q_waylandPopupGravity", QVariant::fromValue(direction));
-        handle->setProperty("_q_waylandPopupOffset", (QPointF(gap) * scale).toPoint());
     }
 
     void placeNestedMenu(QMenu* menu)
@@ -95,6 +125,62 @@ namespace
         const bool above = dropDown && menu->y() < button->mapToGlobal(QPoint(0, 0)).y();
         const int gap = dropDown ? Gap : 0;
         menu->move(menu->pos() + QPoint(-Shadow, above ? Shadow - gap : gap - Shadow));
+    }
+
+    // When there is more to see, Qt first makes the menu higher at its top and only then scrolls. One with a limited
+    // height never gets higher, and so never scrolls. At the top of the screen there is no room for that, so for the
+    // moment of scrolling the menu believes to be there. It doesn't move.
+    class AtTopOfScreen final
+    {
+    public:
+        explicit AtTopOfScreen(QMenu* menu)
+            : m_menu(menu)
+            , m_place(menu->geometry())
+        {
+            place().moveTop(menu->screen()->geometry().top());
+        }
+
+        ~AtTopOfScreen()
+        {
+            if (m_menu) {
+                place() = m_place;
+            }
+        }
+
+        Q_DISABLE_COPY_MOVE(AtTopOfScreen)
+
+    private:
+        QRect& place()
+        {
+            return QWidgetPrivate::get(m_menu)->data.crect;
+        }
+
+        const QPointer<QMenu> m_menu;
+        const QRect m_place;
+    };
+
+    bool isLong(const QMenu* menu)
+    {
+        return menu->isVisible() && menu->sizeHint().height() > menu->height();
+    }
+
+    // It also only knows that it can be scrolled after an entry was chosen in it
+    void letScroll(QMenu* menu)
+    {
+        if (menu->sizeHint().height() <= menu->height()) {
+            return;
+        }
+        auto* active = menu->activeAction();
+        const auto actions = menu->actions();
+        const auto first =
+            std::find_if(actions.begin(), actions.end(), [](const QAction* action) { return !action->menu(); });
+        const AtTopOfScreen here(menu);
+        if (active || first != actions.end()) {
+            menu->setActiveAction(active ? active : *first);
+        }
+        if (!active) {
+            menu->setActiveAction(nullptr);
+        }
     }
 
     void openList(QComboBox* combo)
@@ -130,7 +216,7 @@ namespace
             return;
         }
         menu->setMinimumWidth(combo->width() + 2 * Shadow);
-        menu->setMaximumHeight(LongestList + 2 * Shadow);
+        Popups::scrollWhenLong(menu);
         menu->setActiveAction(current);
         menu->popup(combo->mapToGlobal(QPoint(-Shadow, combo->height() + Gap - Shadow)));
     }
@@ -183,6 +269,14 @@ namespace
                     } else {
                         placeNestedMenu(menu);
                     }
+                    letScroll(menu);
+                    m_wheel = 0;
+                }
+                return false;
+            case QEvent::Wheel:
+                if (auto* menu = qobject_cast<QMenu*>(object); menu && !m_passing && isLong(menu)) {
+                    scroll(menu, static_cast<QWheelEvent*>(event));
+                    return true;
                 }
                 return false;
             case QEvent::MouseButtonPress:
@@ -191,8 +285,24 @@ namespace
                     return false;
                 }
                 break;
+            case QEvent::Timer: // The pointer rests on the arrow at the end
+                return passToLong(object, event);
             case QEvent::KeyPress: {
                 const auto* key = static_cast<QKeyEvent*>(event);
+                switch (key->key()) {
+                case Qt::Key_Up:
+                case Qt::Key_Down:
+                case Qt::Key_PageUp:
+                case Qt::Key_PageDown:
+                case Qt::Key_Home:
+                case Qt::Key_End:
+                    if (passToLong(object, event)) {
+                        return true;
+                    }
+                    break;
+                default:
+                    break;
+                }
                 const bool arrow = key->key() == Qt::Key_Down || key->key() == Qt::Key_Up;
                 if (key->key() != Qt::Key_Space && key->key() != Qt::Key_F4
                     && !(arrow && key->modifiers().testFlag(Qt::AltModifier))) {
@@ -211,6 +321,70 @@ namespace
             openList(combo);
             return true;
         }
+
+    private:
+        bool passToLong(QObject* object, QEvent* event)
+        {
+            auto* menu = qobject_cast<QMenu*>(object);
+            if (!menu || m_passing || !isLong(menu)) {
+                return false;
+            }
+            const QScopedValueRollback passing(m_passing, true);
+            const AtTopOfScreen here(menu);
+            QApplication::sendEvent(menu, event);
+            // Half of a line can still be behind the arrow, as nobody there counts the room for the shadow
+            if (auto* active = menu->activeAction(); active && event->type() == QEvent::KeyPress) {
+                const auto line = menu->actionGeometry(active);
+                const auto area = Popups::visibleArea(menu);
+                if (line.top() < area.top()) {
+                    moveByLine(menu, 1);
+                } else if (line.bottom() > area.bottom()) {
+                    moveByLine(menu, -1);
+                }
+            }
+            return true;
+        }
+
+        static void moveByLine(QMenu* menu, int direction)
+        {
+            constexpr int Step = QWheelEvent::DefaultDeltasPerStep;
+            const QPointF middle(menu->rect().center());
+            QWheelEvent wheel(middle,
+                              menu->mapToGlobal(middle),
+                              {},
+                              {0, direction > 0 ? Step : -Step},
+                              Qt::NoButton,
+                              Qt::NoModifier,
+                              Qt::NoScrollPhase,
+                              false);
+            QApplication::sendEvent(menu, &wheel);
+        }
+
+        // A menu moves by one entry with every event, and a touchpad sends many of them for a small move
+        void scroll(QMenu* menu, const QWheelEvent* event)
+        {
+            constexpr int Line = QWheelEvent::DefaultDeltasPerStep / 3;
+            const int delta = event->angleDelta().y();
+            m_wheel = (m_wheel > 0) == (delta > 0) ? m_wheel + delta : delta;
+            const QScopedValueRollback passing(m_passing, true);
+            {
+                const AtTopOfScreen here(menu);
+                for (; std::abs(m_wheel) >= Line; m_wheel -= m_wheel > 0 ? Line : -Line) {
+                    moveByLine(menu, m_wheel);
+                }
+            }
+            // Another entry is under the pointer now
+            QMouseEvent move(QEvent::MouseMove,
+                             event->position(),
+                             event->globalPosition(),
+                             Qt::NoButton,
+                             event->buttons(),
+                             event->modifiers());
+            QApplication::sendEvent(menu, &move);
+        }
+
+        int m_wheel = 0;
+        bool m_passing = false;
     };
 } // namespace
 
@@ -228,6 +402,28 @@ namespace Popups
     void endWithButton(QMenu* menu)
     {
         menu->setProperty(EndKey, true);
+    }
+
+    void scrollWhenLong(QMenu* menu)
+    {
+        menu->setMaximumHeight(LongestList + 2 * Shadow);
+    }
+
+    QRect visibleArea(const QMenu* menu)
+    {
+        auto area = menu->rect().adjusted(Shadow, Shadow, -Shadow, -Shadow);
+        const auto actions = menu->actions();
+        if (actions.isEmpty()) {
+            return area;
+        }
+        const int arrow = menu->style()->pixelMetric(QStyle::PM_MenuScrollerHeight, nullptr, menu);
+        if (menu->actionGeometry(actions.first()).top() < area.top()) {
+            area.setTop(area.top() + arrow);
+        }
+        if (menu->actionGeometry(actions.last()).bottom() > area.bottom()) {
+            area.setBottom(area.bottom() - arrow);
+        }
+        return area;
     }
 
     void centerBelow(QMenu* menu, QWidget* widget)

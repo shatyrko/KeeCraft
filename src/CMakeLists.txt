@@ -479,6 +479,9 @@ if(KPXC_FEATURE_NETWORK)
 endif()
 target_link_libraries(keepassxc_gui_2 PRIVATE keepassxc_gui)
 # Shows PDF files that are attached to an entry. Without this they can only be saved.
+# Long menus scroll with the help of the private headers of Qt Widgets
+find_package(Qt6 REQUIRED COMPONENTS WidgetsPrivate)
+target_link_libraries(keepassxc_gui_2 PRIVATE Qt6::WidgetsPrivate)
 find_package(Qt6 QUIET COMPONENTS Pdf)
 if(TARGET Qt6::Pdf)
     target_compile_definitions(keepassxc_gui_2 PRIVATE KPXC_PDF)

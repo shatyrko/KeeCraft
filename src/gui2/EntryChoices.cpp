@@ -97,6 +97,7 @@ EntryChoices::EntryChoices(const QString& prefix,
     }
     m_folders->setEnabled(state.canChangeFolder && m_folders->count() > 0);
     auto* folderMenu = new ChoiceMenu(this);
+    Popups::scrollWhenLong(folderMenu);
     connect(folderMenu, &QMenu::aboutToShow, this, [this, folderMenu] { fillChoices(folderMenu, m_folders); });
     m_folderChoice = new ChoiceButton(m_prefix + QStringLiteral("FolderChoice"), folderMenu, this);
     m_folderChoice->setEnabled(m_folders->isEnabled());
@@ -115,6 +116,7 @@ EntryChoices::EntryChoices(const QString& prefix,
     }
     m_types->setCurrentIndex(std::max(0, type));
     auto* typeMenu = new ChoiceMenu(this);
+    Popups::scrollWhenLong(typeMenu);
     connect(typeMenu, &QMenu::aboutToShow, this, [this, typeMenu] { fillChoices(typeMenu, m_types); });
     m_typeChoice = new ChoiceButton(m_prefix + QStringLiteral("TypeChoice"), typeMenu, this);
     layout->addWidget(m_typeChoice);
@@ -124,6 +126,7 @@ EntryChoices::EntryChoices(const QString& prefix,
     m_tags->hide();
     m_knownTags = vaultTags;
     m_tagsMenu = new TickMenu(this);
+    Popups::scrollWhenLong(m_tagsMenu);
     m_tagsMenu->setObjectName(m_prefix + QStringLiteral("TagsMenu"));
     auto* newTagRow = new QWidget(m_tagsMenu);
     auto* newTagLayout = new QHBoxLayout(newTagRow);

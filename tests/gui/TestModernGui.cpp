@@ -525,6 +525,8 @@ private slots:
     void testListFadesBehindItsHeader();
     void testArrowKeysStepOverSectionTitles();
     void testNarrowSidebar();
+    void testMenuGapsForWayland();
+    void testLongMenusScroll();
     void testDragEntriesToFoldersAndTags();
     void testWindowWithoutTitleBar();
     void testSidebarSymmetryAndPaneMargins();
@@ -11033,6 +11035,116 @@ void TestModernGui::testArrowKeysStepOverSectionTitles()
         QCOMPARE(groups->currentIndex().data().toString(),
                  key == Qt::Key_Down ? lastName : groups->topLevelItem(0)->text(0));
     }
+}
+
+// On Wayland a menu only goes where the rectangle says. An offset is not known to every version of Qt, and with the one
+// in the package the menus stood apart by the room for their shadow.
+void TestModernGui::testMenuGapsForWayland()
+{
+    QMenu menu(m_window.get());
+    menu.addAction(QStringLiteral("First"));
+    auto* nested = menu.addMenu(QStringLiteral("Second"));
+    nested->addAction(QStringLiteral("Inside"));
+    auto* button = m_window->findChild<QPushButton*>(QStringLiteral("mainMenuButton"));
+    QVERIFY(button);
+    const auto rectOf = [](const QMenu* shown) {
+        return shown->windowHandle()->property("_q_waylandPopupAnchorRect").toRect();
+    };
+    constexpr int Shadow = Popups::Shadow;
+
+    // Below, in the middle: the menu that is seen begins 6 px below the widget
+    Popups::openBelow(&menu, button);
+    QTRY_VERIFY(menu.isVisible());
+    const QRect place(button->mapTo(button->window(), QPoint(0, 0)), button->size());
+    QCOMPARE(rectOf(&menu).bottom() + 1 + Shadow, place.bottom() + 1 + 6);
+    QCOMPARE(rectOf(&menu).center().x(), place.center().x());
+
+    // A menu in a menu: 2 px between the two that are seen, on the left as well
+    menu.setActiveAction(nested->menuAction());
+    nested->popup(menu.mapToGlobal(QPoint(menu.width(), 0)));
+    QTRY_VERIFY(nested->isVisible());
+    QCOMPARE(rectOf(nested).right() + 1 + Shadow, menu.width() - Shadow + 2);
+    QCOMPARE(rectOf(nested).left() - Shadow, Shadow - 2);
+    for (const auto* shown : std::initializer_list<const QMenu*>{&menu, nested}) {
+        QVERIFY(!rectOf(shown).isEmpty());
+        QVERIFY(!shown->windowHandle()->property("_q_waylandPopupOffset").isValid());
+    }
+    menu.close();
+
+    // Beside
+    Popups::openBeside(&menu, button);
+    QTRY_VERIFY(menu.isVisible());
+    QCOMPARE(rectOf(&menu).right() + 1 + Shadow, place.right() + 1 + 14);
+    QCOMPARE(rectOf(&menu).top() + Shadow, place.top());
+    menu.close();
+}
+
+void TestModernGui::testLongMenusScroll()
+{
+    TickMenu menu(m_window->findChild<QPushButton*>(QStringLiteral("mainMenuButton")));
+    Popups::scrollWhenLong(&menu);
+    for (int i = 0; i < 60; ++i) {
+        menu.addAction(QStringLiteral("tag %1").arg(i));
+    }
+    const auto actions = menu.actions();
+    // Not at the top of the screen, where Qt scrolls anyway
+    menu.popup({});
+    QTRY_VERIFY(menu.isVisible());
+    menu.move(300, 200);
+    const auto place = menu.geometry();
+    QVERIFY(place.height() < 500);
+    QVERIFY(!menu.activeAction());
+    const auto top = [&] { return menu.actionGeometry(actions.first()).top(); };
+    const auto inside = [&](QAction* action) {
+        const auto line = menu.actionGeometry(action);
+        return line.top() >= Popups::Shadow && line.bottom() < menu.height() - Popups::Shadow;
+    };
+    const auto turn = [&](int delta) {
+        const QPointF at(menu.width() / 2.0, menu.height() / 2.0);
+        QWheelEvent wheel(
+            at, menu.mapToGlobal(at), {}, {0, delta}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&menu, &wheel);
+    };
+    const int start = top();
+    const int line = menu.actionGeometry(actions.at(1)).top() - start;
+    QVERIFY(!inside(actions.last()));
+
+    // One notch is three lines, and the small moves of a touchpad add up to the same
+    turn(-120);
+    const int notch = start - top();
+    QVERIFY2(notch > 2 * line && notch <= 4 * line, qPrintable(QString::number(notch)));
+    for (int i = 0; i < 12; ++i) {
+        turn(-10);
+    }
+    QCOMPARE(start - top(), notch + 3 * line);
+    // What is chosen now is under the pointer, so the arrows go on from there
+    QCOMPARE(menu.activeAction(), menu.actionAt(menu.rect().center()));
+    for (int i = 0; i < 40; ++i) {
+        turn(-120);
+    }
+    const auto end = menu.actionGeometry(actions.last());
+    QVERIFY2(inside(actions.last()), qPrintable(QStringLiteral("%1 of %2").arg(end.bottom()).arg(menu.height())));
+    for (int i = 0; i < 40; ++i) {
+        turn(120);
+    }
+    QCOMPARE(top(), start);
+    menu.setActiveAction(nullptr);
+
+    // With the arrows the chosen line stays in sight, also around the end
+    for (int i = 0; i < 60; ++i) {
+        QTest::keyClick(&menu, Qt::Key_Down);
+        QCOMPARE(menu.activeAction(), actions.at(i));
+        const auto area = Popups::visibleArea(&menu);
+        const auto seen = menu.actionGeometry(actions.at(i));
+        QVERIFY2(seen.top() >= area.top() && seen.bottom() <= area.bottom(), qPrintable(QString::number(i)));
+    }
+    QTest::keyClick(&menu, Qt::Key_Down);
+    QCOMPARE(menu.activeAction(), actions.first());
+    QVERIFY(inside(actions.first()));
+    QTest::keyClick(&menu, Qt::Key_Up);
+    QVERIFY(inside(actions.last()));
+    QCOMPARE(menu.geometry(), place);
+    menu.close();
 }
 
 // Only a column of icons: everything is open, except for the tags, which are in a menu

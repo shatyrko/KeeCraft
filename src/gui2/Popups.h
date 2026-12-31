@@ -35,10 +35,14 @@ namespace Popups
     void openBelow(QMenu* menu, QWidget* widget);
     // At the right of the widget, or of a part of it, and level with its top
     void openBeside(QMenu* menu, QWidget* widget, const QRect& part = {});
-    // The menu of a button ends at the right where the button ends
     // The menu opens in the middle below this, which can also be the menu it belongs to
     void centerBelow(QMenu* menu, QWidget* widget);
+    // The menu of a button ends at the right where the button ends
     void endWithButton(QMenu* menu);
+    // For lists of any length, such as tags and folders: more than fits can be scrolled
+    void scrollWhenLong(QMenu* menu);
+    // Where the entries are seen, without the arrows at the ends of a long menu
+    QRect visibleArea(const QMenu* menu);
 } // namespace Popups
 
 #endif // KEEPASSXC_GUI2_POPUPS_H

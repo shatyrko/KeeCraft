@@ -7074,6 +7074,7 @@ void ModernWindow::showTagsBeside(const QList<QUuid>& entryIds)
     }
     auto* menu = new QMenu(m_groups);
     menu->setObjectName(QStringLiteral("tagsMenu"));
+    Popups::scrollWhenLong(menu);
     menu->setAttribute(Qt::WA_DeleteOnClose);
     if (!entryIds.isEmpty()) {
         populateTagsMenu(menu, entryIds);
@@ -10882,6 +10883,7 @@ void ModernWindow::populateMoveEntriesMenu(QMenu* menu, const QList<QUuid>& entr
     if (!menu || entryIds.isEmpty()) {
         return;
     }
+    Popups::scrollWhenLong(menu);
     QHash<QUuid, QString> pathById;
     for (const auto& group : m_session->groups()) {
         if (group.isRecycleBin || group.isRecycled) {
@@ -13929,6 +13931,7 @@ void ModernWindow::populateTagsMenu(QMenu* menu, const QList<QUuid>& entryIds)
         return;
     }
 
+    Popups::scrollWhenLong(menu);
     const auto tags = allTagNames();
     for (const auto& tag : tags) {
         bool allHave = true;

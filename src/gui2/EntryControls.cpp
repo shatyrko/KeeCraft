@@ -371,6 +371,7 @@ void TickMenu::paintEvent(QPaintEvent* event)
 {
     QMenu::paintEvent(event);
     QPainter painter(this);
+    painter.setClipRect(Popups::visibleArea(this));
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(
         QPen(ModernTheme::colors(QApplication::palette()).accent, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -412,6 +413,7 @@ void ChoiceMenu::paintEvent(QPaintEvent* event)
 {
     QMenu::paintEvent(event);
     QPainter painter(this);
+    painter.setClipRect(Popups::visibleArea(this));
     for (auto* action : actions()) {
         const auto line = actionGeometry(action);
         if (action == defaultAction()) {
