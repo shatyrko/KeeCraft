@@ -748,3 +748,8 @@ endif()
 # The install commands in this subdirectory will be executed after all the install commands in the
 # current scope are ran. It is required for correct functioning of macdeployqt.
 add_subdirectory(post_install)
+
+# Every pixel of the glass is worked out here, which is too slow for scrolling without optimization
+if(NOT MSVC)
+    set_source_files_properties(gui2/Glass.cpp gui2/ScrollVeil.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+endif()

@@ -74,13 +74,17 @@ namespace Glass
     class Frost
     {
     public:
-        explicit Frost(const QPixmap& picture);
+        // "edge" makes the bent rim narrower, for a small pane
+        explicit Frost(const QPixmap& picture, qreal edge = 1);
+        // Another picture of the same size. What is known about the shape of the pane stays.
+        void setPicture(const QPixmap& picture);
         QImage pane(const QRectF& area, qreal radius, const QColor& tint);
         // Without the bent rim, for a pane that changes its size all the time
         void paintFlat(QPainter& painter, const QRect& area, qreal radius, const QColor& tint) const;
 
     private:
-        qreal m_ratio;
+        qreal m_ratio = 1;
+        qreal m_edge;
         QImage m_clear;
         QImage m_soft;
         QColor m_tint;

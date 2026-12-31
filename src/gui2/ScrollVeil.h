@@ -18,13 +18,17 @@
 #ifndef KEEPASSX_SCROLLVEIL_H
 #define KEEPASSX_SCROLLVEIL_H
 
+#include "Glass.h"
+
 #include <QPixmap>
 #include <QWidget>
 
+#include <memory>
+
 class QScrollArea;
 
-// In the look "Glass": what scrolled out at the top shines softly through the bar above, fainter toward the edge.
-// It lies behind the bar and takes no clicks.
+// In the look "Glass": the bar above a form is a pane of glass once something has scrolled below it, like a dialog.
+// In its middle one sees that softly, and bent along its edge. It lies behind the bar and takes no clicks.
 class ScrollVeil final : public QWidget
 {
 public:
@@ -38,12 +42,13 @@ protected:
 private:
     void place();
     void refresh();
-    QImage small(int from, int shown, int high) const;
+    // What it looks like with the form scrolled this far
+    QPixmap glass(int scrolled);
 
     QWidget* m_bar;
     QScrollArea* m_area;
     QPixmap m_picture;
-    bool m_ready = false;
+    std::unique_ptr<Glass::Frost> m_frost;
 };
 
 #endif // KEEPASSX_SCROLLVEIL_H
