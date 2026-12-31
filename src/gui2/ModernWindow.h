@@ -53,6 +53,7 @@ class InactivityTimer;
 class KeeAgentSettings;
 class OpenSSHKey;
 #endif
+class LockButton;
 class QAction;
 class QActionGroup;
 class QCheckBox;
@@ -612,7 +613,8 @@ private:
     QPushButton* m_settingsButton = nullptr;
     Padlock* m_unlockButton = nullptr;
     QLabel* m_unlockTitle = nullptr;
-    QPushButton* m_lockButton = nullptr;
+    LockButton* m_lockButton = nullptr;
+    bool m_saveFailed = false;
     QPushButton* m_saveButton = nullptr;
     QPushButton* m_newGroupButton = nullptr;
     QPushButton* m_newEntryButton = nullptr;

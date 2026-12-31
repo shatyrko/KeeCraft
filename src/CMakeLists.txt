@@ -426,6 +426,7 @@ add_library(keepassxc_gui_2 STATIC
         gui2/BarService.cpp
         gui2/ClassicBridge.cpp
         gui2/Curtain.cpp
+        gui2/LockButton.cpp
         gui2/Padlock.cpp
         gui2/FittingLabel.cpp
         gui2/Glass.cpp

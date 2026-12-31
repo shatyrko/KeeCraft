@@ -23,6 +23,7 @@
 #include "core/Config.h"
 #include "gui2/CloseButton.h"
 #include "gui2/EntryIconButton.h"
+#include "gui2/LockButton.h"
 #include "gui2/ModernTheme.h"
 #include "gui2/Padlock.h"
 
@@ -474,7 +475,9 @@ namespace Glass
         QColor tint;
         if ((!icon && button->isChecked()) || (push && push->isDefault()) || role == QLatin1String("primaryAction")) {
             tint = c.accent;
-        } else if (name == QLatin1String("lockButton") || role == QLatin1String("dangerAction")) {
+        } else if (const auto* lock = dynamic_cast<const LockButton*>(button)) {
+            tint = lock->tint();
+        } else if (role == QLatin1String("dangerAction")) {
             tint = c.dangerText;
         }
         if (icon && !tint.isValid() && !button->isChecked() && !over && !down && !focused) {

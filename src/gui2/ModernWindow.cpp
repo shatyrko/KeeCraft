@@ -31,6 +31,7 @@
 #include "FlowLayout.h"
 #include "IconPickerDialog.h"
 #include "LargeTypeView.h"
+#include "LockButton.h"
 #include "MessageBoxes.h"
 #include "ModernFrontend.h"
 #include "ModernTheme.h"
@@ -1225,7 +1226,7 @@ ModernWindow::ModernWindow(bool allowScreenCapture)
     m_saveButton = iconButton(tr("Save changes (Ctrl+S)"), m_body);
     m_saveButton->setObjectName(QStringLiteral("saveButton"));
 
-    m_lockButton = iconButton(tr("Lock vault (Ctrl+L)"), m_body);
+    m_lockButton = iconButton<LockButton>(tr("Lock vault (Ctrl+L)"), m_body);
     m_lockButton->setObjectName(QStringLiteral("lockButton"));
     m_lockButton->setFocusPolicy(Qt::NoFocus); // The space key must never lock by accident. Ctrl+L does it.
 
@@ -5211,8 +5212,11 @@ bool ModernWindow::save()
     QString error;
     m_saveButton->setEnabled(false);
     statusBar()->showMessage(tr("Saving database…"));
+    m_lockButton->startSaving();
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     const auto saved = m_session->save(&error);
+    m_lockButton->finishSaving(saved);
+    m_saveFailed = !saved;
     if (saved) {
         refreshCurrentDbFileHash();
     }
@@ -5236,7 +5240,9 @@ bool ModernWindow::saveAs()
     }
 
     QString error;
+    m_lockButton->startSaving();
     const auto saved = m_session->saveAs(path, &error);
+    m_lockButton->finishSaving(saved);
     if (saved) {
         m_path = QFileInfo(path).absoluteFilePath();
         recordRecentDatabase(m_path);
@@ -6070,7 +6076,13 @@ void ModernWindow::updateSaveAction()
 {
     const bool needsSave = m_session->hasChanges() || (m_session->isUnlocked() && m_session->filePath().isEmpty());
     m_saveButton->setEnabled(needsSave && m_session->canEdit() && !m_session->isBusy());
-    m_saveButton->setVisible(m_saveButton->isEnabled());
+    if (!m_session->hasChanges()) {
+        m_saveFailed = false;
+    }
+    // The lock turns into a disk while the vault saves itself. This one is for what waits for a click.
+    const bool savesItself =
+        config()->get(Config::AutoSaveAfterEveryChange).toBool() && !m_saveFailed && !m_session->filePath().isEmpty();
+    m_saveButton->setVisible(m_saveButton->isEnabled() && !savesItself);
     setWindowModified(m_session->hasChanges());
     updateSyncUi();
 }

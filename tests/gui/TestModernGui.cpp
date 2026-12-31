@@ -66,6 +66,7 @@
 #include "gui2/IconLibrary.h"
 #include "gui2/IconPickerDialog.h"
 #include "gui2/LargeTypeView.h"
+#include "gui2/LockButton.h"
 #include "gui2/ModernTheme.h"
 #include "gui2/ModernWindow.h"
 #include "gui2/NoteEdit.h"
@@ -11686,6 +11687,11 @@ void TestModernGui::testSelectingEntryWhileSavingShowsDetails()
     favorite->click();
     QVERIFY(saveDbButton->isEnabled());
 
+    // The lock is a disk until the vault is saved
+    auto* lock = dynamic_cast<LockButton*>(m_window->findChild<QPushButton*>(QStringLiteral("lockButton")));
+    QVERIFY(lock && !lock->showsDisk());
+    bool diskDuringSave = false;
+    QTimer::singleShot(150, this, [&] { diskDuringSave = lock->showsDisk(); });
     bool selectedDuringSave = false;
     QTimer::singleShot(50, this, [&] {
         selectedDuringSave = !saveDbButton->isEnabled();
@@ -11694,6 +11700,8 @@ void TestModernGui::testSelectingEntryWhileSavingShowsDetails()
     });
     saveDbButton->click();
     QVERIFY(selectedDuringSave);
+    QTRY_VERIFY(diskDuringSave);
+    QTRY_VERIFY(!lock->showsDisk());
     QTRY_VERIFY(m_window->findChild<QLabel*>(QStringLiteral("viewEntryTitle")));
     QTRY_COMPARE(m_window->findChild<QLabel*>(QStringLiteral("viewEntryTitle"))->text(), QStringLiteral("Entry 002"));
 }
