@@ -113,11 +113,18 @@ Padlock::Padlock(QWidget* parent)
     m_settle.setStartValue(0.0);
     m_settle.setEndValue(1.0);
     m_settle.setDuration(500);
-    m_turn.setStartValue(0.0);
-    m_turn.setEndValue(1.0);
-    m_turn.setDuration(900);
-    m_turn.setLoopCount(-1);
-    for (auto* animation : {&m_over, &m_shake, &m_settle, &m_turn}) {
+    m_breath.setStartValue(0.0);
+    m_breath.setEndValue(1.0);
+    m_breath.setDuration(1600);
+    m_breath.setLoopCount(-1);
+    m_patience.setSingleShot(true);
+    m_patience.setInterval(500);
+    connect(&m_patience, &QTimer::timeout, this, [this] {
+        if (animated()) {
+            m_breath.start();
+        }
+    });
+    for (auto* animation : {&m_over, &m_shake, &m_settle, &m_breath}) {
         connect(animation, &QVariantAnimation::valueChanged, this, qOverload<>(&QWidget::update));
     }
 }
@@ -149,9 +156,10 @@ void Padlock::setBusy(bool busy)
     m_busy = busy;
     if (busy) {
         m_refused = false;
-        m_turn.start();
+        m_patience.start();
     } else {
-        m_turn.stop();
+        m_patience.stop();
+        m_breath.stop();
     }
     update();
 }
@@ -215,7 +223,8 @@ void Padlock::paintEvent(QPaintEvent*)
     }
     const bool usable = isEnabled() || m_busy;
     const bool atRest = m_over.state() != QAbstractAnimation::Running;
-    const qreal over = isEnabled() ? (atRest ? (underMouse() ? 1.0 : 0.0) : m_over.currentValue().toReal()) : 0.0;
+    // A click that opens the vault must not let the shackle fall back
+    const qreal over = usable ? (atRest ? (underMouse() ? 1.0 : 0.0) : m_over.currentValue().toReal()) : 0.0;
     const bool pressed = isDown();
 
     const auto plain = c.dark ? QColor(70, 72, 82) : QColor(142, 146, 158);
@@ -227,12 +236,17 @@ void Padlock::paintEvent(QPaintEvent*)
     if (m_settle.state() == QAbstractAnimation::Running) {
         fill = mix(red(), fill, m_settle.currentValue().toReal());
     }
-    if (over > 0) {
+    qreal light = over;
+    if (m_breath.state() == QAbstractAnimation::Running) {
+        const qreal wave = 0.5 - 0.5 * std::cos(m_breath.currentValue().toReal() * 2 * std::numbers::pi);
+        light = over + (1.8 - over) * wave;
+    }
+    if (light > 0) {
         // Light around it
         painter.setPen(Qt::NoPen);
         for (int i = 6; i >= 1; --i) {
             auto glow = fill.lighter(135);
-            glow.setAlphaF(float(0.09 * over));
+            glow.setAlphaF(float(0.09 * light));
             painter.setBrush(glow);
             painter.drawEllipse(center, Radius + i, Radius + i);
         }
@@ -250,12 +264,7 @@ void Padlock::paintEvent(QPaintEvent*)
               center,
               m_refused ? 0.0 : over * Lift,
               QColor(255, 255, 255, m_ready || m_refused || m_busy ? 255 : 225));
-    if (m_busy) {
-        const QRectF ring(center.x() - Radius - 4, center.y() - Radius - 4, 2 * Radius + 8, 2 * Radius + 8);
-        painter.setPen(QPen(green().lighter(150), 3, Qt::SolidLine, Qt::RoundCap));
-        painter.setBrush(Qt::NoBrush);
-        painter.drawArc(ring, qRound(90 * 16 - m_turn.currentValue().toReal() * 360 * 16), -80 * 16);
-    } else if (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
+    if (!m_busy && hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
         painter.setPen(QPen(c.accent, 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(center, Radius + 4, Radius + 4);

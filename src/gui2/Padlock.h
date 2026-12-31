@@ -19,6 +19,7 @@
 #define KEEPASSXC_GUI2_PADLOCK_H
 
 #include <QPushButton>
+#include <QTimer>
 #include <QVariantAnimation>
 
 // The big padlock of the page with the password. A click unlocks. It is gray until there is something to unlock with,
@@ -58,7 +59,8 @@ private:
     QVariantAnimation m_over; // How much the pointer lights it up
     QVariantAnimation m_shake;
     QVariantAnimation m_settle;
-    QVariantAnimation m_turn; // The arc that runs around while the key is checked
+    QTimer m_patience; // Most vaults are open before anything has to show that it works
+    QVariantAnimation m_breath; // The light around it comes and goes while a slow vault opens
     bool m_ready = false;
     bool m_busy = false;
     bool m_refused = false;
