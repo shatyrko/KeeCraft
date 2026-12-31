@@ -932,9 +932,9 @@ void TestModernGui::testLiveTotpAndLockClearsClipboard()
     auto* totpCopy = m_window->findChild<QPushButton*>(QStringLiteral("viewTotpCopy"));
     auto* lockButton = m_window->findChild<QPushButton*>(QStringLiteral("lockButton"));
     QVERIFY(totpCode && totpCopy && lockButton);
-    // The name, the code and the seconds stand on one line
-    auto* seconds = m_window->findChild<QProgressBar*>(QStringLiteral("totpProgressBar"));
-    QVERIFY(seconds);
+    // The name and the code stand on one line, the circle is level with the buttons
+    auto* circle = m_window->findChild<QProgressBar*>(QStringLiteral("totpProgressBar"));
+    QVERIFY(circle);
     const QLabel* totpName = nullptr;
     for (const auto* label : totpCode->parentWidget()->findChildren<QLabel*>()) {
         if (label->text() == QStringLiteral("One-time password")) {
@@ -947,7 +947,11 @@ void TestModernGui::testLiveTotpAndLockClearsClipboard()
             .y();
     };
     QTRY_COMPARE(lineOf(totpName), lineOf(totpCode));
-    QCOMPARE(seconds->mapTo(m_window.get(), QPoint(0, seconds->property("line").toInt())).y(), lineOf(totpCode));
+    auto* qrButton = m_window->findChild<QPushButton*>(QStringLiteral("viewTotpQrButton"));
+    QVERIFY(qrButton);
+    QCOMPARE(circle->geometry().center().y(), qrButton->geometry().center().y());
+    QVERIFY(circle->geometry().right() < qrButton->geometry().left());
+    QVERIFY(circle->geometry().left() > totpCode->geometry().right());
 
     QCOMPARE(totpCode->text(), QStringLiteral("287 082"));
     totpCopy->click();

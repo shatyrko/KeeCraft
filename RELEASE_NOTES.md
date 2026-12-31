@@ -25,6 +25,7 @@
 - Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone. So is the one that the database was saved, as the disk in the lock shows it.
 - What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
 - Glass: in the sidebar, the lists and the form of an entry, what scrolls out at the top goes on behind the controls there, more and more blurred, until it is gone.
+- How long a one-time password is still valid shows a circle beside its buttons, without a number.
 - One-time passwords: everything of the format fits in one line, with small minus and plus buttons for the numbers.
 - The list of entries has more room: its name and number are only in the sidebar, and the button to sort is beside the search. Its menu has icons.
 - The scroll bar of the entries lies beside the list, no longer on the selected entry.
