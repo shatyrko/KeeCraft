@@ -25,6 +25,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <utility>
 
 /**
  * Wrapping horizontal flow layout used by Modern UI tags, action bars, and policy pills
@@ -120,6 +121,14 @@ private:
         int x = effectiveRect.x();
         int y = effectiveRect.y();
         int lineHeight = 0;
+        QList<QPair<QLayoutItem*, QRect>> line;
+        // Lower ones stand in the middle of their line
+        const auto placeLine = [&] {
+            for (const auto& [item, place] : std::as_const(line)) {
+                item->setGeometry(place.translated(0, (lineHeight - place.height()) / 2));
+            }
+            line.clear();
+        };
 
         for (auto* item : m_items) {
             // Skip hidden children so invisible widgets do not occupy spacing slots
@@ -129,17 +138,19 @@ private:
             const auto itemSize = item->sizeHint();
             int nextX = x + itemSize.width() + m_hSpace;
             if (nextX - m_hSpace > effectiveRect.right() && lineHeight > 0) {
+                placeLine();
                 x = effectiveRect.x();
                 y += lineHeight + m_vSpace;
                 nextX = x + itemSize.width() + m_hSpace;
                 lineHeight = 0;
             }
             if (!testOnly) {
-                item->setGeometry(QRect(QPoint(x, y), itemSize));
+                line.append({item, QRect(QPoint(x, y), itemSize)});
             }
             x = nextX;
             lineHeight = std::max(lineHeight, itemSize.height());
         }
+        placeLine();
         return y + lineHeight - rect.y() + bottom;
     }
 

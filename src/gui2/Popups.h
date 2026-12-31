@@ -32,6 +32,8 @@ namespace Popups
     // In the middle below the widget and at least as wide
     void openBelow(QMenu* menu, QWidget* widget);
     // The menu of a button ends at the right where the button ends
+    // The menu opens in the middle below this, which can also be the menu it belongs to
+    void centerBelow(QMenu* menu, QWidget* widget);
     void endWithButton(QMenu* menu);
 } // namespace Popups
 

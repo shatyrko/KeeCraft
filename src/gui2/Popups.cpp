@@ -151,7 +151,13 @@ namespace
                                Qt::BottomEdge | Qt::RightEdge,
                                {-Shadow, Gap - Shadow});
                     } else if (const auto* below = menu->property(BelowKey).value<QWidget*>()) {
-                        anchor(menu, below, below->rect(), Qt::BottomEdge, Qt::BottomEdge, {0, BelowGap - Shadow});
+                        // Around a menu is room for its shadow, which nobody sees
+                        const bool nested = qobject_cast<const QMenu*>(below);
+                        const auto rect =
+                            nested ? below->rect().adjusted(Shadow, Shadow, -Shadow, -Shadow) : below->rect();
+                        anchor(menu, below, rect, Qt::BottomEdge, Qt::BottomEdge, {0, BelowGap - Shadow});
+                        menu->move(below->mapToGlobal(
+                            QPoint((below->width() - menu->width()) / 2, rect.bottom() + 1 + BelowGap - Shadow)));
                     } else if (const auto* button = menu->parentWidget(); button && menu->property(EndKey).toBool()) {
                         anchor(menu,
                                button,
@@ -209,6 +215,11 @@ namespace Popups
     void endWithButton(QMenu* menu)
     {
         menu->setProperty(EndKey, true);
+    }
+
+    void centerBelow(QMenu* menu, QWidget* widget)
+    {
+        menu->setProperty(BelowKey, QVariant::fromValue(widget));
     }
 
     void openBelow(QMenu* menu, QWidget* widget)
