@@ -1026,6 +1026,9 @@ namespace ModernTheme
                 padding: 0px;
                 outline: 0;
             }
+            QListWidget#entryList, QListWidget#keyringList {
+                padding-right: 10px;
+            }
             QFrame#customFieldsListFrame {
                 background: %6;
                 border: 1px solid %7;

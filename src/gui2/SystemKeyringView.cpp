@@ -176,7 +176,7 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
 {
     // The same measures as the list of entries, so that nothing moves when changing between them
     auto* layout = new QVBoxLayout(m_listPane);
-    layout->setContentsMargins(10, 12, 10, 0);
+    layout->setContentsMargins(10, 12, 0, 0);
     layout->setSpacing(10);
 
     m_search->setObjectName(QStringLiteral("keyringSearch"));
@@ -184,13 +184,13 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     m_search->setClearButtonEnabled(true);
     m_search->addAction(icons()->icon(QStringLiteral("system-search")), QLineEdit::LeadingPosition);
     auto* searchRow = new QHBoxLayout;
-    searchRow->setContentsMargins(2, 0, 2, 0);
+    searchRow->setContentsMargins(2, 0, 12, 0);
     searchRow->addStrut(EntryBar::Height);
     searchRow->addWidget(m_search);
     layout->addLayout(searchRow);
 
     auto* header = new QHBoxLayout;
-    header->setContentsMargins(10, 0, 8, 0);
+    header->setContentsMargins(10, 0, 18, 0);
     auto* titles = new QVBoxLayout;
     titles->setSpacing(1);
     m_title->setObjectName(QStringLiteral("keyringTitle"));
@@ -208,6 +208,7 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     layout->addLayout(header);
 
     m_list->setObjectName(QStringLiteral("keyringList"));
+    m_list->setProperty("scrollBarBeside", true);
     m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_list->setUniformItemSizes(true);
     m_list->setFrameShape(QFrame::NoFrame);

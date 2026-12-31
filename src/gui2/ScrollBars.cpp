@@ -174,9 +174,7 @@ namespace
                 track,
                 std::max(std::min(Shortest, track / 2), track * m_bar->pageStep() / (range + m_bar->pageStep())));
             const auto start = Gap + (range > 0 ? (track - size) * (m_bar->value() - m_bar->minimum()) / range : 0.0);
-            // Some lists have it at their very edge, in the middle between what they show and the next pane
-            const qreal inset =
-                m_area->property("scrollBarInset").isValid() ? m_area->property("scrollBarInset").toReal() : 3;
+            constexpr qreal inset = 3;
             const qreal across = isRightToLeft() && m_vertical ? inset : Width - inset - Thickness;
             return m_vertical ? QRectF(across, start, Thickness, size) : QRectF(start, across, size, Thickness);
         }
@@ -189,7 +187,9 @@ namespace
             } else if (m_area->isRightToLeft()) {
                 setGeometry(view.left(), view.top(), Width, view.height());
             } else {
-                setGeometry(view.right() + 1 - Width, view.top(), Width, view.height());
+                // Some lists have a margin for it, so that it lies beside the rows and not on them
+                const bool beside = m_area->property("scrollBarBeside").toBool();
+                setGeometry((beside ? m_area->width() : view.right() + 1) - Width, view.top(), Width, view.height());
             }
         }
 

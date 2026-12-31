@@ -3696,7 +3696,7 @@ QWidget* ModernWindow::createVaultPage()
     auto* listPane = new QWidget(m_listStack);
     m_listStack->addWidget(listPane);
     auto* listLayout = new QVBoxLayout(listPane);
-    listLayout->setContentsMargins(10, 12, 10, 0);
+    listLayout->setContentsMargins(10, 12, 0, 0); // The scroll bar of the list lies in the margin at the right
     listLayout->setSpacing(10);
 
     m_newEntryButton = new QPushButton(listPane);
@@ -3727,7 +3727,7 @@ QWidget* ModernWindow::createVaultPage()
     connect(helpAction, &QAction::triggered, this, &ModernWindow::toggleSearchHelp);
 
     auto* searchRow = new QHBoxLayout;
-    searchRow->setContentsMargins(2, 0, 2, 0);
+    searchRow->setContentsMargins(2, 0, 12, 0);
     searchRow->setSpacing(8);
     searchRow->addStrut(EntryBar::Height);
     searchRow->addWidget(m_search, 1);
@@ -3735,7 +3735,7 @@ QWidget* ModernWindow::createVaultPage()
     listLayout->addLayout(searchRow);
 
     auto* listHeader = new QHBoxLayout;
-    listHeader->setContentsMargins(10, 0, 8, 0);
+    listHeader->setContentsMargins(10, 0, 18, 0);
     listHeader->setSpacing(4);
     m_listTitle = new FittingLabel({}, listPane);
     m_listTitle->setObjectName(QStringLiteral("listTitle"));
@@ -3807,7 +3807,7 @@ QWidget* ModernWindow::createVaultPage()
 
     m_entries = new EntryDragListWidget(listPane);
     m_entries->setObjectName(QStringLiteral("entryList"));
-    m_entries->setProperty("scrollBarInset", 0);
+    m_entries->setProperty("scrollBarBeside", true);
     m_entries->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_entries->setUniformItemSizes(true);
     m_entries->setFrameShape(QFrame::NoFrame);
