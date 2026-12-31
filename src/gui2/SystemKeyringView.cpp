@@ -20,7 +20,6 @@
 #include "EntryBar.h"
 #include "EntryIconButton.h"
 
-#include "FittingLabel.h"
 #include "Glass.h"
 #include "InstalledApps.h"
 #include "LargeTypeView.h"
@@ -168,8 +167,6 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     , m_window(window)
     , m_listPane(new QWidget(window))
     , m_search(new QLineEdit(m_listPane))
-    , m_title(new FittingLabel({}, m_listPane))
-    , m_count(new QLabel(m_listPane)) // security-audit-ok: only a number is shown
     , m_unlock(new QPushButton(tr("Unlock…"), m_listPane))
     , m_list(new KeyringList(m_listPane))
     , m_delegate(new EntryListDelegate(m_list))
@@ -187,26 +184,14 @@ SystemKeyringView::SystemKeyringView(SystemKeyring* keyring, QWidget* window)
     auto* searchRow = new QHBoxLayout;
     searchRow->setContentsMargins(2, 0, 12, 0);
     searchRow->addStrut(EntryBar::Height);
-    searchRow->addWidget(m_search);
+    searchRow->setSpacing(8);
+    searchRow->addWidget(m_search, 1);
     layout->addLayout(searchRow);
 
-    auto* header = new QHBoxLayout;
-    header->setContentsMargins(10, 0, 18, 0);
-    auto* titles = new QVBoxLayout;
-    titles->setSpacing(1);
-    m_title->setObjectName(QStringLiteral("keyringTitle"));
-    m_title->setProperty("role", QStringLiteral("paneTitle"));
-    m_title->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_count->setObjectName(QStringLiteral("keyringCount"));
-    m_count->setProperty("role", QStringLiteral("infoText"));
-    titles->addWidget(m_title);
-    titles->addWidget(m_count);
-    header->addLayout(titles, 1);
     m_unlock->setObjectName(QStringLiteral("keyringUnlock"));
     m_unlock->setProperty("role", QStringLiteral("subtleAction"));
     m_unlock->setToolTip(tr("Part of the system keyring is locked. The system asks for its password."));
-    header->addWidget(m_unlock);
-    layout->addLayout(header);
+    searchRow->addWidget(m_unlock);
 
     m_list->setObjectName(QStringLiteral("keyringList"));
     m_list->setProperty("scrollBarBeside", true);
@@ -320,7 +305,6 @@ const SystemKeyring::Item* SystemKeyringView::currentItem() const
 void SystemKeyringView::updateList()
 {
     const bool wifi = m_kind == SystemKeyring::Kind::Wifi;
-    m_title->setText(wifi ? tr("Wi-Fi Passwords") : tr("App Passwords"));
     m_search->setPlaceholderText(wifi ? tr("Search networks…") : tr("Search app passwords…"));
     m_unlock->setVisible(!wifi && m_keyring->hasLocked());
 
@@ -358,12 +342,6 @@ void SystemKeyringView::updateList()
         m_list->setSpacing(ModernTheme::compactView() ? 0 : 2);
         const auto* current = m_list->currentItem();
         m_currentId = current ? current->data(Qt::UserRole).toString() : QString();
-    }
-    const int count = m_list->count();
-    if (wifi) {
-        m_count->setText(count == 1 ? tr("1 network") : tr("%1 networks").arg(count));
-    } else {
-        m_count->setText(count == 1 ? tr("1 password") : tr("%1 passwords").arg(count));
     }
     // A password that is being looked at stays when only the search changed
     if (m_currentId != previousId || !m_detail->widget()) {

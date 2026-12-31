@@ -1259,6 +1259,14 @@ namespace ModernTheme
                 background: transparent;
                 border: none;
             }
+            QPushButton#sortButton {
+                border-radius: 16px;
+                padding: 0px;
+            }
+            QPushButton#sortButton::menu-indicator {
+                image: none;
+                width: 0px;
+            }
             QPushButton#viewFavoriteButton, QPushButton#viewMoreButton {
                 border-radius: 15px;
                 padding: 0px;

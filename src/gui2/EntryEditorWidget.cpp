@@ -31,7 +31,7 @@
 #include "ModernTheme.h"
 #include "PasswordGeneratorPanel.h"
 #include "Popups.h"
-#include "ScrollVeil.h"
+#include "ScrollFade.h"
 #include "autotype/AutoType.h"
 #include "core/Clock.h"
 #include "core/EntryAttributes.h"
@@ -581,6 +581,43 @@ void EntryEditorWidget::initUi(const QString& nameless,
     form->addRow(m_totpSection);
     fieldsCardLayout->addWidget(m_loginContainer);
 
+    auto* bottomFormHost = new QWidget(fieldsCard);
+    auto* bottomForm = new QFormLayout(bottomFormHost);
+    bottomForm->setContentsMargins(0, 0, 0, 0);
+    bottomForm->setFormAlignment(Qt::AlignTop);
+    bottomForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
+    bottomForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+
+    for (const auto& field : fields) {
+        if (field.key == EntryAttributes::NotesKey) {
+            addStandardRow(bottomForm, field);
+            m_notesForm = bottomForm;
+            m_notesFormRow = bottomForm->rowCount() - 1;
+        }
+    }
+    // It does not scroll away with a long note
+    auto* noteBar = new QWidget(this);
+    noteBar->setMaximumWidth(766);
+    auto* noteBarLayout = new QHBoxLayout(noteBar);
+    noteBarLayout->setContentsMargins(28, 0, 28, 0);
+    noteBarLayout->addWidget(m_note->toolbar());
+    auto* noteRow = new QHBoxLayout;
+    noteRow->addWidget(noteBar, 1);
+    root->insertLayout(root->indexOf(m_scroll), noteRow);
+    m_noteBar = noteBar;
+    // Not with every key: a long note takes a moment to write
+    m_noteTimer = new QTimer(this);
+    m_noteTimer->setSingleShot(true);
+    m_noteTimer->setInterval(300);
+    connect(m_noteTimer, &QTimer::timeout, this, [this] { takeNote(); });
+    connect(m_note, &NotePanel::changed, this, [this] {
+        markDirty();
+        m_noteChanged = true;
+        m_noteTimer->start();
+    });
+
+    fieldsCardLayout->addWidget(bottomFormHost);
+
     // Where it is, what it is and how it is marked: buttons with menus instead of a field for each
     auto* choices = new QWidget(fieldsCard);
     choices->setObjectName(QStringLiteral("editorChoices"));
@@ -705,43 +742,6 @@ void EntryEditorWidget::initUi(const QString& nameless,
     m_expiryChoice = new ChoiceButton(QStringLiteral("editorExpiryChoice"), expiryMenu, choices);
     choicesLayout->addWidget(m_expiryChoice);
     fieldsCardLayout->addWidget(choices);
-
-    auto* bottomFormHost = new QWidget(fieldsCard);
-    auto* bottomForm = new QFormLayout(bottomFormHost);
-    bottomForm->setContentsMargins(0, 0, 0, 0);
-    bottomForm->setFormAlignment(Qt::AlignTop);
-    bottomForm->setRowWrapPolicy(QFormLayout::WrapAllRows);
-    bottomForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-
-    for (const auto& field : fields) {
-        if (field.key == EntryAttributes::NotesKey) {
-            addStandardRow(bottomForm, field);
-            m_notesForm = bottomForm;
-            m_notesFormRow = bottomForm->rowCount() - 1;
-        }
-    }
-    // It does not scroll away with a long note
-    auto* noteBar = new QWidget(this);
-    noteBar->setMaximumWidth(766);
-    auto* noteBarLayout = new QHBoxLayout(noteBar);
-    noteBarLayout->setContentsMargins(28, 0, 28, 0);
-    noteBarLayout->addWidget(m_note->toolbar());
-    auto* noteRow = new QHBoxLayout;
-    noteRow->addWidget(noteBar, 1);
-    root->insertLayout(root->indexOf(m_scroll), noteRow);
-    m_noteBar = noteBar;
-    // Not with every key: a long note takes a moment to write
-    m_noteTimer = new QTimer(this);
-    m_noteTimer->setSingleShot(true);
-    m_noteTimer->setInterval(300);
-    connect(m_noteTimer, &QTimer::timeout, this, [this] { takeNote(); });
-    connect(m_note, &NotePanel::changed, this, [this] {
-        markDirty();
-        m_noteChanged = true;
-        m_noteTimer->start();
-    });
-
-    fieldsCardLayout->addWidget(bottomFormHost);
     body->addWidget(fieldsCard);
 
     QList<VaultSession::Field> extraCustomFields;
@@ -1142,7 +1142,7 @@ void EntryEditorWidget::initUi(const QString& nameless,
 
     m_scroll->setWidget(panel);
     root->addWidget(m_scroll, 1);
-    new ScrollVeil(headerPanel, m_scroll);
+    new ScrollFade(m_scroll);
 
     connect(m_addAttachmentButton, &QPushButton::clicked, this, [this] {
         const auto path = QFileDialog::getOpenFileName(this, tr("Attach file"));

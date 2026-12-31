@@ -78,7 +78,7 @@
 #include "gui2/Popups.h"
 #include "gui2/QuickUnlockDialog.h"
 #include "gui2/RemoteSyncState.h"
-#include "gui2/ScrollVeil.h"
+#include "gui2/ScrollFade.h"
 #include "gui2/SettingsView.h"
 #include "gui2/Sheet.h"
 #include "gui2/SidebarDrag.h"
@@ -512,6 +512,7 @@ private slots:
     void testFormShinesThroughItsHeader();
     void testErrorsStandBesideTheirField();
     void testMenusOpenInTheMiddle();
+    void testSortButton();
     void testNumberStepper();
     void testListFadesBehindItsHeader();
     void testDragEntriesToFoldersAndTags();
@@ -10422,7 +10423,7 @@ void TestModernGui::testFormShinesThroughItsHeader()
         area->setWidget(content);
         layout->addWidget(bar);
         layout->addWidget(area);
-        auto* veil = new ScrollVeil(bar, area);
+        auto* veil = new ScrollFade(area);
         host.resize(400, 400);
         host.show();
         QVERIFY(QTest::qWaitForWindowExposed(&host));
@@ -10514,6 +10515,34 @@ void TestModernGui::testMenusOpenInTheMiddle()
     QVERIFY(days->y() > expiry->y() + expiry->height() / 2);
     days->close();
     expiry->close();
+}
+
+void TestModernGui::testSortButton()
+{
+    m_window->openDatabase(createDisposableVault(QStringLiteral("sort.kdbx")), QStringLiteral("disposable"));
+    auto* button = m_window->findChild<QPushButton*>(QStringLiteral("sortButton"));
+    auto* search = m_window->findChild<QLineEdit*>(QStringLiteral("searchLineEdit"));
+    auto* plus = m_window->findChild<QPushButton*>(QStringLiteral("newEntryButton"));
+    auto* combo = m_window->findChild<QComboBox*>(QStringLiteral("entrySortCombo"));
+    QVERIFY(button && search && plus && combo);
+    QTRY_VERIFY(button->isVisible());
+    QVERIFY(button->x() > search->geometry().right() && button->geometry().right() < plus->x());
+    // Name and number of the list are in the sidebar
+    QVERIFY(!m_window->findChild<QLabel*>(QStringLiteral("listTitle"))->isVisible());
+
+    auto* menu = button->menu();
+    QVERIFY(menu);
+    emit menu->aboutToShow();
+    QCOMPARE(menu->actions().size(), combo->count());
+    QCOMPARE(menu->actions().indexOf(menu->defaultAction()), combo->currentIndex());
+    for (const auto* action : menu->actions()) {
+        QVERIFY(!action->isCheckable());
+    }
+    menu->actions().at(1)->trigger();
+    QCOMPARE(combo->currentIndex(), 1);
+    emit menu->aboutToShow();
+    QCOMPARE(menu->actions().indexOf(menu->defaultAction()), 1);
+    combo->setCurrentIndex(0);
 }
 
 void TestModernGui::testNumberStepper()

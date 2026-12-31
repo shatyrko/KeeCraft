@@ -456,7 +456,6 @@ add_library(keepassxc_gui_2 STATIC
         gui2/PasswordGeneratorPanel.cpp
         gui2/Popups.cpp
         gui2/ScrollFade.cpp
-        gui2/ScrollVeil.cpp
         gui2/SettingsView.cpp
         gui2/ScrollBars.cpp
         gui2/Sheet.cpp
@@ -752,5 +751,5 @@ add_subdirectory(post_install)
 
 # Every pixel of the glass is worked out here, which is too slow for scrolling without optimization
 if(NOT MSVC)
-    set_source_files_properties(gui2/Glass.cpp gui2/ScrollFade.cpp gui2/ScrollVeil.cpp PROPERTIES COMPILE_OPTIONS "-O2")
+    set_source_files_properties(gui2/Glass.cpp gui2/ScrollFade.cpp PROPERTIES COMPILE_OPTIONS "-O2")
 endif()

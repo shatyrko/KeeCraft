@@ -22,7 +22,9 @@
 #include <QAbstractItemView>
 #include <QEvent>
 #include <QPainter>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QTimer>
 
 #include <algorithm>
 #include <array>
@@ -89,15 +91,10 @@ namespace
 ScrollFade::ScrollFade(QAbstractItemView* view)
     : QWidget(view->parentWidget())
     , m_view(view)
+    , m_list(view)
 {
-    setObjectName(QStringLiteral("scrollFade"));
-    setAttribute(Qt::WA_TransparentForMouseEvents);
-    setFocusPolicy(Qt::NoFocus);
-    lower();
-    view->installEventFilter(this);
+    watch();
     const auto again = [this] { refresh(); };
-    connect(view->verticalScrollBar(), &QScrollBar::valueChanged, this, again);
-    connect(view->verticalScrollBar(), &QScrollBar::rangeChanged, this, again);
     connect(view->selectionModel(), &QItemSelectionModel::selectionChanged, this, again);
     connect(view->selectionModel(), &QItemSelectionModel::currentChanged, this, again);
     connect(view->model(), &QAbstractItemModel::dataChanged, this, again);
@@ -107,6 +104,26 @@ ScrollFade::ScrollFade(QAbstractItemView* view)
     connect(view->model(), &QAbstractItemModel::rowsRemoved, this, again);
 }
 
+ScrollFade::ScrollFade(QScrollArea* page)
+    : QWidget(page->parentWidget())
+    , m_view(page)
+    , m_page(page)
+{
+    watch();
+}
+
+void ScrollFade::watch()
+{
+    setObjectName(QStringLiteral("scrollFade"));
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setFocusPolicy(Qt::NoFocus);
+    lower();
+    m_view->installEventFilter(this);
+    const auto again = [this] { refresh(); };
+    connect(m_view->verticalScrollBar(), &QScrollBar::valueChanged, this, again);
+    connect(m_view->verticalScrollBar(), &QScrollBar::rangeChanged, this, again);
+}
+
 bool ScrollFade::eventFilter(QObject* object, QEvent* event)
 {
     switch (event->type()) {
@@ -114,6 +131,14 @@ bool ScrollFade::eventFilter(QObject* object, QEvent* event)
     case QEvent::Move:
     case QEvent::Show:
         place();
+        if (event->type() == QEvent::Show && m_page) {
+            // The first time takes longer. Now nobody notices, while scrolling they do.
+            QTimer::singleShot(250, this, [this] {
+                if (possible() && isVisible()) {
+                    picture();
+                }
+            });
+        }
         break;
     case QEvent::PaletteChange:
     case QEvent::StyleChange:
@@ -124,6 +149,11 @@ bool ScrollFade::eventFilter(QObject* object, QEvent* event)
         break;
     }
     return QWidget::eventFilter(object, event);
+}
+
+bool ScrollFade::possible() const
+{
+    return height() > 0 && (m_list ? GlassDrop::of(m_list) != nullptr : Glass::on() && m_page->widget());
 }
 
 void ScrollFade::place()
@@ -158,7 +188,17 @@ QImage ScrollFade::picture() const
         QPainter painter(&image);
         painter.translate(shift);
         painter.translate(m_view->viewport()->mapTo(m_view, QPoint(0, 0)) + QPoint(0, height()));
-        GlassDrop::of(m_view)->paintAbove(painter, height());
+        if (m_list) {
+            GlassDrop::of(m_list)->paintAbove(painter, height());
+        } else {
+            auto* content = m_page->widget();
+            const int above = std::max(0, -content->y());
+            const int shown = std::min(height(), above);
+            content->render(&painter,
+                            QPoint(content->x(), -shown),
+                            QRect(0, above - shown, content->width(), shown),
+                            QWidget::DrawChildren);
+        }
     }
     const int lines = image.height();
     std::vector<float> radii(size_t(lines), 0);
@@ -182,7 +222,7 @@ QImage ScrollFade::picture() const
 
 void ScrollFade::paintEvent(QPaintEvent*)
 {
-    if (m_view->verticalScrollBar()->value() <= 0 || height() <= 0 || !GlassDrop::of(m_view)) {
+    if (m_view->verticalScrollBar()->value() <= 0 || !possible()) {
         m_picture = {};
         m_old = true;
         return;

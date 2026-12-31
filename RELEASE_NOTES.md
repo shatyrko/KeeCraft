@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The form of an entry is new**: title, username, password and URL come first. Folder, type, tags and expiration are small buttons with a menu below them, no longer big fields.
+- **The form of an entry is new**: title, username, password and URL come first. Folder, type, tags and expiration are small buttons with a menu, below the notes, no longer big fields.
 - The menus for folder, type and tags show the icons of the sidebar, your own ones too. Tags are ticked in a menu that stays open, and a new one is typed right there.
 - Expiration is chosen in words, such as "In 90 days", or in a calendar.
 - How strong a password is stands beside the word "Password", slim, and only while there is a password. A button shows the password in large type.
@@ -14,9 +14,9 @@
 - Only one question, not two, when an entry is still being changed and the vault is left: "Save" saves it for good.
 - Copying shows in the lock for a moment, as a clipboard with a tick. The message with the countdown at the bottom is gone.
 - What you copied stays in the clipboard for 30 seconds instead of 10. Change it in Settings > Security > Clear.
-- Glass: while you scroll the form of an entry, its name and buttons lie on a pane of glass that bends what passes below its edge.
-- Glass: in the sidebar and the lists, what scrolls out at the top goes on behind the controls there, more and more blurred, until it is gone.
+- Glass: in the sidebar, the lists and the form of an entry, what scrolls out at the top goes on behind the controls there, more and more blurred, until it is gone.
 - One-time passwords: everything of the format fits in one line, with small minus and plus buttons for the numbers.
+- The list of entries has more room: its name and number are only in the sidebar, and the button to sort is beside the search. Its menu has icons.
 - The scroll bar of the entries lies beside the list, no longer on the selected entry.
 - The looks Simple and Glass have icons that fit.
 - Fixed: small gray corners in the light Glass look, most of all in full screen.

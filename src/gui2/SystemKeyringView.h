@@ -69,8 +69,6 @@ private:
     QString m_currentId;
     QWidget* m_listPane;
     QLineEdit* m_search;
-    QLabel* m_title;
-    QLabel* m_count;
     QPushButton* m_unlock;
     QListWidget* m_list;
     EntryListDelegate* m_delegate;

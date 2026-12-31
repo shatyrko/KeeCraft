@@ -626,7 +626,7 @@ void TestModernRealApp::testUnlockSearchCopyAndLockIpc()
             typeText(QStringLiteral("Beta Mail"));
             sendKey(QStringLiteral("Return"));
             // Center pane (entryList) starts at x~245..550 on 1140x720 ModernWindow; row 0 center is around (380, 128).
-            clickWindowPoint(win.id, 380, 128);
+            clickWindowPoint(win.id, 380, 90);
             sendKey(QStringLiteral("ctrl+b"));
             return waitForClipboardEquals(QStringLiteral("beta.user@example.test"), 1500);
         },
@@ -669,7 +669,7 @@ void TestModernRealApp::testUnlockSearchCopyAndLockIpc()
     QVERIFY(waitUntil(
         [&] {
             focusWindow(win.id);
-            clickWindowPoint(win.id, 380, 128);
+            clickWindowPoint(win.id, 380, 90);
             sendKey(QStringLiteral("ctrl+b"));
             return waitForClipboardEquals(QStringLiteral("acme.user@example.test"), 1500);
         },
@@ -730,7 +730,7 @@ void TestModernRealApp::testCreateEditSaveAndReopenPersistence()
         QVERIFY(waitUntil(
             [&] {
                 focusWindow(win.id);
-                clickWindowPoint(win.id, 380, 128);
+                clickWindowPoint(win.id, 380, 90);
                 sendKey(QStringLiteral("ctrl+b"));
                 return waitForClipboardEquals(QStringLiteral("alpha.user@example.test"), 1500);
             },
@@ -807,7 +807,7 @@ void TestModernRealApp::testCreateEditSaveAndReopenPersistence()
                 sendKey(QStringLiteral("ctrl+a"));
                 typeText(QStringLiteral("Created In E2E"));
                 sendKey(QStringLiteral("Return"));
-                clickWindowPoint(win.id, 380, 128);
+                clickWindowPoint(win.id, 380, 90);
                 sendKey(QStringLiteral("ctrl+b"));
                 return waitForClipboardEquals(QStringLiteral("created.user@example.test"), 1500);
             },

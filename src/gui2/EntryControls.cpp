@@ -403,6 +403,14 @@ void ChoiceMenu::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     for (auto* action : actions()) {
         const auto line = actionGeometry(action);
+        if (action == defaultAction()) {
+            auto shade = ModernTheme::colors(QApplication::palette()).accent;
+            shade.setAlphaF(0.2f);
+            painter.setRenderHint(QPainter::Antialiasing);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(shade);
+            painter.drawRoundedRect(line, 6, 6);
+        }
         const QRect place(line.left() + 10 + action->property(DepthKey).toInt() * ChoiceIndent,
                           line.center().y() - ChoiceIcon / 2 + 1,
                           ChoiceIcon,

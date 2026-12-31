@@ -185,6 +185,9 @@
         <file>application/scalable/actions/reports-exclude.svg</file>
         <file>application/scalable/actions/sort-alphabetical-ascending.svg</file>
         <file>application/scalable/actions/sort-alphabetical-descending.svg</file>
+        <file>application/scalable/actions/sort-created.svg</file>
+        <file>application/scalable/actions/sort-name-ascending.svg</file>
+        <file>application/scalable/actions/sort-name-descending.svg</file>
         <file>application/scalable/actions/statistics.svg</file>
         <file>application/scalable/actions/system-help.svg</file>
         <file>application/scalable/actions/system-search.svg</file>

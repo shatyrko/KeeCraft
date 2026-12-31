@@ -22,26 +22,33 @@
 #include <QWidget>
 
 class QAbstractItemView;
+class QAbstractScrollArea;
+class QScrollArea;
 
-// In the look "Glass": what scrolls out of a list at the top goes on behind the controls above it. It gets more and
-// more blurred and is gone at the edge of the window. It lies behind these controls and takes no clicks.
+// In the look "Glass": what scrolls out of a list or a page at the top goes on behind the controls above it. It gets
+// more and more blurred and is gone at the edge of the window. It lies behind these controls and takes no clicks.
 class ScrollFade final : public QWidget
 {
 public:
     // The view needs a GlassDrop, which knows how to paint its rows
     explicit ScrollFade(QAbstractItemView* view);
+    explicit ScrollFade(QScrollArea* page);
 
 protected:
     bool eventFilter(QObject* object, QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    void watch();
+    bool possible() const;
     void place();
     void refresh();
     QImage picture() const;
     QPointF pixelShift() const;
 
-    QAbstractItemView* m_view;
+    QAbstractScrollArea* m_view;
+    QScrollArea* m_page = nullptr; // One of these two
+    QAbstractItemView* m_list = nullptr;
     QPixmap m_picture;
     bool m_old = true;
 };

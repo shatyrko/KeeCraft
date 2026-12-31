@@ -26,6 +26,7 @@
 #include "ClassicBridge.h"
 #include "Curtain.h"
 #include "EntryBar.h"
+#include "EntryControls.h"
 #include "EntryEditorWidget.h"
 #include "EntryIconButton.h"
 #include "FittingLabel.h"
@@ -207,6 +208,7 @@ namespace
 
     constexpr int AutoSaveListPollMs = 10;
     constexpr int AutoSaveListWaitMs = 500;
+    constexpr int SortIconRole = Qt::UserRole + 1;
     constexpr const char* EntryUuidMimeType = "application/x-keepassxc-entry-uuid";
 
     void repolishWidget(QWidget* widget)
@@ -3870,41 +3872,34 @@ QWidget* ModernWindow::createVaultPage()
     searchRow->setSpacing(8);
     searchRow->addStrut(EntryBar::Height);
     searchRow->addWidget(m_search, 1);
-    searchRow->addWidget(m_newEntryButton);
-    listLayout->addLayout(searchRow);
-
-    auto* listHeader = new QHBoxLayout;
-    listHeader->setContentsMargins(10, 0, 18, 0);
-    listHeader->setSpacing(4);
-    m_listTitle = new FittingLabel({}, listPane);
-    m_listTitle->setObjectName(QStringLiteral("listTitle"));
-    m_listTitle->setProperty("role", QStringLiteral("paneTitle"));
-    m_listTitle->setTextFormat(Qt::PlainText);
-    m_listTitle->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    m_entriesCountLabel = label({}, listPane, QStringLiteral("infoText"));
-    m_entriesCountLabel->setObjectName(QStringLiteral("entriesCountLabel"));
-    m_entriesCountLabel->setWordWrap(false);
-    auto* titleBlock = new QVBoxLayout;
-    titleBlock->setSpacing(1);
-    titleBlock->addWidget(m_listTitle);
-    titleBlock->addWidget(m_entriesCountLabel);
-    listHeader->addLayout(titleBlock, 1);
     auto* sortButton = iconButton(tr("Sort"), listPane, QStringLiteral("sort-alphabetical-ascending"));
     sortButton->setObjectName(QStringLiteral("sortButton"));
-    auto* sortMenu = new QMenu(sortButton);
+    sortButton->setProperty("role", QStringLiteral("subtleAction")); // Round and grey, like the star of an entry
+    sortButton->setFixedSize(32, 32);
+    auto* sortMenu = new ChoiceMenu(sortButton);
     sortMenu->setObjectName(QStringLiteral("sortMenu"));
     connect(sortMenu, &QMenu::aboutToShow, this, [this, sortMenu] {
         sortMenu->clear();
         for (int i = 0; i < m_sortCombo->count(); ++i) {
-            auto* action = sortMenu->addAction(m_sortCombo->itemText(i));
-            action->setCheckable(true);
-            action->setChecked(i == m_sortCombo->currentIndex());
+            auto* action = sortMenu->addChoice(icons()->icon(m_sortCombo->itemData(i, SortIconRole).toString()),
+                                               m_sortCombo->itemText(i),
+                                               0,
+                                               i == m_sortCombo->currentIndex());
             connect(action, &QAction::triggered, m_sortCombo, [this, i] { m_sortCombo->setCurrentIndex(i); });
         }
     });
     sortButton->setMenu(sortMenu);
-    listHeader->addWidget(sortButton);
-    listLayout->addLayout(listHeader);
+    Popups::centerBelow(sortMenu, sortButton);
+    searchRow->addWidget(sortButton);
+    searchRow->addWidget(m_newEntryButton);
+    listLayout->addLayout(searchRow);
+
+    // The sidebar says which list it is and how many there are. These two are for screen readers.
+    m_listTitle = new QLabel(m_menuControls);
+    m_listTitle->setObjectName(QStringLiteral("listTitle"));
+    m_listTitle->setTextFormat(Qt::PlainText);
+    m_entriesCountLabel = label({}, m_menuControls, QStringLiteral("infoText"));
+    m_entriesCountLabel->setObjectName(QStringLiteral("entriesCountLabel"));
 
     // The sidebar already offers every one of these filters
     m_quickFilterScroll = new QScrollArea(m_menuControls);
@@ -3940,6 +3935,14 @@ QWidget* ModernWindow::createVaultPage()
     m_sortCombo->addItem(tr("Created"), static_cast<int>(VaultSession::SortOrder::CreatedDesc));
     m_sortCombo->addItem(tr("Folder order"), static_cast<int>(VaultSession::SortOrder::GroupOrder));
 
+    const QStringList sortIcons{QStringLiteral("sort-name-ascending"),
+                                QStringLiteral("sort-name-descending"),
+                                QStringLiteral("document-edit"),
+                                QStringLiteral("sort-created"),
+                                QStringLiteral("ui-folder")};
+    for (int i = 0; i < m_sortCombo->count(); ++i) {
+        m_sortCombo->setItemData(i, sortIcons.value(i), SortIconRole);
+    }
     restoreSortOrder();
     const auto collapsed = config()->get(Config::GUI_ModernCollapsedSections).toStringList();
     m_collapsedSections = QSet<QString>(collapsed.cbegin(), collapsed.cend());

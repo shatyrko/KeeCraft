@@ -923,17 +923,10 @@ namespace Glass
         }
     };
 
-    Frost::Frost(const QPixmap& picture, qreal edge)
-        : m_edge(edge)
+    Frost::Frost(const QPixmap& picture)
+        : m_ratio(picture.devicePixelRatio())
+        , m_clear(picture.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied))
     {
-        setPicture(picture);
-    }
-
-    void Frost::setPicture(const QPixmap& picture)
-    {
-        m_ratio = picture.devicePixelRatio();
-        m_clear = picture.toImage().convertToFormat(QImage::Format_ARGB32_Premultiplied);
-        m_tint = {};
         m_clear.setDevicePixelRatio(1);
         // Small and large again a few times is a soft blur
         auto small = m_clear.scaled(m_clear.size() / 6, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
@@ -970,7 +963,7 @@ namespace Glass
             cut.setPen(Qt::NoPen);
             cut.setBrush(QColor(0, 0, 0, 58));
             for (int i = 0; i < 12; ++i) {
-                const qreal in = (12 + i * 1.6) * m_edge * m_ratio;
+                const qreal in = (12 + i * 1.6) * m_ratio;
                 cut.drawRoundedRect(
                     QRectF(m_rim.rect()).adjusted(in, in, -in, -in), radius * m_ratio, radius * m_ratio);
             }
@@ -990,7 +983,7 @@ namespace Glass
         auto mixed = m_middle.copy(device);
         {
             const auto all = mixed.rect();
-            const int wide = std::min(qCeil((30 * m_edge + radius) * m_ratio), std::min(all.width(), all.height()) / 2);
+            const int wide = std::min(qCeil((30 + radius) * m_ratio), std::min(all.width(), all.height()) / 2);
             const int high = all.height() - 2 * wide;
             QPainter painter(&mixed);
             for (const auto& strip : {QRect(0, 0, all.width(), wide),
@@ -1016,8 +1009,7 @@ namespace Glass
         const QRectF shape(QPointF(0, 0), QSizeF(area.size()));
         if (!m_bend || m_bendSize != device.size()) {
             m_bendSize = device.size();
-            m_bend = std::make_shared<const Bend>(
-                m_bendSize, float(m_ratio), shape, radius, Lens{26 * m_edge, 40 * m_edge, 1, 0.08});
+            m_bend = std::make_shared<const Bend>(m_bendSize, float(m_ratio), shape, radius, Lens{26, 40, 1, 0.08});
         }
         auto result = m_bend->apply(mixed);
         QPainter painter(&result);
